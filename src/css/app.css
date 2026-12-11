@@ -110,7 +110,9 @@ a { color: var(--accent); }
 }
 .card.sex-M { border-top-color: var(--male); }
 .card.sex-F { border-top-color: var(--female); }
-.card.current { box-shadow: 0 0 0 2px var(--accent-soft), 0 2px 10px rgba(0,0,0,.06); }
+.card.current { box-shadow: 0 0 0 2px var(--accent), 0 2px 10px rgba(0,0,0,.06); }
+.card .cur-badge { margin-left: 8px; padding: 1px 7px; border-radius: 9px; background: var(--accent); color: #fff; letter-spacing: .04em; }
+.card .switch-hint { font-size: .8em; color: var(--accent); margin-top: 2px; }
 .card .name { font-size: 1.2em; font-weight: 600; }
 .card .name .plink { color: inherit; }
 .card .role { font-size: .75em; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
@@ -290,4 +292,4 @@ img.photo-large, .photo-missing.photo-large { display: block; max-width: 100%; m
 .photo-missing.photo-large { min-height: 180px; }
 .photo-missing.avatar-img span, .photo-missing.avatar-img small { display: none; }
 div.photo-missing { display: flex; }
-.card-photo ~ .role, .card-photo ~ .name, .card-photo ~ .years { padding-right: 64px; }
+.card-photo ~ .role, .card-photo ~ .switch-hint, .card-photo ~ .name, .card-photo ~ .years { padding-right: 64px; }

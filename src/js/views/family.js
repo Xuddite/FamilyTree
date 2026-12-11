@@ -13,6 +13,8 @@
     let fid = app.famChoice[pid];
     if (!fams.some(sf => sf.fam === fid)) fid = fams[0] ? fams[0].fam : null;
     const fam = t.family(fid);
+    // If we step across to the spouse, keep showing this same marriage rather than their first one.
+    if (fam) for (const sid of [fam.husband, fam.wife]) if (sid && sid !== pid && !app.famChoice[sid]) app.famChoice[sid] = fid;
 
     el.appendChild(h('div.view-head', h('h1', 'Family of ', t.displayName(p)),
       h('div.tools',
@@ -90,12 +92,15 @@
     }
     const pf = t.primaryParents(person.id);
     const isCur = person.id === currentId;
+    // Only worth pointing at the other spouse when switching would show something different.
+    const otherMarriages = isCur ? 0 : t.spouseFamilies(person.id).filter(sf => !fam || sf.fam !== fam.id).length;
     const pedi = pf ? FT.V.pediLabel(pf.pedi) : '';
     const missing = pf && (!pf.father ? 'husband' : !pf.mother ? 'wife' : null);
     const photo = t.mainPhoto(person);
     return h('div.card.sex-' + person.sex + (isCur ? '.current' : ''), { ondblclick: (e) => { if (!e.target.closest('a,button')) app.editPerson(person.id); } },
       photo ? h('button.card-photo', { title: 'Main photo: click to see it', onclick: () => app.viewPhoto(person.id, photo.id) }, FT.V.photoImg(app, photo.rec, 'avatar-img')) : null,
-      h('div.role', t.spouseLabel(person), isCur ? '' : ' — click name to make current'),
+      h('div.role', t.spouseLabel(person), isCur ? h('span.cur-badge', 'Selected') : null),
+      !isCur && otherMarriages ? h('div.switch-hint', 'Also married to ' + otherMarriages + ' other' + (otherMarriages > 1 ? 's' : '') + ' — click name to see') : null,
       h('div.name', personLink(app, person, { years: false, sex: false })),
       h('div.years', [t.lifespan(person), person.id].filter(Boolean).join(' · ')),
       FT.V.vitalTable(app, person, true),
