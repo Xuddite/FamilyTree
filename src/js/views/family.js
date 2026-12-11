@@ -27,14 +27,14 @@
         }, (i + 1) + '. ', sf.spouse ? t.displayName(sf.spouse) : 'Unknown spouse'))));
     }
 
-    // Who goes on the left (husband) and right (wife)
-    let husband, wife;
-    if (fam) { husband = t.person(fam.husband); wife = t.person(fam.wife); }
-    else if (p.sex === 'F') { wife = p; } else { husband = p; }
+    // The couple: left and right slots. Either can be anyone; labels follow each person's sex.
+    let left, right;
+    if (fam) { left = t.person(fam.husband); right = t.person(fam.wife); }
+    else if (p.sex === 'F') { right = p; } else { left = p; }
 
     el.appendChild(h('div.fam-grid',
-      card(app, husband, 'Husband', fam, 'husband', pid),
-      card(app, wife, 'Wife', fam, 'wife', pid)));
+      card(app, left, fam, 'husband', pid),
+      card(app, right, fam, 'wife', pid)));
 
     // Marriage
     if (fam) {
@@ -74,14 +74,15 @@
     el.appendChild(h('table.grid', h('thead', h('tr', h('th', '#'), h('th', 'Name'), h('th', 'Born'), h('th', 'Died'), h('th', 'Family'), h('th', ''))), h('tbody', rows)));
   }
 
-  function card(app, person, roleLabel, fam, role, currentId) {
+  function card(app, person, fam, role, currentId) {
     const t = app.tree;
     if (!person) {
+      const roleLabel = 'Spouse';
       return h('div.card.empty',
         h('div', 'No ' + roleLabel.toLowerCase() + ' recorded'),
         h('div', { style: { marginTop: '8px' } }, fam
           ? h('button.btn.small', { onclick: async () => {
-            const r = await app.getPerson('Add ' + roleLabel.toLowerCase(), { sex: role === 'husband' ? 'M' : 'F' }, [fam.husband, fam.wife].filter(Boolean));
+            const r = await app.getPerson('Add ' + roleLabel.toLowerCase(), { sex: t.emptySlotSex(fam, role) }, [fam.husband, fam.wife].filter(Boolean));
             if (!r || r.skip) return;
             t.change('Add ' + roleLabel.toLowerCase(), () => t.setSpouse(fam.id, role, r.id || t.addPerson(r.fields)));
           } }, '+ Add ' + roleLabel.toLowerCase())
@@ -90,16 +91,17 @@
     const pf = t.primaryParents(person.id);
     const isCur = person.id === currentId;
     const pedi = pf ? FT.V.pediLabel(pf.pedi) : '';
+    const missing = pf && (!pf.father ? 'husband' : !pf.mother ? 'wife' : null);
     return h('div.card.sex-' + person.sex + (isCur ? '.current' : ''), { ondblclick: (e) => { if (!e.target.closest('a,button')) app.editPerson(person.id); } },
-      h('div.role', roleLabel, isCur ? '' : ' — click name to make current'),
+      h('div.role', t.spouseLabel(person), isCur ? '' : ' — click name to make current'),
       h('div.name', personLink(app, person, { years: false, sex: false })),
       h('div.years', [t.lifespan(person), person.id].filter(Boolean).join(' · ')),
       FT.V.vitalTable(app, person, true),
       h('div.parents',
         pf ? [
-          h('div', h('span.muted', 'Father: '), personLink(app, pf.father, { blank: 'unknown' }), pedi ? h('span.tagpill', pedi) : null),
-          h('div', h('span.muted', 'Mother: '), personLink(app, pf.mother, { blank: 'unknown' })),
-          !pf.father || !pf.mother ? h('button.btn.small', { onclick: () => app.addParent(person.id, pf.father ? 'wife' : 'husband') }, '+ Add ' + (pf.father ? 'mother' : 'father')) : null,
+          h('div', h('span.muted', (pf.father ? t.parentLabel(pf.father) : 'Father') + ': '), personLink(app, pf.father, { blank: 'unknown' }), pedi ? h('span.tagpill', pedi) : null),
+          h('div', h('span.muted', (pf.mother ? t.parentLabel(pf.mother) : 'Mother') + ': '), personLink(app, pf.mother, { blank: 'unknown' })),
+          missing ? h('button.btn.small', { onclick: () => app.addParent(person.id, missing) }, '+ Add ' + t.parentLabel({ sex: t.emptySlotSex(pf.family, missing) }).toLowerCase()) : null,
           t.parentFamilies(person.id).length > 1 ? h('div.muted', '+ ' + (t.parentFamilies(person.id).length - 1) + ' other set(s) of parents (see Individual)') : null,
         ] : h('div.muted', 'Parents not recorded ', h('button.btn.small', { onclick: () => app.addParents(person.id) }, '+ Add parents'))),
       h('div.card-tools',

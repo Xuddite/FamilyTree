@@ -76,3 +76,24 @@ test('undoing back to the saved state clears unsaved changes', () => {
   t.redo();
   assert.strictEqual(t.dirty, true);
 });
+
+test('same-sex couples: nobody\'s sex is changed and labels follow the person', () => {
+  const t = new Tree();
+  const a = t.addPerson({ sex: 'F', names: [{ type: 'birth', given: 'Ann', surname: 'X' }] });
+  const b = t.addPerson({ sex: 'F', names: [{ type: 'birth', given: 'Beth', surname: 'Y' }] });
+  const u = t.addPerson({ sex: 'U', names: [{ type: 'birth', given: 'Pat', surname: 'Z' }] });
+  const fam = t.addFamily(a, b); // a woman in the first slot
+  t.addChild(fam, u);
+  assert.deepStrictEqual(t.checkLinks(), []);
+  assert.strictEqual(t.person(a).sex, 'F');
+  assert.strictEqual(t.spouseLabel(t.person(a)), 'Wife');
+  assert.strictEqual(t.parentLabel(t.primaryParents(u).father), 'Mother');
+  // someone of unknown sex placed in a family keeps unknown sex
+  const f2 = t.addFamily(u, null);
+  assert.strictEqual(t.person(u).sex, 'U');
+  assert.strictEqual(t.spouseLabel(t.person(u)), 'Spouse');
+  // the free slot is used whatever the sex
+  assert.strictEqual(t.slotFor(t.family(f2), t.person(a)), 'wife');
+  assert.strictEqual(t.slotFor({ husband: null, wife: 'I9' }, t.person(a)), 'husband');
+  assert.strictEqual(t.emptySlotSex({ husband: a, wife: null }, 'wife'), 'M');
+});

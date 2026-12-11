@@ -91,3 +91,19 @@ test('long notes are split and rejoined', () => {
   const back = new Tree(importGedcom(exportGedcom(t)).data);
   assert.strictEqual(back.person(id).notes[0], 'x'.repeat(450) + '\nsecond line');
 });
+
+test('a family with two HUSB (or two WIFE) lines keeps both people', () => {
+  const ged = ['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '1 CHAR UTF-8',
+    '0 @I1@ INDI', '1 NAME Adam /A/', '1 SEX M', '1 FAMS @F1@',
+    '0 @I2@ INDI', '1 NAME Ben /B/', '1 SEX M', '1 FAMS @F1@',
+    '0 @F1@ FAM', '1 HUSB @I1@', '1 HUSB @I2@', '0 TRLR'].join('\n');
+  const t = new Tree(importGedcom(ged).data);
+  assert.deepStrictEqual(t.checkLinks(), []);
+  const ids = Object.keys(t.data.people);
+  const fam = t.spouseFamilies(ids[0])[0];
+  assert.ok(fam.spouse, 'spouse kept');
+  assert.notStrictEqual(fam.spouse.id, ids[0]);
+  // round-trips through export
+  const back = new Tree(importGedcom(exportGedcom(t)).data);
+  assert.ok(back.spouseFamilies(Object.keys(back.data.people)[0])[0].spouse);
+});

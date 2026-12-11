@@ -401,7 +401,8 @@
     async addChildToFamily(fid, parentId) {
       const t = this.tree;
       const f = fid ? t.family(fid) : null;
-      const father = f ? t.person(f.husband) : (t.person(parentId) && t.person(parentId).sex !== 'F' ? t.person(parentId) : null);
+      const father = f ? ([t.person(f.husband), t.person(f.wife)].find(x => x && x.sex === 'M') || t.person(f.husband) || t.person(f.wife))
+        : (t.person(parentId) && t.person(parentId).sex !== 'F' ? t.person(parentId) : null);
       const surname = father ? t.primaryName(father).surname : (parentId ? t.primaryName(t.person(parentId)).surname : '');
       const exclude = f ? [f.husband, f.wife, ...f.children].filter(Boolean) : [parentId];
       const r = await this.getPerson('Add a child', { names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, exclude, 'Choose someone already in the tree, or add a new person.');
@@ -420,14 +421,15 @@
       return cid;
     },
 
-    /** Add a father or mother. role: 'husband' | 'wife' */
+    /** Add a parent into one of the two parent slots. role: 'husband' | 'wife' (the slot, not the sex) */
     async addParent(pid, role) {
       const t = this.tree, p = t.person(pid);
       const pf = t.primaryParents(pid);
-      const surname = role === 'husband' ? t.primaryName(p).surname : '';
-      const label = role === 'husband' ? 'father' : 'mother';
+      const sex = t.emptySlotSex(pf && pf.family, role);
+      const surname = sex === 'M' ? t.primaryName(p).surname : '';
+      const label = t.parentLabel({ sex }).toLowerCase();
       const r = await this.getPerson(`Add ${label} of ${t.displayName(p)}`,
-        { sex: role === 'husband' ? 'M' : 'F', names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, [pid]);
+        { sex, names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, [pid]);
       if (!r || r.skip) return;
       t.change('Add ' + label, () => {
         const id = r.id || t.addPerson(r.fields);
@@ -452,9 +454,9 @@
         if (!ok) return;
       }
       const p = t.person(pid);
-      const fr = await this.getPerson('Father of ' + t.displayName(p), { sex: 'M', names: [{ type: 'birth', given: '', surname: t.primaryName(p).surname }] }, [pid], null, 'Skip (unknown)');
+      const fr = await this.getPerson('Father (or first parent) of ' + t.displayName(p), { sex: 'M', names: [{ type: 'birth', given: '', surname: t.primaryName(p).surname }] }, [pid], null, 'Skip (unknown)');
       if (!fr) return;
-      const mr = await this.getPerson('Mother of ' + t.displayName(p), { sex: 'F' }, [pid], null, 'Skip (unknown)');
+      const mr = await this.getPerson('Mother (or second parent) of ' + t.displayName(p), { sex: 'F' }, [pid], null, 'Skip (unknown)');
       if (!mr) return;
       if (fr.skip && mr.skip) return;
       t.change('Add parents', () => {
@@ -463,8 +465,11 @@
         const full = pf && pf.family.husband && pf.family.wife;
         if (pf && !full) {
           // fill the gaps in the existing parent family instead of making a second one
-          if (fid && !pf.family.husband) t.setSpouse(pf.fam, 'husband', fid);
-          if (mid && !pf.family.wife) t.setSpouse(pf.fam, 'wife', mid);
+          // (whichever slot is free: the parents may be two men or two women)
+          for (const id of [fid, mid]) {
+            const fam = t.family(pf.fam);
+            if (id && fam.husband !== id && fam.wife !== id && (!fam.husband || !fam.wife)) t.setSpouse(pf.fam, t.slotFor(fam, t.person(id)), id);
+          }
           return;
         }
         let fam = null;

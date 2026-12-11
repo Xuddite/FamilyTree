@@ -224,8 +224,10 @@
 
       const drawSpouses = () => {
         clear(spouseWrap);
-        for (const [role, label] of [['husband', 'Husband'], ['wife', 'Wife']]) {
+        // Two partner slots; either may hold a person of any sex, so label by the person
+        for (const role of ['husband', 'wife']) {
           const id = role === 'husband' ? husband : wife;
+          const label = id ? t.spouseLabel(t.person(id)) : 'Spouse';
           spouseWrap.appendChild(h('div.form-row',
             h('label.lab', label), id ? h('span', { style: { minWidth: '260px' } }, t.displayName(id), ' ', h('span.years', t.lifespan(id))) : h('span.muted', { style: { minWidth: '260px' } }, 'none'),
             h('button.btn.small', { type: 'button', onclick: async () => {

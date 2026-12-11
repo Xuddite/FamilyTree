@@ -15,6 +15,13 @@
     ms.sort((a, b) => Dates.compare(a.m.date, b.m.date));
     return ms[0] || null;
   }
+  // A parent of unknown sex counts by the slot they are in (first slot = father)
+  function parentsNamed(t, p, which) {
+    const pf = t.primaryParents(p.id);
+    if (!pf) return '';
+    const pick = [[pf.father, 'M'], [pf.mother, 'F']].filter(([x, slotSex]) => x && (x.sex === 'U' ? slotSex : x.sex) === (which === 'father' ? 'M' : 'F'));
+    return pick.map(([x]) => t.displayName(x)).join('; ');
+  }
 
   const COLS = {
     name: { label: 'Name', kind: 'name' },
@@ -32,8 +39,9 @@
     marrDate: { label: 'Marriage date', kind: 'date', get: (t, p) => { const m = firstMarriage(t, p); return m ? m.m.date : ''; } },
     marrPlace: { label: 'Marriage place', kind: 'text', get: (t, p) => { const m = firstMarriage(t, p); return m ? m.m.place : ''; } },
     spouse: { label: 'Spouse(s)', kind: 'text', get: (t, p) => t.spouseFamilies(p.id).map(sf => sf.spouse ? t.displayName(sf.spouse) : '').filter(Boolean).join('; ') },
-    father: { label: 'Father', kind: 'text', get: (t, p) => { const pf = t.primaryParents(p.id); return pf && pf.father ? t.displayName(pf.father) : ''; } },
-    mother: { label: 'Mother', kind: 'text', get: (t, p) => { const pf = t.primaryParents(p.id); return pf && pf.mother ? t.displayName(pf.mother) : ''; } },
+    // By the parent's sex, not their slot, so two mothers both appear under Mother
+    father: { label: 'Father', kind: 'text', get: (t, p) => parentsNamed(t, p, 'father') },
+    mother: { label: 'Mother', kind: 'text', get: (t, p) => parentsNamed(t, p, 'mother') },
     age: { label: 'Age at death', kind: 'num', get: (t, p) => { const b = t.birth(p), d = t.death(p); const a = b && d ? Dates.ageBetween(b.date, d.date) : null; return a && a.years >= 0 ? a.years : ''; } },
     kids: { label: 'Children', kind: 'num', get: (t, p) => t.allChildren(p.id).length || '' },
     nick: { label: 'Nickname', kind: 'text', get: (t, p) => p.nick },

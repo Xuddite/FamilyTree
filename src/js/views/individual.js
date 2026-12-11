@@ -89,8 +89,8 @@
     right.appendChild(h('div.panel', h('h3', 'Parents', h('button.btn.small', { onclick: () => app.addParents(pid) }, '+ Add')),
       pfs.length ? pfs.map((pf, i) => h('div', { style: { marginBottom: '6px' } },
         pfs.length > 1 ? h('div.muted', (i === 0 ? 'Main parents' : 'Other parents'), FT.V.pediLabel(pf.pedi) ? ' (' + FT.V.pediLabel(pf.pedi) + ')' : '') : null,
-        h('div.rel', h('span.lbl', 'Father'), personLink(app, pf.father, { blank: 'unknown' })),
-        h('div.rel', h('span.lbl', 'Mother'), personLink(app, pf.mother, { blank: 'unknown' })),
+        h('div.rel', h('span.lbl', pf.father ? t.parentLabel(pf.father) : 'Father'), personLink(app, pf.father, { blank: 'unknown' })),
+        h('div.rel', h('span.lbl', pf.mother ? t.parentLabel(pf.mother) : 'Mother'), personLink(app, pf.mother, { blank: 'unknown' })),
         pfs.length === 1 && FT.V.pediLabel(pf.pedi) ? h('div.muted', 'Relationship: ' + FT.V.pediLabel(pf.pedi)) : null)) : h('div.muted', 'Not recorded.')));
 
     // ---- Siblings

@@ -197,8 +197,15 @@
       f.changed = chanToIso(r) || f.changed;
       for (const c of r.children) {
         switch (c.tag) {
-          case 'HUSB': f.husband = pMap.get(c.value) || null; break;
-          case 'WIFE': f.wife = pMap.get(c.value) || null; break;
+          // Some programs write a same-sex couple as two HUSB (or two WIFE) lines: use the other slot
+          case 'HUSB': case 'WIFE': {
+            const pid = pMap.get(c.value) || null;
+            if (!pid) break;
+            const want = c.tag === 'HUSB' ? 'husband' : 'wife', other = want === 'husband' ? 'wife' : 'husband';
+            if (!f[want]) f[want] = pid;
+            else if (!f[other] && f[want] !== pid) f[other] = pid;
+            break;
+          }
           case 'CHIL': {
             const cid = pMap.get(c.value);
             if (cid && !f.children.includes(cid)) f.children.push(cid);
@@ -243,7 +250,9 @@
         if (!ok && f) {
           // Person says they're a spouse but the family doesn't: add them to the empty slot
           const role = p.sex === 'F' ? 'wife' : 'husband';
+          const alt = role === 'husband' ? 'wife' : 'husband';
           if (!f[role]) { f[role] = p.id; return true; }
+          if (!f[alt]) { f[alt] = p.id; return true; }
           report.warnings.push(`${p.id} removed as spouse of ${fid}`);
         }
         return ok;

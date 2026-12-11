@@ -61,8 +61,9 @@
       const style = { left: x + 'px', top: y + 'px', width: BW + 'px', height: BH + 'px' };
       if (!p) {
         const role = n % 2 === 0 ? 'husband' : 'wife';
+        const cpf = t.primaryParents(child.id);
         box.appendChild(h('div.pbox.blank', { style, title: 'Add this parent', onclick: () => app.addParent(child.id, role) },
-          '+ Add ' + (role === 'husband' ? 'father' : 'mother')));
+          '+ Add ' + t.parentLabel({ sex: t.emptySlotSex(cpf && cpf.family, role) }).toLowerCase()));
         continue;
       }
       const last = Math.floor(Math.log2(n)) === G - 1;

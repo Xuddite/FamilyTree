@@ -140,6 +140,25 @@
     }
     primaryParents(pid) { return this.parentFamilies(pid)[0] || null; }
 
+    // A family's two partner slots are stored as 'husband' and 'wife' (as in GEDCOM's HUSB/WIFE),
+    // but either slot can hold anyone: two men, two women, or people of unknown sex.
+    // Labels therefore come from the person's own sex, not from the slot they are in.
+    spouseLabel(p) { return p && p.sex === 'M' ? 'Husband' : p && p.sex === 'F' ? 'Wife' : 'Spouse'; }
+    parentLabel(p) { return p && p.sex === 'M' ? 'Father' : p && p.sex === 'F' ? 'Mother' : 'Parent'; }
+    /** Label for an empty slot, guessed from whoever is in the other slot. */
+    emptySlotSex(f, role) {
+      const other = f ? this.person(f[role === 'husband' ? 'wife' : 'husband']) : null;
+      if (other) return other.sex === 'M' ? 'F' : other.sex === 'F' ? 'M' : 'U';
+      return role === 'husband' ? 'M' : 'F';
+    }
+    /** Which slot a person would naturally go into, given which are free. */
+    slotFor(f, p) {
+      const pref = p && p.sex === 'F' ? 'wife' : 'husband';
+      const other = pref === 'husband' ? 'wife' : 'husband';
+      if (!f || !f[pref]) return pref;
+      return f[other] ? pref : other;
+    }
+
     /** Families where the person is a spouse. Each: {fam, family, spouse} */
     spouseFamilies(pid) {
       const p = this.person(pid);
@@ -420,7 +439,6 @@
       if (!f || !p) throw new Error('No such family or person');
       f[role] = pid;
       if (!p.fams.includes(fid)) p.fams.push(fid);
-      if (p.sex === 'U') p.sex = role === 'husband' ? 'M' : 'F';
       this.touch(f); this.touch(p);
     }
 
@@ -464,7 +482,7 @@
         for (const fid of p.fams) {
           const f = this.family(fid);
           if (!f) errs.push(`${p.id} is spouse in missing family ${fid}`);
-          else if (f.husband !== p.id && f.wife !== p.id) errs.push(`${p.id} lists ${fid} but is not its husband or wife`);
+          else if (f.husband !== p.id && f.wife !== p.id) errs.push(`${p.id} lists ${fid} but is not one of its couple`);
         }
         for (const fc of p.famc) {
           const f = this.family(fc.fam);
