@@ -303,7 +303,7 @@
 
     el.appendChild(h('div.view-head', h('h1', 'Name List ', h('span.muted', { style: { fontSize: '.7em' } }, shown.length === rows.length ? rows.length + ' people' : shown.length + ' of ' + rows.length + ' people')),
       h('div.tools',
-        h('button.btn.small', { onclick: (e) => columnPicker(app, e.currentTarget, st) }, 'Columns…'),
+        h('button.btn.small', { 'data-colpick-btn': '', onclick: (e) => columnPicker(app, e.currentTarget, st) }, 'Columns…'),
         h('button.btn.small', { onclick: () => exportCsv(app, st, shown) }, 'Export list (CSV)…'))));
 
     el.appendChild(h('div.letters',
@@ -372,7 +372,10 @@
     if (!shown.length) el.appendChild(h('div.empty-state', 'Nobody matches these filters.'));
   }
 
+  // Only one Columns… panel at a time: the button opens it, and pressing it again closes it
+  let closePicker = null;
   function columnPicker(app, btn, st) {
+    if (closePicker) { closePicker(); return; }
     const r = btn.getBoundingClientRect();
     FT.UI.closeMenu();
     const box = h('div.dropdown', { style: { position: 'fixed', left: Math.max(8, Math.min(r.left, innerWidth - 640)) + 'px', top: r.bottom + 4 + 'px', width: '620px' } });
@@ -385,10 +388,21 @@
         app.saveViewState(); app.render();
       },
     }), ' ', c.label)))));
-    box.append(list, h('div', { style: { padding: '4px 10px 8px' } }, h('button.btn.small', { onclick: () => { st.cols = DEFAULT_COLS.slice(); app.saveViewState(); app.render(); box.remove(); } }, 'Reset to default')));
+    box.append(list, h('div', { style: { padding: '4px 10px 8px' } }, h('button.btn.small', { onclick: () => { st.cols = DEFAULT_COLS.slice(); app.saveViewState(); app.render(); close(); } }, 'Reset to default')));
     document.body.appendChild(box);
-    const off = (e) => { if (!box.contains(e.target) && e.target !== btn) { box.remove(); document.removeEventListener('mousedown', off); } };
-    setTimeout(() => document.addEventListener('mousedown', off), 0);
+    // A click on the button itself is left to the button (which closes the panel); the list is redrawn
+    // after each tick, so "the button" is whichever Columns… button is on screen now
+    const onButton = (e) => !!(e.target.closest && e.target.closest('[data-colpick-btn]'));
+    const off = (e) => { if (!box.contains(e.target) && !onButton(e)) close(); };
+    const esc = (e) => { if (e.key === 'Escape') close(); };
+    function close() {
+      box.remove();
+      document.removeEventListener('mousedown', off);
+      document.removeEventListener('keydown', esc);
+      closePicker = null;
+    }
+    closePicker = close;
+    setTimeout(() => { if (closePicker === close) { document.addEventListener('mousedown', off); document.addEventListener('keydown', esc); } }, 0);
   }
 
   function exportCsv(app, st, shown) {
