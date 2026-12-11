@@ -303,7 +303,7 @@
 
     el.appendChild(h('div.view-head', h('h1', 'Name List ', h('span.muted', { style: { fontSize: '.7em' } }, shown.length === rows.length ? rows.length + ' people' : shown.length + ' of ' + rows.length + ' people')),
       h('div.tools',
-        h('button.btn.small', { 'data-colpick-btn': '', onclick: (e) => columnPicker(app, e.currentTarget, st) }, 'Columns…'),
+        h('button.btn.small', { onclick: (e) => columnPicker(app, e.currentTarget, st) }, 'Columns…'),
         h('button.btn.small', { onclick: () => exportCsv(app, st, shown) }, 'Export list (CSV)…'))));
 
     el.appendChild(h('div.letters',
@@ -372,37 +372,60 @@
     if (!shown.length) el.appendChild(h('div.empty-state', 'Nobody matches these filters.'));
   }
 
-  // Only one Columns… panel at a time: the button opens it, and pressing it again closes it
-  let closePicker = null;
+  /* The Columns… window: every available column on the left (tick to show it), and the shown
+   * columns on the right in the order they appear in the list, with buttons to move them. */
   function columnPicker(app, btn, st) {
-    if (closePicker) { closePicker(); return; }
-    const r = btn.getBoundingClientRect();
-    FT.UI.closeMenu();
-    const box = h('div.dropdown', { style: { position: 'fixed', left: Math.max(8, Math.min(r.left, innerWidth - 640)) + 'px', top: r.bottom + 4 + 'px', width: '620px' } });
-    const groups = [...new Set(Object.values(COLS).map(c => c.group))];
-    const list = h('div.colpick', groups.map(g => h('div.colgroup', h('div.colgroup-h', g), Object.entries(COLS).filter(([, c]) => !c.hidden && c.group === g).map(([k, c]) => h('label', h('input', {
-      type: 'checkbox', checked: st.cols.includes(k), disabled: k === 'name',
-      onchange: (e) => {
-        if (e.target.checked) { const end = st.cols[st.cols.length - 1] === 'id' ? st.cols.length - 1 : st.cols.length; st.cols.splice(end, 0, k); } // new columns go last (before ID)
-        else st.cols = st.cols.filter(x => x !== k);
-        app.saveViewState(); app.render();
+    const apply = () => { app.saveViewState(); app.render(); draw(); };
+    const show = (k) => { const end = st.cols[st.cols.length - 1] === 'id' ? st.cols.length - 1 : st.cols.length; st.cols.splice(end, 0, k); }; // new columns go last (before ID)
+    const hide = (k) => { st.cols = st.cols.filter(x => x !== k); };
+    const move = (k, by) => {
+      const i = st.cols.indexOf(k), j = by === -Infinity ? 0 : by === Infinity ? st.cols.length - 1 : i + by;
+      if (i < 0 || j < 0 || j >= st.cols.length || i === j) return;
+      st.cols.splice(i, 1); st.cols.splice(j, 0, k);
+    };
+    let selected = null, availScroll = 0, shownScroll = 0;
+
+    const d = FT.UI.dialog({
+      title: 'Name List columns',
+      buttons: [
+        { label: 'Reset to default', left: true, action: () => { st.cols = DEFAULT_COLS.slice(); selected = null; apply(); } },
+        { label: 'Done', primary: true },
+      ],
+    });
+    d.el.classList.add('colpick-dialog');
+
+    function draw() {
+      const oldA = d.body.querySelector('.colpick-avail'), oldS = d.body.querySelector('.colpick-shown');
+      if (oldA) availScroll = oldA.scrollTop;
+      if (oldS) shownScroll = oldS.scrollTop;
+      FT.UI.clear(d.body);
+      const groups = [...new Set(Object.values(COLS).map(c => c.group))];
+      const avail = h('div.colpick-avail', groups.map(g => h('div.colgroup', h('div.colgroup-h', g),
+        Object.entries(COLS).filter(([, c]) => !c.hidden && c.group === g).map(([k, c]) => h('label', h('input', {
+          type: 'checkbox', checked: st.cols.includes(k), disabled: k === 'name',
+          onchange: (e) => { if (e.target.checked) { show(k); selected = k; } else hide(k); apply(); },
+        }), ' ', c.label)))));
+      const n = st.cols.length;
+      const shown = h('div.colpick-shown', st.cols.map((k, i) => h('div.colrow' + (k === selected ? '.sel' : ''), {
+        onclick: () => { selected = k; draw(); },
       },
-    }), ' ', c.label)))));
-    box.append(list, h('div', { style: { padding: '4px 10px 8px' } }, h('button.btn.small', { onclick: () => { st.cols = DEFAULT_COLS.slice(); app.saveViewState(); app.render(); close(); } }, 'Reset to default')));
-    document.body.appendChild(box);
-    // A click on the button itself is left to the button (which closes the panel); the list is redrawn
-    // after each tick, so "the button" is whichever Columns… button is on screen now
-    const onButton = (e) => !!(e.target.closest && e.target.closest('[data-colpick-btn]'));
-    const off = (e) => { if (!box.contains(e.target) && !onButton(e)) close(); };
-    const esc = (e) => { if (e.key === 'Escape') close(); };
-    function close() {
-      box.remove();
-      document.removeEventListener('mousedown', off);
-      document.removeEventListener('keydown', esc);
-      closePicker = null;
+        h('span.num', String(i + 1)),
+        h('span.lbl', COLS[k].label),
+        h('button.mini', { title: 'Move to the start', disabled: i === 0, onclick: (e) => { e.stopPropagation(); selected = k; move(k, -Infinity); apply(); } }, '⤒'),
+        h('button.mini', { title: 'Move left (up)', disabled: i === 0, onclick: (e) => { e.stopPropagation(); selected = k; move(k, -1); apply(); } }, '▲'),
+        h('button.mini', { title: 'Move right (down)', disabled: i === n - 1, onclick: (e) => { e.stopPropagation(); selected = k; move(k, 1); apply(); } }, '▼'),
+        h('button.mini', { title: 'Move to the end', disabled: i === n - 1, onclick: (e) => { e.stopPropagation(); selected = k; move(k, Infinity); apply(); } }, '⤓'),
+        h('button.mini.x', { title: k === 'name' ? 'The name column is always shown' : 'Remove this column', disabled: k === 'name',
+          onclick: (e) => { e.stopPropagation(); hide(k); if (selected === k) selected = null; apply(); } }, '✕'))));
+      d.body.appendChild(h('div.colpick2',
+        h('div.colpick-pane', h('div.colpick-title', 'Available columns ', h('span.muted', '— tick to show')), avail),
+        h('div.colpick-pane', h('div.colpick-title', 'Shown columns ', h('span.muted', '— first is leftmost')), shown)));
+      avail.scrollTop = availScroll;
+      shown.scrollTop = shownScroll;
+      const sel = shown.querySelector('.colrow.sel');
+      if (sel && (sel.offsetTop < shown.scrollTop || sel.offsetTop + sel.offsetHeight > shown.scrollTop + shown.clientHeight)) sel.scrollIntoView({ block: 'nearest' });
     }
-    closePicker = close;
-    setTimeout(() => { if (closePicker === close) { document.addEventListener('mousedown', off); document.addEventListener('keydown', esc); } }, 0);
+    draw();
   }
 
   function exportCsv(app, st, shown) {
