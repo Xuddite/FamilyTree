@@ -120,7 +120,8 @@
     const sfs = t.spouseFamilies(pid);
     right.appendChild(h('div.panel', h('h3', 'Spouses and children', h('button.btn.small', { onclick: () => app.addSpouse(pid) }, '+ Spouse')),
       sfs.length ? sfs.map(sf => h('div', { style: { marginBottom: '10px' } },
-        h('div.rel', h('span.lbl', 'Spouse'), personLink(app, sf.spouse, { blank: 'unknown' })),
+        h('div.rel', h('span.lbl', sf.family.notMarried ? 'Partner' : 'Spouse'), personLink(app, sf.spouse, { blank: 'unknown' }),
+          sf.family.notMarried ? h('span.tagpill', 'not married') : null),
         t.children(sf.fam).map(c => h('div.rel', { style: { paddingLeft: '1.2em' } }, '• ', personLink(app, c),
           FT.V.pediLabel(t.childPedi(c.id, sf.fam)) ? h('span.tagpill', FT.V.pediLabel(t.childPedi(c.id, sf.fam))) : null)),
         h('div', { style: { paddingLeft: '1.2em', marginTop: '3px' } },

@@ -253,6 +253,7 @@
       let kids = f.children.map(id => ({ id, pedi: t.childPedi(id, fid) }));
       const evs = eventTable(app, f.events, FT.FAMILY_EVENT_TYPES);
       const notes = notesEditor(f.notes);
+      const notMarried = h('input', { type: 'checkbox', checked: !!f.notMarried });
       const spouseWrap = h('div'), kidsWrap = h('div');
 
       const drawSpouses = () => {
@@ -296,7 +297,7 @@
             FT.UI.toast('A family needs at least one person. Use "Delete family" instead.', true);
             return;
           }
-          close({ events: evs.get(), notes: notes.get(), husband, wife, children: kids });
+          close({ events: evs.get(), notes: notes.get(), notMarried: notMarried.checked, husband, wife, children: kids });
         };
         const d = dialog({
           title: 'Edit family: ' + [husband, wife].filter(Boolean).map(id => t.displayName(id)).join(' & '),
@@ -312,7 +313,8 @@
           ],
         });
         d.body.append(
-          h('div.form-sec', h('h4', 'Couple'), spouseWrap),
+          h('div.form-sec', h('h4', 'Couple'), spouseWrap,
+            h('label', { title: 'They had children together but did not marry' }, notMarried, ' Not married (they had children together but did not marry)')),
           h('div.form-sec', h('h4', 'Marriage and other events'), evs.el),
           h('div.form-sec', h('h4', 'Children'), kidsWrap),
           h('div.form-sec', h('h4', 'Notes'), notes.el));

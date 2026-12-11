@@ -199,6 +199,8 @@
         }
       }
       for (const ev of events) out.push(...eventLines(ev));
+      // A couple who didn't marry: AQ shows it as a marriage dated NOT MARRIED; otherwise the common _STAT tag
+      if (f.notMarried) out.push(...(opts.aqCompat ? ['1 MARR', '2 DATE NOT MARRIED'] : ['1 _STAT NOT MARRIED']));
       for (const n of f.notes) out.push(...textLines(1, 'NOTE', n));
       out.push(...photoLinks(f, false));
       out.push(...relevel(f.extra, 0, 1));

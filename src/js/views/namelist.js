@@ -15,6 +15,19 @@
     ms.sort((a, b) => Dates.compare(a.m.date, b.m.date));
     return ms[0] || null;
   }
+  // Family events of the given types across all of a person's partnerships, in date order
+  const MARR_EVENTS = ['ENGA', 'MARB', 'MARL', 'DIV', 'SEP', 'ANUL'];
+  function familyEvents(t, p, types) {
+    const out = [];
+    for (const sf of t.spouseFamilies(p.id)) for (const e of sf.family.events) if (types.includes(e.type)) out.push({ e, sf });
+    out.sort((a, b) => Dates.compare(a.e.date, b.e.date));
+    return out;
+  }
+  const withWhom = (t, sf) => sf.spouse ? ' (' + t.displayName(sf.spouse) + ')' : '';
+  function eventLine(t, { e, sf }, label) {
+    const when = [Dates.display(e.date), e.place].filter(Boolean).join(', ');
+    return (label ? FT.eventLabel(e) + (when ? ' ' + when : '') : when || 'Married') + withWhom(t, sf);
+  }
   // A parent of unknown sex counts by the slot they are in (first slot = father)
   function parentsNamed(t, p, which) {
     const pf = t.primaryParents(p.id);
@@ -23,37 +36,178 @@
     return pick.map(([x]) => t.displayName(x)).join('; ');
   }
 
+  const yes = (b) => b ? 'Yes' : '';
+  const STD_PERSON = ['BIRT', 'CHR', 'DEAT', 'BURI'];
+  // The first of these events that has a date or a place
+  function firstOf(t, owner, types) {
+    for (const ty of types) { const e = t.event(owner, ty); if (e && (e.date || e.place)) return e; }
+    return null;
+  }
+  // A person's partnerships, the one married first first (undated ones after)
+  function partnerships(t, p) {
+    return t.spouseFamilies(p.id).map((sf, i) => ({ sf, i, m: t.event(sf.family, 'MARR') }))
+      .sort((a, b) => (a.m && b.m ? Dates.compare(a.m.date, b.m.date) : a.m ? -1 : b.m ? 1 : 0) || a.i - b.i).map(x => x.sf);
+  }
+  const rawLines = (o) => (o.extra || []).concat(...(o.events || []).map(e => e.extra || []));
+  const hasNotes = (o) => !!((o.notes && o.notes.length) || (o.events || []).some(e => e.note));
+  const hasSources = (o) => (o.events || []).some(e => e.citations && e.citations.length) || rawLines(o).some(l => /^\d+ SOUR\b/.test(l));
+  const namesOfType = (p, type) => p.names.filter(n => n.type === type).map(n => FT.formatName(n)).filter(Boolean).join('; ');
+  // Birth, else christening, else marriage, else death, else burial
+  function bmd(t, p) {
+    const b = firstOf(t, p, ['BIRT', 'CHR']);
+    if (b) return b;
+    const m = firstMarriage(t, p);
+    if (m && (m.m.date || m.m.place)) return m.m;
+    return firstOf(t, p, ['DEAT', 'BURI']);
+  }
+  // Contact details: an address, phone, email or web site on the person, or in one of their Residences
+  let contactCache = new WeakMap();
+  function contact(p) {
+    if (contactCache.has(p)) return contactCache.get(p);
+    const c = {};
+    const groups = [p.extra || []].concat(p.events.filter(e => e.type === 'RESI').map(e => e.extra || []));
+    for (const ls of groups) {
+      const base = Math.min(...ls.map(l => parseInt(l, 10)).filter(n => !isNaN(n)));
+      let addr = null;
+      for (const l of ls) {
+        const m = /^(\d+) (\S+) ?(.*)$/.exec(l);
+        if (!m) continue;
+        const lv = +m[1] - base, tag = m[2], val = m[3];
+        if (lv === 0) {
+          addr = null;
+          if (tag === 'ADDR' && !c.addr) addr = c.addr = { lines: val ? [val] : [] };
+          else if (tag === 'PHON') c.phone = c.phone || val;
+          else if (tag === 'EMAIL' || tag === '_EMAIL') c.email = c.email || val;
+          else if (tag === 'WWW' || tag === '_URL') c.url = c.url || val;
+        } else if (addr && lv === 1) {
+          if (tag === 'CONT') addr.lines.push(val);
+          else if (tag === 'CONC' && addr.lines.length) addr.lines[addr.lines.length - 1] += val;
+          else addr[tag] = val;
+        }
+      }
+    }
+    const a = c.addr || { lines: [] };
+    const out = { name: a._NAME || '', street: a.ADR1 || a.lines[0] || '', street2: a.ADR2 || (a.ADR1 ? '' : a.lines[1] || ''),
+      city: a.CITY || '', state: a.STAE || '', post: a.POST || '', country: a.CTRY || '', phone: c.phone || '', email: c.email || '', url: c.url || '' };
+    contactCache.set(p, out);
+    return out;
+  }
+  function ageAtFirstMarriage(t, p) {
+    const m = firstMarriage(t, p), b = t.birth(p);
+    const a = m && b ? Dates.ageBetween(b.date, m.m.date) : null;
+    return a && a.years >= 0 ? a.years : '';
+  }
+  function marriageStatus(t, f) {
+    const ends = f.events.filter(e => ['DIV', 'ANUL', 'SEP'].includes(e.type)).sort((a, b) => Dates.compare(a.date, b.date));
+    if (ends.length) return { DIV: 'Divorced', ANUL: 'Annulled', SEP: 'Separated' }[ends[ends.length - 1].type];
+    return f.notMarried ? 'Not married' : t.event(f, 'MARR') ? 'Married' : '';
+  }
+  const LIVING_YEARS = 100; // with no death or burial, assume living only if born within this many years
+  function living(t, p) {
+    if (p.living) return true;
+    if (t.death(p)) return false;
+    const by = t.birth(p) && Dates.year(t.birth(p).date);
+    return !!by && new Date().getFullYear() - by <= LIVING_YEARS;
+  }
+  const C = (group, label, kind, get, more) => Object.assign({ group, label, kind, get }, more || {});
+  const perFamily = (t, p, fn) => partnerships(t, p).map(sf => fn(sf)).filter(Boolean).join('; ');
+
+  // Each column: group (for the Columns… list), label, kind (name|text|date|num|id), get(tree, person).
+  // The keys are saved in each user's settings, so keep existing ones.
   const COLS = {
-    name: { label: 'Name', kind: 'name' },
-    surname: { label: 'Surname', kind: 'text', get: (t, p) => t.primaryName(p).surname },
-    given: { label: 'Given names', kind: 'text', get: (t, p) => t.primaryName(p).given },
-    sex: { label: 'Sex', kind: 'text', get: (t, p) => p.sex === 'U' ? '' : p.sex },
-    birthDate: { label: 'Birth date', kind: 'date', get: (t, p) => (ev(t, p, 'BIRT') || {}).date },
-    birthPlace: { label: 'Birth place', kind: 'text', get: (t, p) => (ev(t, p, 'BIRT') || {}).place },
-    chrDate: { label: 'Christening date', kind: 'date', get: (t, p) => (ev(t, p, 'CHR') || {}).date },
-    chrPlace: { label: 'Christening place', kind: 'text', get: (t, p) => (ev(t, p, 'CHR') || {}).place },
-    deathDate: { label: 'Death date', kind: 'date', get: (t, p) => (ev(t, p, 'DEAT') || {}).date },
-    deathPlace: { label: 'Death place', kind: 'text', get: (t, p) => (ev(t, p, 'DEAT') || {}).place },
-    burialDate: { label: 'Burial date', kind: 'date', get: (t, p) => (ev(t, p, 'BURI') || {}).date },
-    burialPlace: { label: 'Burial place', kind: 'text', get: (t, p) => (ev(t, p, 'BURI') || {}).place },
-    marrDate: { label: 'Marriage date', kind: 'date', get: (t, p) => { const m = firstMarriage(t, p); return m ? m.m.date : ''; } },
-    marrPlace: { label: 'Marriage place', kind: 'text', get: (t, p) => { const m = firstMarriage(t, p); return m ? m.m.place : ''; } },
-    spouse: { label: 'Spouse(s)', kind: 'text', get: (t, p) => t.spouseFamilies(p.id).map(sf => sf.spouse ? t.displayName(sf.spouse) : '').filter(Boolean).join('; ') },
-    // By the parent's sex, not their slot, so two mothers both appear under Mother
-    father: { label: 'Father', kind: 'text', get: (t, p) => parentsNamed(t, p, 'father') },
-    mother: { label: 'Mother', kind: 'text', get: (t, p) => parentsNamed(t, p, 'mother') },
-    age: { label: 'Age at death', kind: 'num', get: (t, p) => { const b = t.birth(p), d = t.death(p); const a = b && d ? Dates.ageBetween(b.date, d.date) : null; return a && a.years >= 0 ? a.years : ''; } },
-    kids: { label: 'Children', kind: 'num', get: (t, p) => t.allChildren(p.id).length || '' },
-    nick: { label: 'Nickname', kind: 'text', get: (t, p) => p.nick },
-    id: { label: 'ID', kind: 'id', get: (t, p) => p.id },
-    changed: { label: 'Last changed', kind: 'text', get: (t, p) => (p.changed || '').slice(0, 10) },
+    name: C('General', 'Name', 'name'),
+    id: C('General', 'ID', 'id', (t, p) => p.id),
+    sex: C('General', 'Sex', 'text', (t, p) => p.sex === 'U' ? '' : p.sex),
+    bmdLabel: C('General', 'Birth/Mar/Death label', 'text', (t, p) => { const e = bmd(t, p); return e ? FT.eventLabel(e) : ''; }),
+    bmdDate: C('General', 'Birth/Mar/Death date', 'date', (t, p) => (bmd(t, p) || {}).date),
+    bmdPlace: C('General', 'Birth/Mar/Death place', 'text', (t, p) => (bmd(t, p) || {}).place),
+    kids: C('General', 'Children', 'num', (t, p) => t.allChildren(p.id).length || ''),
+
+    surname: C('Names', 'Surname', 'text', (t, p) => t.primaryName(p).surname),
+    surnameSdx: C('Names', 'Soundex (surname)', 'text', (t, p) => soundex(t.primaryName(p).surname)),
+    given: C('Names', 'Given names', 'text', (t, p) => t.primaryName(p).given),
+    givenSdx: C('Names', 'Soundex (given)', 'text', (t, p) => soundex((t.primaryName(p).given || '').split(/\s+/)[0])),
+    nick: C('Names', 'Nickname', 'text', (t, p) => p.nick),
+    prefix: C('Names', 'Title (before name)', 'text', (t, p) => t.primaryName(p).prefix),
+    suffix: C('Names', 'Title (after name)', 'text', (t, p) => t.primaryName(p).suffix),
+    title: C('Names', 'Title (nobility etc.)', 'text', (t, p) => p.title),
+    phonetic: C('Names', 'Name (phonetic)', 'text', (t, p) => namesOfType(p, 'phonetic')),
+    romanized: C('Names', 'Name (romanized)', 'text', (t, p) => namesOfType(p, 'romanized')),
+    married: C('Names', 'Married name', 'text', (t, p) => namesOfType(p, 'married')),
+    aka: C('Names', 'Also known as', 'text', (t, p) => namesOfType(p, 'aka')),
+
+    birthDate: C('Events', 'Birth date', 'date', (t, p) => (ev(t, p, 'BIRT') || {}).date),
+    birthPlace: C('Events', 'Birth place', 'text', (t, p) => (ev(t, p, 'BIRT') || {}).place),
+    chrDate: C('Events', 'Christening date', 'date', (t, p) => (ev(t, p, 'CHR') || {}).date),
+    chrPlace: C('Events', 'Christening place', 'text', (t, p) => (ev(t, p, 'CHR') || {}).place),
+    bcDate: C('Events', 'Birth or christening date', 'date', (t, p) => (firstOf(t, p, ['BIRT', 'CHR']) || {}).date),
+    bcPlace: C('Events', 'Birth or christening place', 'text', (t, p) => (firstOf(t, p, ['BIRT', 'CHR']) || {}).place),
+    deathDate: C('Events', 'Death date', 'date', (t, p) => (ev(t, p, 'DEAT') || {}).date),
+    deathPlace: C('Events', 'Death place', 'text', (t, p) => (ev(t, p, 'DEAT') || {}).place),
+    cause: C('Events', 'Cause of death', 'text', (t, p) => (ev(t, p, 'DEAT') || {}).cause),
+    age: C('Events', 'Age at death/burial', 'num', (t, p) => { const b = t.birth(p), d = t.death(p); const a = b && d ? Dates.ageBetween(b.date, d.date) : null; return a && a.years >= 0 ? a.years : ''; }),
+    burialDate: C('Events', 'Burial date', 'date', (t, p) => (ev(t, p, 'BURI') || {}).date),
+    burialPlace: C('Events', 'Burial place', 'text', (t, p) => (ev(t, p, 'BURI') || {}).place),
+    dbDate: C('Events', 'Death or burial date', 'date', (t, p) => (firstOf(t, p, ['DEAT', 'BURI']) || {}).date),
+    dbPlace: C('Events', 'Death or burial place', 'text', (t, p) => (firstOf(t, p, ['DEAT', 'BURI']) || {}).place),
+    otherEvents: C('Events', 'Has other events', 'text', (t, p) => yes(p.events.some(e => !STD_PERSON.includes(e.type)))),
+
+    father: C('Family', 'Father', 'text', (t, p) => parentsNamed(t, p, 'father')),
+    mother: C('Family', 'Mother', 'text', (t, p) => parentsNamed(t, p, 'mother')),
+    nParents: C('Family', 'Number of parents', 'num', (t, p) => new Set(t.parentFamilies(p.id).flatMap(pf => [pf.father, pf.mother]).filter(Boolean).map(x => x.id)).size || ''),
+    nFamilies: C('Family', 'Number of families', 'num', (t, p) => t.spouseFamilies(p.id).length || ''),
+    neverMarried: C('Family', 'Never married', 'text', (t, p) => yes(p.neverMarried)),
+
+    marriages: C('Marriage', 'Marriages', 'text', (t, p) => familyEvents(t, p, ['MARR']).map(x => eventLine(t, x, false))
+      .concat(t.spouseFamilies(p.id).filter(sf => sf.family.notMarried && !t.event(sf.family, 'MARR')).map(sf => 'Not married' + withWhom(t, sf))).join('; '), { sortBy: 'marrDate' }),
+    marrDate: C('Marriage', 'First marriage date', 'date', (t, p) => { const m = firstMarriage(t, p); return m ? m.m.date : ''; }),
+    marrPlace: C('Marriage', 'First marriage place', 'text', (t, p) => { const m = firstMarriage(t, p); return m ? m.m.place : ''; }),
+    marrAge: C('Marriage', 'Age at first marriage', 'num', ageAtFirstMarriage),
+    spouse: C('Marriage', 'Spouse(s)', 'text', (t, p) => perFamily(t, p, sf => sf.spouse && t.displayName(sf.spouse))),
+    spouseSurname: C('Marriage', 'Spouse surname(s)', 'text', (t, p) => perFamily(t, p, sf => sf.spouse && t.primaryName(sf.spouse).surname)),
+    marrType: C('Marriage', 'Marriage type', 'text', (t, p) => perFamily(t, p, sf => sf.family.notMarried ? 'Not married' : (t.event(sf.family, 'MARR') || {}).value)),
+    marrStatus: C('Marriage', 'Marriage status', 'text', (t, p) => perFamily(t, p, sf => marriageStatus(t, sf.family))),
+    marrEvents: C('Marriage', 'Marriage events', 'text', (t, p) => familyEvents(t, p, MARR_EVENTS).map(x => eventLine(t, x, true)).join('; '), { sortBy: 'marrEventDate' }),
+    marrEventDate: C('Marriage', 'Marriage event date', 'date', (t, p) => { const x = familyEvents(t, p, MARR_EVENTS)[0]; return x ? x.e.date : ''; }, { hidden: true }),
+    marrOther: C('Marriage', 'Has other marriage events', 'text', (t, p) => yes(t.spouseFamilies(p.id).some(sf => sf.family.events.some(e => e.type !== 'MARR')))),
+    noKids: C('Marriage', 'Had no children', 'text', (t, p) => yes(t.spouseFamilies(p.id).some(sf => sf.family.events.some(e => e.type === 'NCHI' && String(e.value).trim() === '0')))),
+    sameSex: C('Marriage', 'Same-sex couple', 'text', (t, p) => yes(t.spouseFamilies(p.id).some(sf => sf.spouse && p.sex !== 'U' && sf.spouse.sex === p.sex))),
+    marrNotes: C('Marriage', 'Has marriage notes', 'text', (t, p) => yes(t.spouseFamilies(p.id).some(sf => hasNotes(sf.family)))),
+    marrSources: C('Marriage', 'Has marriage sources', 'text', (t, p) => yes(t.spouseFamilies(p.id).some(sf => hasSources(sf.family)))),
+
+    living: C('Record', 'Living', 'text', (t, p) => yes(living(t, p))),
+    private: C('Record', 'Private', 'text', (t, p) => yes(p.private)),
+    refn: C('Record', 'ID number', 'text', (t, p) => p.refn),
+    fsid: C('Record', 'FamilySearch ID', 'text', (t, p) => p.fsid),
+    hasFsid: C('Record', 'Has FamilySearch ID', 'text', (t, p) => yes(p.fsid)),
+    description: C('Record', 'Physical description', 'text', (t, p) => p.description),
+    hasNotes: C('Record', 'Has notes', 'text', (t, p) => yes(hasNotes(p))),
+    hasSources: C('Record', 'Has sources', 'text', (t, p) => yes(hasSources(p))),
+    hasPhotos: C('Record', 'Has photos', 'text', (t, p) => yes(t.photos(p).length)),
+    tags: C('Record', 'Tags', 'text', (t, p) => (p.tags || []).join('; ')),
+    changed: C('Record', 'Last changed', 'text', (t, p) => (p.changed || '').slice(0, 10)),
+
+    contactName: C('Contact', 'Contact name', 'text', (t, p) => contact(p).name),
+    street: C('Contact', 'Street', 'text', (t, p) => contact(p).street),
+    street2: C('Contact', 'Street 2', 'text', (t, p) => contact(p).street2),
+    city: C('Contact', 'City', 'text', (t, p) => contact(p).city),
+    state: C('Contact', 'State/province', 'text', (t, p) => contact(p).state),
+    post: C('Contact', 'Postal code', 'text', (t, p) => contact(p).post),
+    country: C('Contact', 'Country', 'text', (t, p) => contact(p).country),
+    phone: C('Contact', 'Phone', 'text', (t, p) => contact(p).phone),
+    email: C('Contact', 'Email', 'text', (t, p) => contact(p).email),
+    url: C('Contact', 'Web site', 'text', (t, p) => contact(p).url),
   };
-  const DEFAULT_COLS = ['name', 'sex', 'birthDate', 'birthPlace', 'deathDate', 'deathPlace', 'id'];
+  const DEFAULT_COLS = ['name', 'sex', 'birthDate', 'birthPlace', 'deathDate', 'deathPlace', 'marriages', 'id'];
 
   function state(app) {
     const st = app.viewState.namelist || (app.viewState.namelist = {});
     if (!st.cols) st.cols = DEFAULT_COLS.slice();
-    st.cols = st.cols.filter(c => COLS[c]);
+    if (!st.marrCols) { // show the new Marriages column once, even in a saved column layout
+      st.marrCols = true;
+      if (!st.cols.includes('marriages')) { const i = st.cols.indexOf('id'); st.cols.splice(i < 0 ? st.cols.length : i, 0, 'marriages'); }
+    }
+    st.cols = st.cols.filter(c => COLS[c] && !COLS[c].hidden);
     if (!st.sort) st.sort = [{ col: 'name', dir: 1 }];
     if (!st.f) st.f = { text: '', soundex: false, from: '', to: '', yearOf: 'birth', place: '', sex: '', letter: '' };
     return st;
@@ -64,6 +218,7 @@
     const st = state(app);
     const f = st.f;
     const save = () => { app.saveViewState(); app.render(); };
+    contactCache = new WeakMap();
 
     // ---- rows with values for every column
     const rows = t.people().map(p => {
@@ -92,7 +247,9 @@
         }
       }
       if (!isNaN(from) || !isNaN(to)) {
-        const evs = f.yearOf === 'death' ? [t.death(p)] : f.yearOf === 'any' ? p.events : [t.birth(p)];
+        const famEvs = () => t.spouseFamilies(p.id).flatMap(sf => sf.family.events);
+        const evs = f.yearOf === 'death' ? [t.death(p)] : f.yearOf === 'marr' ? famEvs().filter(e => e.type === 'MARR')
+          : f.yearOf === 'any' ? p.events.concat(famEvs()) : [t.birth(p)];
         const ys = evs.filter(Boolean).map(e => Dates.year(e.date)).filter(Boolean);
         if (!ys.some(y => (isNaN(from) || y >= from) && (isNaN(to) || y <= to))) return false;
       }
@@ -106,6 +263,7 @@
     // ---- sort
     const cmp = (col, a, b) => {
       const c = COLS[col];
+      if (c.sortBy) return cmp(c.sortBy, a, b);
       if (c.kind === 'name') return a.nameKey < b.nameKey ? -1 : a.nameKey > b.nameKey ? 1 : 0;
       if (c.kind === 'id') return FT.idNum(a.p.id) - FT.idNum(b.p.id);
       const va = a[col], vb = b[col];
@@ -160,7 +318,7 @@
       h('label', { title: 'Match names that sound alike (Smith/Smyth)' }, h('input', { type: 'checkbox', checked: f.soundex, onchange: (e) => { f.soundex = e.target.checked; save(); } }), ' Sounds like'),
       h('span.muted', '·'),
       h('select', { onchange: (e) => { f.yearOf = e.target.value; save(); } },
-        [['birth', 'Born'], ['death', 'Died'], ['any', 'Any event']].map(([v, l]) => h('option', { value: v, selected: f.yearOf === v }, l))),
+        [['birth', 'Born'], ['marr', 'Married'], ['death', 'Died'], ['any', 'Any event']].map(([v, l]) => h('option', { value: v, selected: f.yearOf === v }, l))),
       yr('from', 'from'), h('span.muted', '–'), yr('to', 'to'),
       h('span.muted', '·'),
       placeIn,
@@ -217,15 +375,16 @@
   function columnPicker(app, btn, st) {
     const r = btn.getBoundingClientRect();
     FT.UI.closeMenu();
-    const box = h('div.dropdown', { style: { position: 'fixed', left: Math.min(r.left, innerWidth - 420) + 'px', top: r.bottom + 4 + 'px', width: '400px' } });
-    const list = h('div.colpick', Object.entries(COLS).map(([k, c]) => h('label', h('input', {
+    const box = h('div.dropdown', { style: { position: 'fixed', left: Math.max(8, Math.min(r.left, innerWidth - 640)) + 'px', top: r.bottom + 4 + 'px', width: '620px' } });
+    const groups = [...new Set(Object.values(COLS).map(c => c.group))];
+    const list = h('div.colpick', groups.map(g => h('div.colgroup', h('div.colgroup-h', g), Object.entries(COLS).filter(([, c]) => !c.hidden && c.group === g).map(([k, c]) => h('label', h('input', {
       type: 'checkbox', checked: st.cols.includes(k), disabled: k === 'name',
       onchange: (e) => {
-        if (e.target.checked) { const order = Object.keys(COLS); st.cols.push(k); st.cols.sort((a, b) => order.indexOf(a) - order.indexOf(b)); }
+        if (e.target.checked) { const end = st.cols[st.cols.length - 1] === 'id' ? st.cols.length - 1 : st.cols.length; st.cols.splice(end, 0, k); } // new columns go last (before ID)
         else st.cols = st.cols.filter(x => x !== k);
         app.saveViewState(); app.render();
       },
-    }), ' ', c.label)));
+    }), ' ', c.label)))));
     box.append(list, h('div', { style: { padding: '4px 10px 8px' } }, h('button.btn.small', { onclick: () => { st.cols = DEFAULT_COLS.slice(); app.saveViewState(); app.render(); box.remove(); } }, 'Reset to default')));
     document.body.appendChild(box);
     const off = (e) => { if (!box.contains(e.target) && e.target !== btn) { box.remove(); document.removeEventListener('mousedown', off); } };

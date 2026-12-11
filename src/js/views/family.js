@@ -43,7 +43,9 @@
       const marr = t.events(fam, 'MARR');
       const others = fam.events.filter(e => e.type !== 'MARR');
       el.appendChild(h('div.marriage-bar',
-        marr.length ? marr.map(m => h('span', h('span.lbl', 'Married '), FT.V.eventText(m))) : h('span.muted', 'No marriage details'),
+        marr.length ? marr.map(m => h('span', h('span.lbl', 'Married '), FT.V.eventText(m)))
+          : fam.notMarried ? h('span', h('span.lbl', 'Not married'))
+          : h('span.muted', 'No marriage details'),
         others.map(e => h('span' + (e.type === 'DIV' ? '.div' : ''), h('span.lbl', FT.eventLabel(e) + ' '), FT.V.eventText(e))),
         fam.notes.length ? h('span.muted', { title: fam.notes.join('\n\n') }, '📝 note') : null,
         h('span', { style: { marginLeft: 'auto' } }, h('button.btn.small', { onclick: () => app.editFamily(fid) }, 'Edit family…'))));

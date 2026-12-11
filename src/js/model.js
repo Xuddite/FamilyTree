@@ -122,7 +122,10 @@
         liftLegacyExtra(out.people[id]);
         orderParents(out.people[id]);
       }
-      for (const id of Object.keys(out.families)) out.families[id] = Object.assign(blankFamily(id), out.families[id], { id });
+      for (const id of Object.keys(out.families)) {
+        out.families[id] = Object.assign(blankFamily(id), out.families[id], { id });
+        liftNotMarried(out.families[id]);
+      }
       out.media = out.media || {};
       for (const id of Object.keys(out.media)) out.media[id] = Object.assign({ id, file: '', form: '', title: '' }, out.media[id], { id });
       return out;
@@ -448,6 +451,7 @@
         const f = this.family(fid);
         if (!f) throw new Error('No such family');
         for (const k of ['events', 'notes']) if (k in fields) f[k] = JSON.parse(JSON.stringify(fields[k]));
+        if ('notMarried' in fields) { if (fields.notMarried) f.notMarried = true; else delete f.notMarried; }
         this.touch(f);
       });
     }
@@ -670,7 +674,7 @@
   function orderFamily(f) {
     return clean({
       id: f.id, uid: f.uid, husband: f.husband, wife: f.wife, children: f.children,
-      events: f.events.map(orderEvent), notes: f.notes, media: (f.media || []).map(orderLink), extra: f.extra, changed: f.changed,
+      notMarried: f.notMarried, events: f.events.map(orderEvent), notes: f.notes, media: (f.media || []).map(orderLink), extra: f.extra, changed: f.changed,
     });
   }
   function orderLink(l) { return clean({ id: l.id, extra: l.extra }); }
@@ -734,7 +738,24 @@
     name(fp) { return decodeURIComponent((fp || '').split(/[\\/]/).pop() || ''); },
   };
 
-  const api = { Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily };
+  // A couple who had children together but never married is marked notMarried on their family
+  // (GEDCOM 7: "1 NO MARR" on the FAM). Older files faked this with a marriage whose only detail is
+  // the words "not married" (as its date, date phrase or type): liftNotMarried turns those into the flag.
+  const NOT_MARRIED_TEXT = /^\s*(not|never|un)[\s-]*married\.?\s*$/i;
+  function isNotMarriedMarker(e) {
+    if (!e || e.type !== 'MARR') return false;
+    const texts = [e.value, e.date, e.datePhrase].filter(Boolean);
+    if (!texts.length || !texts.every(x => NOT_MARRIED_TEXT.test(x))) return false;
+    return !e.place && !e.note && !e.cause && !e.kind && ![e.extra, e.citations, e.dateExtra, e.placeExtra].some(x => x && x.length);
+  }
+  function liftNotMarried(f) {
+    const keep = f.events.filter(e => !isNotMarriedMarker(e));
+    if (keep.length === f.events.length) return false;
+    f.events = keep; f.notMarried = true;
+    return true;
+  }
+
+  const api = { NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

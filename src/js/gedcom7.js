@@ -7,7 +7,8 @@
  *                    TYPE AKA / MARRIED; phonetic and romanized names are TYPE OTHER + PHRASE
  *   nickname         NICK under the first NAME
  *   private          RESN CONFIDENTIAL
- *   never married    NO MARR
+ *   never married    NO MARR (on the person)
+ *   couple not married  NO MARR (on the family: they had children together but did not marry)
  *   ID #             REFN;   FamilySearch ID: EXID with TYPE https://www.familysearch.org/tree/person/
  *   description      DSCR;   cause of death: CAUS
  *   main parents     listed first among the FAMC lines (GEDCOM 7: the first is the preferred one)
@@ -250,6 +251,7 @@
     for (const f of tree.familyIds().map(id => d.families[id])) {
       out.push(`0 ${ptr(f.id)} FAM`);
       for (const ev of f.events) out.push(...eventLines('FAM', ev, known));
+      if (f.notMarried) out.push('1 NO MARR');
       if (okPerson(f.husband)) out.push(`1 HUSB ${ptr(f.husband)}`);
       if (okPerson(f.wife)) out.push(`1 WIFE ${ptr(f.wife)}`);
       for (const c of f.children) if (okPerson(c)) out.push(`1 CHIL ${ptr(c)}`);
@@ -512,6 +514,7 @@
             break;
           }
           case 'CHIL': { const cid = pMap.get(c.value); if (cid && !f.children.includes(cid)) f.children.push(cid); break; }
+          case 'NO': if (c.value.trim() === 'MARR' && !c.children.length) f.notMarried = true; else f.extra.push(...keep(c, 1)); break;
           case 'UID': if (!f.uid) f.uid = c.value.trim(); else f.extra.push(...keep(c, 1)); break;
           case 'NOTE': case 'SNOTE': {
             if (c.tag === 'NOTE' && c.children.length) { f.extra.push(...keep(c, 1)); break; }
@@ -526,6 +529,7 @@
         }
       }
       if (!f.uid) f.uid = M.newUid();
+      if (M.liftNotMarried(f)) report.warnings.push(`${id}: a "not married" marriage became Not married`);
       data.families[id] = f;
       report.families++;
     }

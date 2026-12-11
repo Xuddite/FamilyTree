@@ -303,6 +303,10 @@
           }
           case 'NOTE': { const t = noteText(c, notesByXref); if (t) { f.notes.push(t); report.notes++; } break; }
           case '_UID': if (!f.uid) f.uid = c.value; else f.extra.push(...nodeToLines(c, 1)); break;
+          case '_STAT':
+            if (M.NOT_MARRIED_TEXT.test(c.value) && !c.children.length) f.notMarried = true;
+            else f.extra.push(...nodeToLines(c, 1));
+            break;
           case 'CHAN': break;
           case 'OBJE': { const l = mediaLink(c); if (l) f.media.push(l); else f.extra.push(...nodeToLines(c, 1)); break; }
           default:
@@ -312,6 +316,7 @@
         }
       }
       if (!f.uid) f.uid = M.newUid();
+      M.liftNotMarried(f);
       data.families[id] = f;
       report.families++;
     }

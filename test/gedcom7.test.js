@@ -246,6 +246,27 @@ test('names written surname first read back the right way round', () => {
   }
 });
 
+test('a couple who did not marry is written NO MARR, and older "not married" marriages become that', () => {
+  const head = '0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n1 FAMS @F1@\n0 @I2@ INDI\n1 FAMS @F1@\n0 @I3@ INDI\n1 FAMC @F1@\n';
+  for (const marr of ['1 MARR\n2 TYPE NOT MARRIED', '1 MARR\n2 DATE\n3 PHRASE NOT MARRIED', '1 NO MARR']) {
+    const r = readTreeFile(head + '0 @F1@ FAM\n' + marr + '\n1 HUSB @I1@\n1 WIFE @I2@\n1 CHIL @I3@\n0 TRLR\n');
+    const f = new Tree(r.data).family('F1');
+    assert.strictEqual(f.notMarried, true, marr);
+    assert.deepStrictEqual(f.events, [], marr);
+  }
+  // a real marriage with a place is left alone
+  const r = readTreeFile(head + '0 @F1@ FAM\n1 MARR\n2 TYPE NOT MARRIED\n2 PLAC Paris\n1 HUSB @I1@\n0 TRLR\n');
+  assert.ok(!r.data.families.F1.notMarried);
+  const t = new Tree();
+  const a = t.addPerson({}), b = t.addPerson({});
+  const fid = t.addFamily(a, b);
+  t.updateFamily(fid, { notMarried: true });
+  const { text, back } = roundTrip(t);
+  assert.ok(text.includes('0 @F1@ FAM\r\n1 NO MARR\r\n'));
+  assert.deepStrictEqual(check7(text), []);
+  assert.strictEqual(back.family(fid).notMarried, true);
+});
+
 const REAL = process.env.FT_TREE || 'B:/Documents/MyTree.ftree';
 test('the real family tree survives GEDCOM 7 unchanged and is valid', { skip: !fs.existsSync(REAL) && 'no real tree file here' }, () => {
   const r = readTreeFile(fs.readFileSync(REAL, 'utf8'));
