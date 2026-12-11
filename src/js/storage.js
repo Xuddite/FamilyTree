@@ -1,4 +1,5 @@
 /* storage.js — opening and saving files.
+ * Trees are saved as GEDCOM 7 (.ged); older .ftree files can still be opened.
  * In the Windows program this goes through window.ftNative (see preload.js), which reads and
  * writes files directly and makes a backup copy on every save.
  * Opened as a plain web page (for testing) it falls back to the browser's file pickers/downloads.
@@ -39,20 +40,20 @@
       if (native) return native.openDialog();
       if (root.showOpenFilePicker) {
         try {
-          const [hdl] = await root.showOpenFilePicker({ types: [{ description: 'Family tree', accept: { 'application/json': ['.ftree'] } }] });
+          const [hdl] = await root.showOpenFilePicker({ types: [{ description: 'Family tree', accept: { 'text/plain': ['.ged', '.gedcom', '.ftree'] } }] });
           browserHandle = hdl;
           const f = await hdl.getFile();
           return { path: f.name, name: f.name, text: await f.text() };
         } catch (e) { if (e.name === 'AbortError') return null; }
       }
-      return pickFileBrowser('.ftree,.json');
+      return pickFileBrowser('.ged,.gedcom,.ftree');
     },
 
     async openPath(path) { return native ? native.openPath(path) : null; },
 
     /** Save to the current path (or ask for one). Returns {path, backup} or null if cancelled. */
     async save(path, text, suggestedName) {
-      if (native) return path ? native.save(path, text) : native.saveAsDialog(suggestedName || 'Family Tree.ftree', text);
+      if (native) return path ? native.save(path, text) : native.saveAsDialog(suggestedName || 'Family Tree.ged', text);
       if (browserHandle && path) {
         const w = await browserHandle.createWritable();
         await w.write(text); await w.close();
@@ -62,18 +63,18 @@
     },
 
     async saveAs(text, suggestedName) {
-      if (native) return native.saveAsDialog(suggestedName || 'Family Tree.ftree', text);
+      if (native) return native.saveAsDialog(suggestedName || 'Family Tree.ged', text);
       if (root.showSaveFilePicker) {
         try {
-          const hdl = await root.showSaveFilePicker({ suggestedName: suggestedName || 'Family Tree.ftree', types: [{ description: 'Family tree', accept: { 'application/json': ['.ftree'] } }] });
+          const hdl = await root.showSaveFilePicker({ suggestedName: suggestedName || 'Family Tree.ged', types: [{ description: 'GEDCOM 7 family tree', accept: { 'text/plain': ['.ged'] } }] });
           browserHandle = hdl;
           const w = await hdl.createWritable();
           await w.write(text); await w.close();
           return { path: hdl.name };
         } catch (e) { if (e.name === 'AbortError') return null; throw e; }
       }
-      download(suggestedName || 'Family Tree.ftree', text, 'application/json');
-      return { path: suggestedName || 'Family Tree.ftree' };
+      download(suggestedName || 'Family Tree.ged', text, 'text/plain');
+      return { path: suggestedName || 'Family Tree.ged' };
     },
 
     async importGedcomFile() {
@@ -86,6 +87,30 @@
       download(suggestedName, text, 'text/plain');
       return { path: suggestedName };
     },
+
+    // ---------- photos ----------
+    /** Tell the program which tree file is open (photo paths are relative to its folder). */
+    setTreePath(p) { if (native) native.setTreePath(p || null); },
+    /** Let the person pick photos; they're copied beside the tree. Resolves { files:[{file,form,title}] }, { error } or null. */
+    async addPhotos(treePath, many) {
+      if (native) return native.addPhotos(treePath, many !== false);
+      // Plain web page (testing only): the picture is kept inside the tree as data
+      const f = await new Promise((resolve) => {
+        const inp = document.createElement('input');
+        inp.type = 'file'; inp.accept = 'image/*';
+        inp.onchange = () => resolve(inp.files[0] || null);
+        inp.click();
+      });
+      if (!f) return null;
+      const url = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.readAsDataURL(f); });
+      return { files: [{ file: url, form: f.type, title: f.name.replace(/\.[^.]+$/, '') }] };
+    },
+    /** An address the page can show a photo from (null if it can't be shown here). */
+    photoUrl(file) {
+      if (/^(data|blob):/i.test(file || '')) return file;
+      return native && file ? 'ftmedia://photo/' + encodeURIComponent(file) : null;
+    },
+    async openPhoto(treePath, file) { if (native) return native.openPhoto(treePath, file); return null; },
 
     async startup() { return native ? native.getStartup() : null; },
     async recent() { return native ? native.recent() : []; },

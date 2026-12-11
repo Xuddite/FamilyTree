@@ -266,3 +266,28 @@ table.edit .hint.bad { color: var(--warn); }
   #topbar, #side, #status, .tools, .card-tools { display: none !important; }
   #main { overflow: visible; padding: 0; }
 }
+
+/* person editor: name table captions, the flip-order button, and the quieter "More details" section */
+table.edit.names .cap { font-size: .75em; color: var(--muted); padding: 0 2px 1px; }
+.iconbtn.flip { font-size: 1.1em; padding: 4px 6px; border: 1px solid var(--line); background: #fff; }
+.form-sec.minor { padding-top: 10px; border-top: 1px dashed var(--line); font-size: .95em; }
+.form-sec.minor textarea.f { flex: 1; min-height: 40px; }
+
+/* photos */
+.ind-head .avatar-photo, .card-photo { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; flex: none; }
+.ind-head .avatar-photo { width: 54px; height: 54px; }
+.card { position: relative; }
+.card-photo { position: absolute; top: 10px; right: 10px; width: 56px; height: 56px; }
+img.avatar-img, .photo-missing.avatar-img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0,0,0,.2); }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.photo-tile { padding: 0; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; overflow: hidden; text-align: left; }
+.photo-tile:hover { border-color: var(--accent); }
+img.thumb, .photo-missing.thumb { width: 100%; height: 96px; object-fit: cover; display: block; background: #eee; }
+.photo-cap { font-size: .78em; padding: 3px 5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.6em; }
+img.photo-large, .photo-missing.photo-large { display: block; max-width: 100%; max-height: 60vh; margin: 0 auto; border-radius: 4px; }
+.photo-missing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: #efece6; color: var(--muted); font-size: .8em; text-align: center; padding: 4px; overflow: hidden; }
+.photo-missing small { font-size: .85em; word-break: break-all; opacity: .8; }
+.photo-missing.photo-large { min-height: 180px; }
+.photo-missing.avatar-img span, .photo-missing.avatar-img small { display: none; }
+div.photo-missing { display: flex; }
+.card-photo ~ .role, .card-photo ~ .name, .card-photo ~ .years { padding-right: 64px; }

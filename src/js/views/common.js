@@ -47,5 +47,17 @@
     return 'aged ' + (a.approx ? 'abt ' : '') + a.years;
   }
 
-  FT.V = { eventText, vitalTable, pediLabel, ageText, MAIN_TYPES };
+  /** A photo as a picture, or a stand-in saying why it can't be shown (file missing, or not a picture type). */
+  function photoImg(app, rec, cls) {
+    const MF = FT.MediaFiles;
+    const box = (why) => h('div.photo-missing.' + cls, { title: MF.toPath(rec.file) }, h('span', why), h('small', MF.name(rec.file)));
+    const url = FT.Storage.photoUrl(rec.file);
+    if (!url) return box(FT.Storage.isNative ? 'No file' : 'Photo');
+    if (rec.form && !MF.viewable(rec.form)) return box('Can\'t show this kind of file here');
+    const img = h('img.' + cls, { src: url, alt: rec.title || MF.name(rec.file), title: rec.title || '' });
+    img.addEventListener('error', () => img.replaceWith(box('File not found')));
+    return img;
+  }
+
+  FT.V = { eventText, vitalTable, pediLabel, ageText, MAIN_TYPES, photoImg };
 })(window);

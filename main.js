@@ -1,19 +1,62 @@
 /* main.js — the Windows program around the screens in src/.
  * Handles the window, the menus, and reading/writing files on disk.
+ * Trees are saved as GEDCOM 7 (.ged). Older .ftree files and other GEDCOM files can be opened.
  * Every save first copies the previous version into an "ftree-backups" folder beside the file,
  * then writes to a temporary file and swaps it in, so a crash can't leave a half-written tree.
+ * Photos added to a tree are copied into a "media" folder beside the tree file, and shown through the
+ * ftmedia: address, which can only read picture files (never anything else on the computer).
  * The program never connects to the internet.
  */
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell, session } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell, session, protocol, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { pathToFileURL, fileURLToPath } = require('url');
+
+// ---------- photos ----------
+const PICTURES = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'tif', 'tiff', 'heic'];
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
+  avif: 'image/avif', tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic' };
+let treeFile = null; // the tree being edited: photo paths like "media/x.jpg" are relative to its folder
+protocol.registerSchemesAsPrivileged([{ scheme: 'ftmedia', privileges: { standard: true, secure: true, stream: true } }]);
+
+/** A photo's GEDCOM file path ("media/x.jpg" or "file:///C:/...") -> a path on disk, or null if not allowed. */
+function photoPath(fp, base) {
+  if (!fp) return null;
+  let p;
+  if (/^file:/i.test(fp)) { try { p = fileURLToPath(fp); } catch (e) { return null; } }
+  else if (/^[a-z][a-z0-9+.-]*:/i.test(fp) || fp.startsWith('/') || fp.startsWith('\\')) return null;
+  else {
+    const rel = decodeURIComponent(fp);
+    if (rel.split(/[\\/]/).includes('..') || !base) return null;
+    p = path.join(path.dirname(base), rel);
+  }
+  return PICTURES.includes(path.extname(p).slice(1).toLowerCase()) ? p : null;
+}
+
+/** Copy picture files into the tree's media folder; returns their GEDCOM file paths. Reuses an identical copy. */
+function copyPhotos(files, base) {
+  const dir = path.join(path.dirname(base), 'media');
+  fs.mkdirSync(dir, { recursive: true });
+  return files.map((src) => {
+    const ext = path.extname(src).toLowerCase();
+    const stem = path.basename(src, path.extname(src)).replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'photo';
+    const data = fs.readFileSync(src);
+    let name = stem + ext, n = 1;
+    while (fs.existsSync(path.join(dir, name))) {
+      if (fs.readFileSync(path.join(dir, name)).equals(data)) break; // the same picture is already there
+      name = `${stem}-${++n}${ext}`;
+    }
+    if (!fs.existsSync(path.join(dir, name))) fs.writeFileSync(path.join(dir, name), data);
+    return { file: 'media/' + encodeURIComponent(name), form: MIME[ext.slice(1)] || '', title: path.basename(src, path.extname(src)) };
+  });
+}
 
 const KEEP_BACKUPS = 100; // per tree file
 let win = null;
 let dirty = false;
 let allowClose = false;
-let pendingOpen = null; // file passed on the command line (double-clicked .ftree)
+let pendingOpen = null; // file passed on the command line (double-clicked .ged or .ftree)
 
 // ---------- settings (recent files, window size) ----------
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
@@ -32,7 +75,7 @@ function rememberFile(file) {
 }
 
 function fileArg(argv) {
-  return argv.slice(1).find(a => /\.ftree$/i.test(a) && fs.existsSync(a)) || null;
+  return argv.slice(1).find(a => /\.(ged|gedcom|ftree)$/i.test(a) && fs.existsSync(a)) || null;
 }
 
 // ---------- files ----------
@@ -71,20 +114,26 @@ function writeWithBackup(file, text) {
   return backup;
 }
 
-const TREE_FILTER = [{ name: 'Family tree', extensions: ['ftree'] }];
+const OPEN_FILTER = [{ name: 'Family tree (GEDCOM or .ftree)', extensions: ['ged', 'gedcom', 'ftree'] }, { name: 'All files', extensions: ['*'] }];
+const TREE_FILTER = [{ name: 'GEDCOM 7 family tree', extensions: ['ged'] }];
 const GED_FILTER = [{ name: 'GEDCOM', extensions: ['ged', 'gedcom'] }];
+
+/** Never write something that isn't a whole GEDCOM file. */
+function checkTree(text) {
+  if (!/^0 HEAD\r?\n/.test(text) || !/\n0 TRLR\r?\n?$/.test(text)) throw new Error('The tree could not be written (it was not a complete GEDCOM file).');
+}
 
 function defaultDir() {
   return settings.lastFile ? path.dirname(settings.lastFile) : app.getPath('documents');
 }
 
 ipcMain.handle('openDialog', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Open family tree', defaultPath: defaultDir(), filters: TREE_FILTER, properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Open family tree', defaultPath: defaultDir(), filters: OPEN_FILTER, properties: ['openFile'] });
   return r.canceled ? null : readTree(r.filePaths[0]);
 });
 ipcMain.handle('openPath', (e, file) => readTree(file));
 ipcMain.handle('save', (e, file, text) => {
-  JSON.parse(text); // never write something that isn't a valid tree
+  checkTree(text);
   const backup = writeWithBackup(file, text);
   rememberFile(file);
   return { path: file, backup };
@@ -92,8 +141,17 @@ ipcMain.handle('save', (e, file, text) => {
 ipcMain.handle('saveAsDialog', async (e, name, text) => {
   const r = await dialog.showSaveDialog(win, { title: 'Save family tree', defaultPath: path.join(defaultDir(), name), filters: TREE_FILTER });
   if (r.canceled) return null;
-  JSON.parse(text);
+  checkTree(text);
   const backup = writeWithBackup(r.filePath, text);
+  // Saved into another folder: bring the photos along, so "media/..." still finds them
+  try {
+    const from = treeFile && path.join(path.dirname(treeFile), 'media'), to = path.join(path.dirname(r.filePath), 'media');
+    if (from && from.toLowerCase() !== to.toLowerCase() && fs.existsSync(from)) {
+      fs.mkdirSync(to, { recursive: true });
+      for (const f of fs.readdirSync(from)) if (!fs.existsSync(path.join(to, f))) fs.copyFileSync(path.join(from, f), path.join(to, f));
+    }
+  } catch (err) { /* the tree is saved; photos can be found again with "Find file…" */ }
+  treeFile = r.filePath;
   rememberFile(r.filePath);
   return { path: r.filePath, backup };
 });
@@ -123,6 +181,19 @@ ipcMain.handle('printToPDF', async (e, name) => {
   shell.openPath(r.filePath);
   return { path: r.filePath };
 });
+ipcMain.on('setTreePath', (e, p) => { treeFile = p || null; });
+ipcMain.handle('addPhotos', async (e, base, many) => {
+  if (!base) return { error: 'Save the tree first.' };
+  const r = await dialog.showOpenDialog(win, { title: many ? 'Add photos' : 'Choose the photo file', defaultPath: app.getPath('pictures'),
+    filters: [{ name: 'Pictures', extensions: PICTURES }], properties: many ? ['openFile', 'multiSelections'] : ['openFile'] });
+  if (r.canceled || !r.filePaths.length) return null;
+  try { return { files: copyPhotos(r.filePaths, base) }; } catch (err) { return { error: err.message }; }
+});
+ipcMain.handle('openPhoto', (e, base, fp) => {
+  const p = photoPath(fp, base);
+  if (!p || !fs.existsSync(p)) return 'The photo file was not found' + (p ? ': ' + p : '.');
+  return shell.openPath(p);
+});
 ipcMain.on('setTitle', (e, t) => { if (win) win.setTitle(t); });
 ipcMain.on('setDirty', (e, d) => { dirty = !!d; if (win) win.setDocumentEdited(dirty); });
 ipcMain.on('closeNow', () => { allowClose = true; if (win) win.close(); });
@@ -142,8 +213,7 @@ function buildMenu() {
       { label: 'Save as…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('saveAs') },
       { label: 'Show backups folder', click: () => { if (settings.lastFile) shell.openPath(path.join(path.dirname(settings.lastFile), 'ftree-backups')); } },
       { type: 'separator' },
-      { label: 'Import GEDCOM…', click: () => send('importGedcom') },
-      { label: 'Export GEDCOM…', click: () => send('exportGedcom') },
+      { label: 'Export (choose GEDCOM version)…', click: () => send('exportGedcom') },
       { type: 'separator' },
       { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => win && win.webContents.print({ printBackground: true }) },
       { label: 'Save page as PDF…', click: () => send('print') },
@@ -241,7 +311,14 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     // Block every network request: the program works entirely offline
     session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
-      cb({ cancel: !/^(file|devtools|chrome-extension|data|blob):/i.test(details.url) });
+      cb({ cancel: !/^(file|devtools|chrome-extension|data|blob|ftmedia):/i.test(details.url) });
+    });
+    // Photos: ftmedia://photo/<GEDCOM file path>, read only if it is a picture file
+    protocol.handle('ftmedia', (req) => {
+      const fp = decodeURIComponent(new URL(req.url).pathname.slice(1));
+      const p = photoPath(fp, treeFile);
+      if (!p || !fs.existsSync(p)) return new Response('not found', { status: 404 });
+      return net.fetch(pathToFileURL(p).toString());
     });
     settings = loadSettings();
     pendingOpen = fileArg(process.argv);

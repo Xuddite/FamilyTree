@@ -306,7 +306,64 @@
     return n.getDate() + ' ' + MONTHS[n.getMonth()] + ' ' + n.getFullYear();
   }
 
-  const api = { MONTHS, MONTH_NAMES, parse, normalize, display, compare, sortKey, year, ageBetween, daysBetween, today, dayNumber };
+  // ---------- GEDCOM 7 ----------
+  // GEDCOM 7 dates must have a year, have no "1692/93" dual years and no free text. Anything else
+  // is written as a DATE the standard accepts (possibly empty) plus a PHRASE holding the original.
+  const CALENDARS = ['GREGORIAN', 'JULIAN', 'FRENCH_R', 'HEBREW'];
+  const G7_ONE = '(?:(?:GREGORIAN|JULIAN|FRENCH_R|HEBREW|_[A-Z0-9_]+) )?(?:(?:\\d+ )?[A-Z0-9_]+ )?\\d+(?: BCE| _[A-Z0-9_]+)?';
+  const G7_DATE = new RegExp('^(?:' + G7_ONE + '|FROM ' + G7_ONE + '(?: TO ' + G7_ONE + ')?|TO ' + G7_ONE +
+    '|BET ' + G7_ONE + ' AND ' + G7_ONE + '|(?:AFT|BEF|ABT|CAL|EST) ' + G7_ONE + ')$');
+
+  /** Is s a valid GEDCOM 7 DateValue? (Gregorian months are checked; other calendars are trusted.) */
+  function isGed7Date(s) {
+    if (!G7_DATE.test(s)) return false;
+    // In the Gregorian calendar (no calendar word) a month must be one of JAN..DEC
+    const parts = s.split(/ (?:TO|AND) /).map(x => x.replace(/^(FROM|TO|BET|AFT|BEF|ABT|CAL|EST) /, ''));
+    return parts.every(x => {
+      const t = x.split(' ');
+      if (CALENDARS.includes(t[0]) && t[0] !== 'GREGORIAN' || t[0][0] === '_') return true;
+      if (t[0] === 'GREGORIAN') t.shift();
+      if (t[t.length - 1] === 'BCE') t.pop();
+      if (t.length === 1) return true;
+      if (!MONTHS.includes(t[t.length - 2])) return false;
+      return t.length === 2 || (t.length === 3 && +t[0] >= 1 && +t[0] <= 31);
+    });
+  }
+
+  /** Our stored date -> { date, phrase } for a GEDCOM 7 file (phrase only when needed). */
+  function toGed7(input) {
+    const p = parse(input);
+    if (p.kind === 'empty') return null;
+    const norm = normalize(input);
+    const ds = [p.d1, p.d2].filter(Boolean);
+    if (p.kind !== 'text' && p.valid && ds.length && ds.every(d => d.year != null)) {
+      if (ds.some(d => d.dual)) {
+        // "21 MAR 1692/93" -> DATE 21 MAR 1693 (the New Style year), PHRASE keeps how it was written
+        const ns = (d) => simpleToGed(Object.assign({}, d, { year: d.dual, dual: null }));
+        let date;
+        if (p.kind === 'range') date = 'BET ' + ns(p.d1) + ' AND ' + ns(p.d2);
+        else if (p.kind === 'period') date = p.d1 && p.d2 ? 'FROM ' + ns(p.d1) + ' TO ' + ns(p.d2) : p.d1 ? 'FROM ' + ns(p.d1) : 'TO ' + ns(p.d2);
+        else date = (p.qual ? p.qual + ' ' : '') + ns(p.d1);
+        return { date, phrase: norm };
+      }
+      if (isGed7Date(norm)) return { date: norm, phrase: '' };
+    }
+    const up = norm.toUpperCase();
+    if (p.kind === 'text' && isGed7Date(up)) return { date: up, phrase: '' }; // e.g. "JULIAN 1700"
+    return { date: '', phrase: norm };
+  }
+
+  /** A GEDCOM 7 DATE (and optional PHRASE) -> { date, phrase } as we store it. The phrase is kept
+   * separately only if it says more than the date (otherwise it becomes the date itself). */
+  function fromGed7(date, phrase) {
+    date = (date || '').trim(); phrase = (phrase || '').trim();
+    if (!phrase) return { date: normalize(date), phrase: '' };
+    const back = toGed7(phrase);
+    if (!date || (back && back.date === date && back.phrase)) return { date: normalize(phrase), phrase: '' };
+    return { date: normalize(date), phrase };
+  }
+
+  const api = { MONTHS, MONTH_NAMES, parse, normalize, display, compare, sortKey, year, ageBetween, daysBetween, today, dayNumber, toGed7, fromGed7, isGed7Date };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Dates = api; }
 })(typeof window !== 'undefined' ? window : globalThis);

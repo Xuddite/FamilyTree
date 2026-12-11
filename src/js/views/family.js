@@ -92,7 +92,9 @@
     const isCur = person.id === currentId;
     const pedi = pf ? FT.V.pediLabel(pf.pedi) : '';
     const missing = pf && (!pf.father ? 'husband' : !pf.mother ? 'wife' : null);
+    const photo = t.mainPhoto(person);
     return h('div.card.sex-' + person.sex + (isCur ? '.current' : ''), { ondblclick: (e) => { if (!e.target.closest('a,button')) app.editPerson(person.id); } },
+      photo ? h('button.card-photo', { title: 'Main photo: click to see it', onclick: () => app.viewPhoto(person.id, photo.id) }, FT.V.photoImg(app, photo.rec, 'avatar-img')) : null,
       h('div.role', t.spouseLabel(person), isCur ? '' : ' — click name to make current'),
       h('div.name', personLink(app, person, { years: false, sex: false })),
       h('div.years', [t.lifespan(person), person.id].filter(Boolean).join(' · ')),

@@ -1,10 +1,17 @@
 /* model.js — the family tree in memory, with every change undoable.
  *
  * Data shape (this is exactly what goes into the .ftree file):
- *   people[id]   = { id, uid, sex, names:[{type,given,surname,prefix,suffix}], nick, title,
- *                    events:[{type,date,place,value,note}], notes:[text],
+ *   people[id]   = { id, uid, sex, names:[{type,given,surname,prefix,suffix,surnameFirst}], nick, title,
+ *                    events:[{type,date,place,value,cause,note, datePhrase,dateExtra,placeExtra}], notes:[text],
+ *                    description, neverMarried, refn, fsid, tags:[text],
  *                    famc:[{fam,pedi,primary}], fams:[famId], private, extra:[gedcom lines], changed }
- *   families[id] = { id, uid, husband, wife, children:[personId], events:[...], notes:[...], extra, changed }
+ *   name types: birth (the main name), aka, married, phonetic, romanized
+ *   refn = the "ID #" (GEDCOM REFN), fsid = FamilySearch ID (_FSFTID), description = physical description (DSCR)
+ *   families[id] = { id, uid, husband, wife, children:[personId], events:[...], notes:[...], media:[...], extra, changed }
+ *   media[id]    = { id, file, form, title, medi, extra, changed }   a photo (or other file)
+ *     file: where it is, as a GEDCOM 7 file path: "media/lily.jpg" (beside the tree file) or "file:///C:/..."
+ *     form: its media type ("image/jpeg"); medi: what it shows (PHOTO, DOCUMENT...) if known
+ *   people[id].media / families[id].media = [{ id, extra }]: links to media records; a person's first is their main photo
  * Child-to-parent relationship type (birth/adopted/...) lives on the child's famc entry.
  */
 (function (root) {
@@ -26,6 +33,8 @@
     'GRAD', 'RELI', 'CONF', 'EMIG', 'IMMI', 'NATU', 'MILI', 'RETI', 'WILL', 'PROB', 'ADOP', 'EVEN', 'FACT'];
   const FAMILY_EVENT_TYPES = ['MARR', 'ENGA', 'MARB', 'MARL', 'DIV', 'SEP', 'ANUL', 'RESI', 'CENS', 'EVEN'];
 
+  const NAME_TYPES = { birth: 'Name', aka: 'Also known as', married: 'Married name', phonetic: 'Phonetic name', romanized: 'Romanized name' };
+
   function eventLabel(ev) {
     if (!ev) return '';
     if ((ev.type === 'EVEN' || ev.type === 'FACT') && ev.kind) return ev.kind;
@@ -39,16 +48,47 @@
 
   function blankPerson(id) {
     return { id, uid: '', sex: 'U', names: [{ type: 'birth', given: '', surname: '', prefix: '', suffix: '' }],
-      nick: '', title: '', events: [], notes: [], famc: [], fams: [], private: false, extra: [], changed: nowStamp() };
+      nick: '', title: '', events: [], notes: [], famc: [], fams: [], media: [], private: false, extra: [], changed: nowStamp() };
   }
   function blankFamily(id) {
-    return { id, uid: '', husband: null, wife: null, children: [], events: [], notes: [], extra: [], changed: nowStamp() };
+    return { id, uid: '', husband: null, wife: null, children: [], events: [], notes: [], media: [], extra: [], changed: nowStamp() };
   }
 
+  /** A new record's unique ID: a random UUID, as GEDCOM 7 recommends. (Imported IDs are kept as they are.) */
   function newUid() {
-    let s = '';
-    for (let i = 0; i < 32; i++) s += '0123456789ABCDEF'[Math.floor(Math.random() * 16)];
-    return s;
+    const c = typeof globalThis !== 'undefined' && globalThis.crypto;
+    if (c && c.randomUUID) return c.randomUUID();
+    const hex = (n) => Array.from({ length: n }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+    return `${hex(8)}-${hex(4)}-4${hex(3)}-${'89ab'[Math.floor(Math.random() * 4)]}${hex(3)}-${hex(12)}`;
+  }
+
+  /** With several sets of parents, put the main ones first and mark them, using the same rule the
+   * screens use (marked main parents, then birth parents, then the order they were added). GEDCOM 7
+   * records the main parents simply by listing them first. */
+  function orderParents(p) {
+    if (!p.famc || p.famc.length < 2) return;
+    const rank = (fc) => (fc.primary ? 0 : 2) + ((fc.pedi || 'birth') === 'birth' ? 0 : 1);
+    p.famc = p.famc.map((fc, i) => ({ fc, i })).sort((a, b) => rank(a.fc) - rank(b.fc) || a.i - b.i).map(x => x.fc);
+    p.famc.forEach((fc, i) => { if (i === 0) fc.primary = true; else delete fc.primary; });
+  }
+
+  /** Fields that older versions left in a person's raw "extra" lines: move them into their own fields. */
+  function liftLegacyExtra(p) {
+    if (!p.extra || !p.extra.length) return;
+    const keep = [];
+    for (let i = 0; i < p.extra.length; i++) {
+      const line = p.extra[i];
+      const single = !(p.extra[i + 1] && !/^0 /.test(p.extra[i + 1]));
+      const m = /^0 (_FSFTID|REFN|DSCR|_STAT) (.+)$/.exec(line);
+      if (m && single) {
+        if (m[1] === '_FSFTID' && !p.fsid) { p.fsid = m[2].trim(); continue; }
+        if (m[1] === 'REFN' && !p.refn) { p.refn = m[2].trim(); continue; }
+        if (m[1] === 'DSCR' && !p.description) { p.description = m[2]; continue; }
+        if (m[1] === '_STAT' && /^never married$/i.test(m[2].trim())) { p.neverMarried = true; continue; }
+      }
+      keep.push(line);
+    }
+    p.extra = keep;
   }
 
   class Tree {
@@ -79,8 +119,12 @@
       for (const id of Object.keys(out.people)) {
         out.people[id] = Object.assign(blankPerson(id), out.people[id], { id });
         if (!out.people[id].names.length) out.people[id].names = blankPerson(id).names;
+        liftLegacyExtra(out.people[id]);
+        orderParents(out.people[id]);
       }
       for (const id of Object.keys(out.families)) out.families[id] = Object.assign(blankFamily(id), out.families[id], { id });
+      out.media = out.media || {};
+      for (const id of Object.keys(out.media)) out.media[id] = Object.assign({ id, file: '', form: '', title: '' }, out.media[id], { id });
       return out;
     }
 
@@ -95,13 +139,12 @@
 
     primaryName(p) { return (p && p.names && p.names.find(n => n.type === 'birth')) || (p && p.names && p.names[0]) || { given: '', surname: '' }; }
 
-    /** "Thomas Edward Hartley III" */
+    /** "Thomas Edward Hartley III" (or "Lam Mei-ling" for a surname-first name) */
     displayName(p) {
       if (typeof p === 'string') p = this.person(p);
       if (!p) return '';
       const n = this.primaryName(p);
-      const s = [n.prefix, n.given, n.surname, n.suffix].filter(Boolean).join(' ').trim();
-      return s || '(no name)';
+      return formatName(n) || '(no name)';
     }
     /** "HARTLEY, Thomas Edward" style for lists; returns {surname, given} */
     sortName(p) {
@@ -263,10 +306,79 @@
     touch(obj) { if (obj) obj.changed = nowStamp(); }
 
     nextId(prefix) {
-      const coll = prefix === 'F' ? this.data.families : this.data.people;
+      const coll = prefix === 'F' ? this.data.families : prefix === 'M' ? this.data.media : this.data.people;
       let max = 0;
       for (const id of Object.keys(coll)) max = Math.max(max, idNum(id));
       return prefix + (max + 1);
+    }
+
+    // ---------- photos ----------
+    /** A person's (or family's) photos, main one first: [{ id, rec, link }] */
+    photos(owner) {
+      if (typeof owner === 'string') owner = this.person(owner) || this.family(owner);
+      return ((owner && owner.media) || []).map(link => ({ id: link.id, link, rec: this.data.media[link.id] })).filter(x => x.rec);
+    }
+    mainPhoto(owner) { return this.photos(owner)[0] || null; }
+
+    /** Link photos to a person. files: [{ file, form, title }]. A file already in the tree is reused. */
+    addPhotos(pid, files) {
+      const ids = [];
+      this.change('Add photo to ' + this.displayName(pid), () => {
+        const p = this.person(pid);
+        if (!p) return;
+        p.media = p.media || [];
+        for (const f of files) {
+          let rec = Object.values(this.data.media).find(m => m.file === f.file);
+          if (!rec) {
+            const id = this.nextId('M');
+            rec = this.data.media[id] = { id, file: f.file, form: f.form || '', title: f.title || '', changed: nowStamp() };
+          }
+          if (!p.media.some(l => l.id === rec.id)) p.media.push({ id: rec.id });
+          ids.push(rec.id);
+        }
+        this.touch(p);
+      });
+      return ids;
+    }
+
+    /** Take a photo off a person. The photo itself is forgotten once nobody uses it (the file stays on disk). */
+    removePhoto(pid, mid) {
+      return this.change('Remove photo', () => {
+        const p = this.person(pid);
+        if (!p) return;
+        p.media = (p.media || []).filter(l => l.id !== mid);
+        this.touch(p);
+        this._pruneMedia();
+      });
+    }
+
+    /** Make a photo the person's main photo (it moves to the front). */
+    setMainPhoto(pid, mid) {
+      return this.change('Set main photo', () => {
+        const p = this.person(pid);
+        const i = p ? p.media.findIndex(l => l.id === mid) : -1;
+        if (i < 0) return;
+        p.media.unshift(p.media.splice(i, 1)[0]);
+        // Ancestral Quest's own "primary photo" marks would now disagree: the order says it
+        for (const l of p.media) if (l.extra) { l.extra = l.extra.filter(x => !/^0 _PRIM\b/.test(x)); if (!l.extra.length) delete l.extra; }
+        this.touch(p);
+      });
+    }
+
+    /** Change a photo's caption or file. */
+    updatePhoto(mid, fields) {
+      return this.change('Edit photo', () => {
+        const m = this.data.media[mid];
+        if (!m) return;
+        for (const k of ['title', 'file', 'form']) if (k in fields) m[k] = fields[k];
+        this.touch(m);
+      });
+    }
+
+    _pruneMedia() {
+      const used = new Set();
+      for (const o of [...Object.values(this.data.people), ...Object.values(this.data.families)]) for (const l of o.media || []) used.add(l.id);
+      for (const id of Object.keys(this.data.media)) if (!used.has(id)) delete this.data.media[id];
     }
 
     // ---------- people ----------
@@ -286,7 +398,7 @@
       return this.change('Edit ' + this.displayName(pid), () => {
         const p = this.person(pid);
         if (!p) throw new Error('No such person');
-        for (const k of ['names', 'sex', 'nick', 'title', 'events', 'notes', 'private', 'living']) {
+        for (const k of ['names', 'sex', 'nick', 'title', 'events', 'notes', 'private', 'living', 'description', 'neverMarried', 'refn', 'fsid', 'tags']) {
           if (k in fields) p[k] = JSON.parse(JSON.stringify(fields[k]));
         }
         this.touch(p);
@@ -300,6 +412,7 @@
         for (const fid of p.fams.slice()) this._unlinkSpouse(fid, pid);
         for (const fc of p.famc.slice()) this._unlinkChild(fc.fam, pid);
         delete this.data.people[pid];
+        this._pruneMedia();
         this.data.bookmarks = this.data.bookmarks.filter(b => b !== pid);
         if (this.data.meta.homePerson === pid) this.data.meta.homePerson = this.personIds()[0] || null;
       });
@@ -518,7 +631,8 @@
         format: FORMAT, version: VERSION,
         meta: d.meta,
         people, families,
-        sources: d.sources, repositories: d.repositories, media: d.media,
+        sources: d.sources, repositories: d.repositories,
+        media: Object.fromEntries(Object.keys(d.media).sort(byIdNum).map(id => [id, orderMedia(d.media[id])])),
         places: d.places, todos: d.todos, bookmarks: d.bookmarks,
       };
       return JSON.stringify(out, null, 1) + '\n';
@@ -541,13 +655,14 @@
     }
     return out;
   }
-  function orderEvent(e) { return clean({ type: e.type, kind: e.kind, date: e.date, place: e.place, value: e.value, note: e.note, citations: e.citations, extra: e.extra }); }
+  function orderEvent(e) { return clean({ type: e.type, kind: e.kind, date: e.date, datePhrase: e.datePhrase, dateExtra: e.dateExtra, place: e.place, placeExtra: e.placeExtra, value: e.value, cause: e.cause, note: e.note, citations: e.citations, extra: e.extra }); }
   function orderPerson(p) {
     return clean({
       id: p.id, uid: p.uid, sex: p.sex,
-      names: p.names.map(n => clean({ type: n.type, prefix: n.prefix, given: n.given, surname: n.surname, suffix: n.suffix, extra: n.extra })),
+      names: p.names.map(n => clean({ type: n.type, prefix: n.prefix, given: n.given, surname: n.surname, suffix: n.suffix, surnameFirst: n.surnameFirst, extra: n.extra })),
       nick: p.nick, title: p.title,
-      events: p.events.map(orderEvent), notes: p.notes,
+      events: p.events.map(orderEvent), notes: p.notes, media: (p.media || []).map(orderLink),
+      description: p.description, neverMarried: p.neverMarried, refn: p.refn, fsid: p.fsid,
       famc: p.famc.map(fc => clean({ fam: fc.fam, pedi: fc.pedi, primary: fc.primary })),
       fams: p.fams, private: p.private, living: p.living, tags: p.tags, extra: p.extra, changed: p.changed,
     });
@@ -555,11 +670,71 @@
   function orderFamily(f) {
     return clean({
       id: f.id, uid: f.uid, husband: f.husband, wife: f.wife, children: f.children,
-      events: f.events.map(orderEvent), notes: f.notes, extra: f.extra, changed: f.changed,
+      events: f.events.map(orderEvent), notes: f.notes, media: (f.media || []).map(orderLink), extra: f.extra, changed: f.changed,
     });
   }
+  function orderLink(l) { return clean({ id: l.id, extra: l.extra }); }
+  function orderMedia(m) { return clean({ id: m.id, file: m.file, form: m.form, title: m.title, medi: m.medi, uid: m.uid, extra: m.extra, changed: m.changed }); }
 
-  const api = { Tree, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily };
+  // Chinese, Japanese and Korean scripts: names written in them have no space between surname and given name
+  const CJK = /[\u1100-\u11FF\u2E80-\u9FFF\uA960-\uA97F\uAC00-\uD7FF\uF900-\uFAFF\u{20000}-\u{3FFFF}]/u;
+  /**
+   * One name as text. Western order "Thomas Edward Hartley III"; with surnameFirst "Lam Mei-ling",
+   * and "林美玲" (no space) when both parts are written in CJK characters.
+   */
+  function formatName(n) {
+    if (!n) return '';
+    const given = (n.given || '').trim(), surname = (n.surname || '').trim();
+    let core;
+    if (n.surnameFirst) {
+      const tight = given && surname && CJK.test(surname.slice(-2)) && CJK.test(given.slice(0, 2));
+      core = [surname, given].filter(Boolean).join(tight ? '' : ' ');
+    } else core = [given, surname].filter(Boolean).join(' ');
+    return [n.prefix, core, n.suffix].map(x => (x || '').trim()).filter(Boolean).join(' ');
+  }
+
+  const isCjk = (s) => CJK.test(s || '');
+
+  // ---------- photo files ----------
+  const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
+    tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic', avif: 'image/avif', pdf: 'application/pdf' };
+  const MediaFiles = {
+    /** "image/jpeg" for "x.JPG" ('' if unknown) */
+    formFor(name) { const m = /\.([a-z0-9]+)$/i.exec(name || ''); return (m && MIME[m[1].toLowerCase()]) || ''; },
+    /** Can the program show it as a picture? */
+    viewable(form) { return /^image\/(jpeg|png|gif|webp|bmp|avif)$/.test(form || ''); },
+    /** GEDCOM 5.5.1 FORM ("jpg") for a media type */
+    ext551(form, file) {
+      const fromFile = /\.([a-z0-9]+)$/i.exec(file || '');
+      return fromFile ? fromFile[1].toLowerCase() : ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/tiff': 'tif' }[form] || '');
+    },
+    /** A Windows or relative path (as Ancestral Quest writes it) -> GEDCOM 7 file path (a URL string). */
+    fromPath(p) {
+      p = (p || '').trim();
+      if (!p) return '';
+      if (/^[a-z][a-z0-9+.-]+:\/\//i.test(p)) return p; // already a URL
+      const enc = (s) => s.split('/').map(seg => encodeURIComponent(seg).replace(/%3A/g, ':')).join('/');
+      if (/^[a-z]:[\\/]/i.test(p)) return 'file:///' + enc(p.replace(/\\/g, '/'));
+      if (/^\\\\/.test(p)) return 'file:' + enc(p.replace(/\\/g, '/'));
+      return enc(p.replace(/\\/g, '/'));
+    },
+    /** GEDCOM 7 file path -> a Windows path; relative ones are joined to baseDir if given. */
+    toPath(fp, baseDir) {
+      fp = fp || '';
+      if (/^file:/i.test(fp)) {
+        let s = decodeURIComponent(fp.replace(/^file:/i, ''));
+        if (/^\/\/\/[a-z]:/i.test(s)) s = s.slice(3); else if (/^\/[a-z]:/i.test(s)) s = s.slice(1);
+        return s.replace(/\//g, '\\');
+      }
+      if (/^[a-z][a-z0-9+.-]+:/i.test(fp)) return fp;
+      const rel = decodeURIComponent(fp).replace(/\//g, '\\');
+      return baseDir ? baseDir.replace(/[\\/]+$/, '') + '\\' + rel : rel;
+    },
+    /** File name part, for showing */
+    name(fp) { return decodeURIComponent((fp || '').split(/[\\/]/).pop() || ''); },
+  };
+
+  const api = { Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

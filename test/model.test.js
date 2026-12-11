@@ -97,3 +97,67 @@ test('same-sex couples: nobody\'s sex is changed and labels follow the person', 
   assert.strictEqual(t.slotFor({ husband: null, wife: 'I9' }, t.person(a)), 'husband');
   assert.strictEqual(t.emptySlotSex({ husband: a, wife: null }, 'wife'), 'M');
 });
+
+test('surname-first names display surname first, with no space in CJK script', () => {
+  const t = new Tree();
+  const id = t.addPerson({ sex: 'F', names: [
+    { type: 'birth', given: 'Mei-ling', surname: 'Lam', surnameFirst: true },
+    { type: 'aka', given: '美玲', surname: '林', surnameFirst: true },
+    { type: 'aka', given: 'Lily', surname: 'Lam' }] });
+  assert.strictEqual(t.displayName(id), 'Lam Mei-ling');
+  const { formatName } = require('../src/js/model.js');
+  assert.strictEqual(formatName(t.person(id).names[1]), '林美玲');
+  assert.strictEqual(formatName(t.person(id).names[2]), 'Lily Lam');
+  assert.strictEqual(formatName({ given: 'Thomas Edward', surname: 'Hartley', suffix: 'III' }), 'Thomas Edward Hartley III');
+  // sorting and the surname column are unchanged
+  assert.deepStrictEqual(t.sortName(t.person(id)), { surname: 'Lam', given: 'Mei-ling' });
+  // the flag is saved, and left out of the file for ordinary names
+  const saved = JSON.parse(t.serialize()).people[id].names;
+  assert.strictEqual(saved[0].surnameFirst, true);
+  assert.ok(!('surnameFirst' in saved[2]));
+});
+
+test('new person fields are saved and can be edited', () => {
+  const t = new Tree();
+  const id = t.addPerson({ names: [{ type: 'birth', given: 'A', surname: 'B' }] });
+  t.updatePerson(id, { description: 'Tall', neverMarried: true, refn: '42', fsid: 'LRPW-WQQ', tags: ['Emigrants'],
+    events: [{ type: 'DEAT', date: '2000', cause: 'Fever' }] });
+  const back = new Tree(JSON.parse(t.serialize()));
+  const p = back.person(id);
+  assert.deepStrictEqual([p.description, p.neverMarried, p.refn, p.fsid, p.tags, p.events[0].cause], ['Tall', true, '42', 'LRPW-WQQ', ['Emigrants'], 'Fever']);
+});
+
+test('photos: add, share, main photo, remove, undo', () => {
+  const t = new Tree();
+  const a = t.addPerson({ names: [{ type: 'birth', given: 'A', surname: 'B' }] });
+  const b = t.addPerson({ names: [{ type: 'birth', given: 'C', surname: 'D' }] });
+  const [m1, m2] = t.addPhotos(a, [{ file: 'media/one.jpg', form: 'image/jpeg', title: 'One' }, { file: 'media/two.jpg', form: 'image/jpeg' }]);
+  assert.strictEqual(t.mainPhoto(t.person(a)).id, m1);
+  // the same file on another person is the same photo
+  assert.deepStrictEqual(t.addPhotos(b, [{ file: 'media/two.jpg' }]), [m2]);
+  assert.strictEqual(Object.keys(t.data.media).length, 2);
+  t.setMainPhoto(a, m2);
+  assert.deepStrictEqual(t.photos(t.person(a)).map(x => x.id), [m2, m1]);
+  t.updatePhoto(m2, { title: 'Two' });
+  assert.strictEqual(t.data.media[m2].title, 'Two');
+  // removing from one person keeps it for the other; removing the last use forgets it
+  t.removePhoto(a, m2);
+  assert.ok(t.data.media[m2]);
+  t.deletePerson(b);
+  assert.ok(!t.data.media[m2]);
+  t.undo();
+  assert.ok(t.data.media[m2]);
+  // saved and loaded again
+  const back = new Tree(JSON.parse(t.serialize()));
+  assert.deepStrictEqual(back.photos(back.person(a)).map(x => x.rec.title), ['One']);
+});
+
+test('photo file paths: Windows paths, the media folder and back', () => {
+  const { MediaFiles: MF } = require('../src/js/model.js');
+  const fp = MF.fromPath('C:\\Users\\Tom\\My Pictures\\2006 (Jan)\\IM 23.JPG');
+  assert.strictEqual(fp, 'file:///C:/Users/Tom/My%20Pictures/2006%20(Jan)/IM%2023.JPG');
+  assert.strictEqual(MF.toPath(fp), 'C:\\Users\\Tom\\My Pictures\\2006 (Jan)\\IM 23.JPG');
+  assert.strictEqual(MF.toPath('media/Lily%20Lam.jpg', 'B:\\Documents'), 'B:\\Documents\\media\\Lily Lam.jpg');
+  assert.strictEqual(MF.formFor('x.JPG'), 'image/jpeg');
+  assert.strictEqual(MF.viewable('image/tiff'), false);
+});

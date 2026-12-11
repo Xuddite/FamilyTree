@@ -22,8 +22,9 @@ function summarize(text) {
     const facts = [];
     const walk = (n, prefix) => {
       for (const c of n.children) {
-        if (['CHAN', 'OBJE'].includes(c.tag)) continue;
+        if (c.tag === 'CHAN') continue;
         let tag = c.tag, val = c.value.trim();
+        if (tag === 'FORM' && prefix.endsWith('OBJE.')) val = val.toLowerCase(); // photo type "JPG" = "jpg"
         if (tag === 'DATE') val = Dates.normalize(val);
         if (tag === 'NAME') val = val.replace(/\s+/g, ' ');
         // AQ writes the suffix as NSFX + TITL; we put it on the NAME line instead
@@ -46,17 +47,21 @@ test('imports the AQ file', { skip: !have && 'AQ export not found' }, () => {
   assert.deepStrictEqual(t.checkLinks(), []);
   assert.strictEqual(report.people, (text.match(/^0 @[^@]+@ INDI/gm) || []).length);
   assert.strictEqual(report.families, (text.match(/^0 @[^@]+@ FAM/gm) || []).length);
-  assert.strictEqual(report.skipped.OBJE || 0, (text.match(/^1 OBJE/gm) || []).length, 'photo links skipped');
+  // every photo link comes through (photos used by two people are one photo)
+  const links = Object.values(data.people).reduce((n, p) => n + p.media.length, 0) + Object.values(data.families).reduce((n, f) => n + f.media.length, 0);
+  assert.strictEqual(links, (text.match(/^1 OBJE/gm) || []).length, 'photo links');
+  assert.strictEqual(report.photos, new Set(text.match(/^2 FILE .*/gm) || []).size, 'photos');
   assert.strictEqual(t.displayName('I1'), 'Thomas Edward Hartley');
   assert.strictEqual(t.person('I1').nick, 'Tom');
   assert.strictEqual(t.displayName('I132'), 'William Carver III');
   assert.strictEqual(t.person('I132').title, '');
   const div = Object.values(data.families).filter(f => f.events.some(e => e.type === 'DIV'));
-  assert.strictEqual(div.length, (text.match(/^1 DIV/gm) || []).length);
+  const famDivs = roots => roots.filter(r => r.tag === 'FAM' && r.children.some(c => c.tag === 'DIV')).length;
+  assert.strictEqual(div.length, famDivs(parseLines(text)));
   assert.deepStrictEqual(report.warnings, []);
 });
 
-test('GEDCOM -> ftree -> GEDCOM keeps everything except photos', { skip: !have && 'AQ export not found' }, () => {
+test('GEDCOM -> ftree -> GEDCOM keeps everything, photos included', { skip: !have && 'AQ export not found' }, () => {
   const original = fs.readFileSync(GED, 'utf8');
   const { data } = importGedcom(original);
   const t = new Tree(data);
@@ -75,14 +80,22 @@ test('GEDCOM -> ftree -> GEDCOM keeps everything except photos', { skip: !have &
     const added = sb.filter(f => !sa.includes(f));
     // Suffix moved from NSFX onto the NAME line is expected
     const unexpected = missing.filter(f => !(f.startsWith('NAME=') && added.some(x => x.startsWith('NAME=' + f.slice(5)))));
-    if (unexpected.length || added.filter(x => !x.startsWith('NAME=')).length) problems.push(`${xref}: lost ${JSON.stringify(unexpected)} gained ${JSON.stringify(added)}`);
+    // A photo shared by two people now shows its caption for both
+    if (unexpected.length || added.filter(x => !x.startsWith('NAME=') && !x.startsWith('OBJE.TITL=')).length) problems.push(`${xref}: lost ${JSON.stringify(unexpected)} gained ${JSON.stringify(added)}`);
   }
   assert.deepStrictEqual(problems.slice(0, 20), []);
 
   // and re-importing our own export gives an identical tree
   const again = new Tree(importGedcom(exported).data);
-  const strip = (s) => s.replace(/"(changed|created|modified)": "[^"]*"/g, '');
-  assert.strictEqual(strip(again.serialize()), strip(t2.serialize()));
+  // (Ancestral Quest's format has no photo ID numbers, so photos are matched by their file)
+  const canon = (tree) => {
+    const d = JSON.parse(tree.serialize());
+    const fileOf = (id) => d.media[id].file;
+    for (const o of [...Object.values(d.people), ...Object.values(d.families)]) for (const l of o.media || []) l.id = fileOf(l.id);
+    d.media = Object.fromEntries(Object.values(d.media).map(m => [m.file, Object.assign(m, { id: m.file })]).sort());
+    return JSON.stringify(d, null, 1).replace(/"(changed|created|modified)": "[^"]*"/g, '');
+  };
+  assert.strictEqual(canon(again), canon(t2));
 });
 
 test('long notes are split and rejoined', () => {
@@ -107,3 +120,56 @@ test('a family with two HUSB (or two WIFE) lines keeps both people', () => {
   const back = new Tree(importGedcom(exportGedcom(t)).data);
   assert.ok(back.spouseFamilies(Object.keys(back.data.people)[0])[0].spouse);
 });
+
+test('surname-first names survive export and import, both ways of writing them', () => {
+  const t = new Tree();
+  const id = t.addPerson({ sex: 'F', names: [
+    { type: 'birth', given: 'Mei-ling', surname: 'Lam', surnameFirst: true },
+    { type: 'aka', given: '美玲', surname: '林', surnameFirst: true }] });
+  // Ancestral Quest friendly: usual NAME line plus a marker
+  const aq = exportGedcom(t);
+  assert.match(aq, /1 NAME Mei-ling \/Lam\/\r?\n2 _NAMEORDER SURNAME_FIRST/);
+  assert.match(aq, /2 _AKA 林美玲/);
+  const back = new Tree(importGedcom(aq).data);
+  assert.strictEqual(back.displayName(id), 'Lam Mei-ling');
+  // Standard GEDCOM: surname written first on the NAME line
+  const std = exportGedcom(t, { aqCompat: false });
+  assert.match(std, /1 NAME \/Lam\/ Mei-ling\r?\n2 GIVN Mei-ling\r?\n2 SURN Lam/);
+  const back2 = new Tree(importGedcom(std).data);
+  assert.strictEqual(back2.displayName(id), 'Lam Mei-ling');
+  assert.deepStrictEqual(back2.person(id).names[1], { type: 'aka', given: '美玲', surname: '林', prefix: '', suffix: '', surnameFirst: true });
+});
+
+test('a NAME line starting with the surname is read as surname first, but "/Smith/ Jr" is still a suffix', () => {
+  const { splitName } = require('../src/js/gedcom-import.js');
+  assert.deepStrictEqual(splitName('/Lam/ Mei-ling'), { given: 'Mei-ling', surname: 'Lam', suffix: '', surnameFirst: true });
+  assert.deepStrictEqual(splitName('/Lam/ Mei-ling Jr', 'Mei-ling'), { given: 'Mei-ling', surname: 'Lam', suffix: 'Jr', surnameFirst: true });
+  assert.deepStrictEqual(splitName('/Smith/ Jr'), { given: '', surname: 'Smith', suffix: 'Jr' });
+  assert.deepStrictEqual(splitName('John /Smith/ III'), { given: 'John', surname: 'Smith', suffix: 'III' });
+});
+
+test('the fields from AQ\'s Edit Individual window are read and written the way AQ writes them', () => {
+  // Written by Ancestral Quest 16 with every box filled in (contact details trimmed)
+  const person = ['0 @I670@ INDI', '1 NAME Test /Test/', '2 NICK Nick', '2 _AKA Aka', '2 FONE Fone', '2 ROMN Romn',
+    '2 _MARNM Marnm', '2 NPFX Dr', '2 NSFX Jr', '1 DEAT', '2 DATE 1 JAN 2000', '2 PLAC Here', '2 CAUS Fever',
+    '1 DSCR Tall', '1 _STAT Never Married', '1 REFN 42', '1 _FSFTID LRPW-WQQ', '1 PHON +1-234-567-8900'];
+  const ged = ['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '1 CHAR UTF-8', ...person, '0 TRLR'].join('\n');
+  const t = new Tree(importGedcom(ged).data);
+  const p = t.person('I670');
+  assert.deepStrictEqual(p.names.map(n => [n.type, FT_name(n)]),
+    [['birth', 'Dr Test Test Jr'], ['aka', 'Aka'], ['phonetic', 'Fone'], ['romanized', 'Romn'], ['married', 'Marnm']]);
+  assert.strictEqual(t.event(p, 'DEAT').cause, 'Fever');
+  assert.strictEqual(p.description, 'Tall');
+  assert.strictEqual(p.neverMarried, true);
+  assert.strictEqual(p.refn, '42');
+  assert.strictEqual(p.fsid, 'LRPW-WQQ');
+  assert.deepStrictEqual(p.extra, ['0 PHON +1-234-567-8900']); // contact details are kept as they were
+  const out = exportGedcom(t);
+  for (const line of ['2 FONE Fone', '2 ROMN Romn', '2 CAUS Fever', '1 DSCR Tall', '1 _STAT Never Married', '1 REFN 42', '1 _FSFTID LRPW-WQQ', '1 PHON +1-234-567-8900']) {
+    assert.ok(out.split(/\r?\n/).includes(line), 'missing ' + line);
+  }
+  // and back again unchanged
+  const again = new Tree(importGedcom(out).data);
+  assert.deepStrictEqual(JSON.parse(again.serialize()).people.I670, Object.assign(JSON.parse(t.serialize()).people.I670, { changed: JSON.parse(again.serialize()).people.I670.changed }));
+});
+function FT_name(n) { return require('../src/js/model.js').formatName(n); }

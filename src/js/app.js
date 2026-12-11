@@ -89,8 +89,7 @@
         { label: 'Save', sub: 'Ctrl+S', action: () => this.command('save') },
         { label: 'Save as…', action: () => this.command('saveAs') },
         '-',
-        { label: 'Import GEDCOM…', action: () => this.command('importGedcom') },
-        { label: 'Export GEDCOM…', action: () => this.command('exportGedcom') },
+        { label: 'Export…', action: () => this.command('exportGedcom') },
         '-',
         { label: 'Tree title…', action: () => this.command('rename') },
       ], r.left, r.bottom + 4);
@@ -150,17 +149,36 @@
         if (!f) return;
         const text = await f.text();
         if (!(await this.confirmDiscard())) return;
-        if (/\.ged(com)?$/i.test(f.name)) this.importGedcomText(text, f.name);
-        else this.load(text, f.path || f.name);
+        this.load(text, f.path || f.name);
       });
     },
 
     // ---------- loading & saving ----------
+    /**
+     * Open any family tree file. A GEDCOM 7 file (this program's own format) is edited in place.
+     * Anything older (a .ftree file, or GEDCOM 5.5.1 from Ancestral Quest) is opened as a new,
+     * unsaved tree: Save then writes a GEDCOM 7 copy and the original file is left as it was.
+     */
     load(text, path) {
-      let tree;
-      try { tree = FT.Tree.parse(text); }
-      catch (e) { toast(e.message, true); return false; }
-      this.setTree(tree, path);
+      const base = Storage.baseName(path || '').replace(/\.[^.]+$/, '');
+      let r;
+      try { r = FT.Gedcom7.readTreeFile(text, { title: base.replace(/_+/g, ' ') || 'Family Tree' }); }
+      catch (e) { toast('Could not open: ' + e.message, true); return false; }
+      const tree = new FT.Tree(r.data);
+      if (r.kind === 'ged7') { this.setTree(tree, path); this.newName = null; return true; }
+      tree.dirty = true;
+      this.setTree(tree, null);
+      this.newName = (base || 'Family Tree') + (r.kind === 'gedcom' ? ' (GEDCOM 7)' : '') + '.ged';
+      Storage.setDirty(true);
+      const rep = r.report;
+      const skipped = rep ? Object.entries(rep.skipped).map(([k, v]) => `${v} ${k}`).join(', ') : '';
+      const what = r.kind === 'ftree' ? 'an older FamilyTree (.ftree) file'
+        : `a GEDCOM ${rep.version} file${rep.source ? ' from ' + rep.source : ''}`;
+      FT.UI.confirm('Opened an older file',
+        `This is ${what}. It has ${tree.count} ${tree.count === 1 ? 'person' : 'people'}.` +
+        (skipped ? `\nNot carried over: ${skipped}.` : '') +
+        (rep && rep.warnings.length ? `\n${rep.warnings.length} link problem(s) were repaired.` : '') +
+        `\n\nWhen you save, it will be saved as a new GEDCOM 7 file ("${this.newName}"). The file you opened is not changed.`, 'OK');
       return true;
     },
 
@@ -168,6 +186,7 @@
       if (this.unsub) this.unsub();
       this.tree = tree;
       this.path = path || null;
+      Storage.setTreePath(this.path);
       this.unsub = tree.onChange((kind) => this.onTreeChange(kind));
       this.history = []; this.histPos = -1; this.famChoice = {};
       // The program always starts on the primary individual
@@ -184,7 +203,8 @@
 
     suggestedName() {
       if (this.path) return Storage.baseName(this.path);
-      return (this.tree.meta.title || 'Family Tree').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.ftree';
+      if (this.newName) return this.newName;
+      return (this.tree.meta.title || 'Family Tree').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.ged';
     },
 
     async save(asNew) {
@@ -192,10 +212,12 @@
       const errs = this.tree.checkLinks();
       if (errs.length) console.warn('Link problems before save:', errs);
       try {
-        const text = this.tree.serialize();
+        const text = FT.Gedcom7.exportGedcom7(this.tree);
         const r = asNew ? await Storage.saveAs(text, this.suggestedName()) : await Storage.save(this.path, text, this.suggestedName());
         if (!r) return false;
         this.path = r.path;
+        Storage.setTreePath(this.path);
+        this.newName = null;
         this.tree.markSaved();
         Storage.setDirty(false);
         toast('Saved' + (r.backup ? ' (previous version kept in ftree-backups)' : ''));
@@ -221,21 +243,80 @@
       if (await this.confirmDiscard()) Storage.closeNow();
     },
 
-    importGedcomText(text, name) {
-      try {
-        const title = (name || 'Family Tree').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');
-        const { data, report } = FT.Gedcom.importGedcom(text, { title });
-        const tree = new FT.Tree(data);
-        tree.dirty = true;
-        this.setTree(tree, null);
-        Storage.setDirty(true);
-        const skipped = Object.entries(report.skipped).map(([k, v]) => `${v} ${k}`).join(', ');
-        const msg = `Imported ${report.people} people and ${report.families} families from ${report.source || 'the GEDCOM file'}.` +
-          (skipped ? `\nNot imported: ${skipped}.` : '') +
-          (report.warnings.length ? `\n${report.warnings.length} link problem(s) were repaired.` : '') +
-          '\n\nUse Save to create your .ftree file.';
-        FT.UI.confirm('Import finished', msg, 'OK');
-      } catch (e) { toast('Could not import: ' + e.message, true); }
+    // ---------- photos ----------
+    /** Photos live in a "media" folder beside the tree file, so the tree must be saved somewhere first. */
+    async addPhotos(pid) {
+      if (Storage.isNative && !this.path) {
+        const ok = await confirm('Save the tree first', 'Photos are kept in a "media" folder beside your tree file, so the tree needs to be saved before you add photos.\n\nSave it now?', 'Save…');
+        if (!ok || !(await this.save(false))) return;
+      }
+      const r = await Storage.addPhotos(this.path);
+      if (!r) return;
+      if (r.error) { toast('Could not add the photo: ' + r.error, true); return; }
+      const hadMain = !!this.tree.mainPhoto(this.tree.person(pid));
+      this.tree.addPhotos(pid, r.files);
+      toast(r.files.length === 1 ? 'Photo added' + (hadMain ? '' : ' as the main photo') : r.files.length + ' photos added');
+    },
+
+    /** A photo, large, with its caption and what can be done with it. */
+    viewPhoto(pid, mid) {
+      const t = this.tree;
+      const ph = t.photos(t.person(pid)).find(x => x.id === mid);
+      if (!ph) return;
+      const rec = ph.rec;
+      const isMain = t.photos(t.person(pid))[0].id === mid;
+      const users = Object.values(t.data.people).filter(p => (p.media || []).some(l => l.id === mid) && p.id !== pid);
+      const caption = h('input.f', { type: 'text', value: rec.title || '', placeholder: 'Caption, e.g. "Wedding day, 1985"', style: { width: '100%' } });
+      const d = FT.UI.dialog({
+        title: rec.title || FT.MediaFiles.name(rec.file) || 'Photo',
+        onClose: () => { const v = caption.value.trim(); if (v !== (rec.title || '')) t.updatePhoto(mid, { title: v }); },
+        buttons: [
+          { label: 'Remove from ' + t.displayName(pid), danger: true, action: async (close) => {
+            if (await confirm('Remove photo?', 'Take this photo off ' + t.displayName(pid) + '?' + (users.length ? '' : '\n\nThe picture file itself stays in the media folder.'), 'Remove', true)) { close(); t.removePhoto(pid, mid); }
+          } },
+          isMain ? null : { label: 'Make main photo', action: (close) => { close(); t.setMainPhoto(pid, mid); toast('Main photo changed'); } },
+          Storage.isNative ? { label: 'Open in Windows', action: async () => { const err = await Storage.openPhoto(this.path, rec.file); if (err) toast(err, true); } } : null,
+          Storage.isNative ? { label: 'Use a different file…', action: async (close) => {
+            // e.g. a photo whose file was on another computer: point it at a copy (it's copied into the media folder)
+            if (!this.path) { toast('Save the tree first', true); return; }
+            const r = await Storage.addPhotos(this.path, false);
+            if (!r) return;
+            if (r.error) { toast('Could not use that file: ' + r.error, true); return; }
+            close(); t.updatePhoto(mid, { file: r.files[0].file, form: r.files[0].form }); toast('Photo file changed');
+          } } : null,
+          { label: 'Done', primary: true, action: (close) => close() },
+        ].filter(Boolean),
+      });
+      d.body.append(
+        FT.V.photoImg(this, rec, 'photo-large'),
+        h('div', { style: { marginTop: '10px' } }, caption),
+        h('div.muted', { style: { marginTop: '6px', fontSize: '.85em', wordBreak: 'break-all' } },
+          isMain ? 'Main photo · ' : '', /^data:/.test(rec.file) ? 'Kept inside the tree' : FT.MediaFiles.toPath(rec.file, this.path ? this.path.replace(/[\\/][^\\/]*$/, '') : ''),
+          users.length ? h('div', 'Also on: ', users.map((u, i) => [i ? ', ' : '', personLink(this, u, { years: false })])) : null));
+    },
+
+    /** Ask which GEDCOM version to export, and whether to leave out private people. */
+    exportDialog() {
+      return new Promise((resolve) => {
+        const versions = [
+          ['7', 'GEDCOM 7.0 (current standard)', 'For FamilySearch and other up-to-date programs. This is the same format FamilyTree saves in.'],
+          ['551', 'GEDCOM 5.5.1 (older programs)', 'For programs that don\'t read GEDCOM 7 yet. A few things GEDCOM 5.5.1 can\'t hold are simplified.'],
+          ['aq', 'GEDCOM 5.5.1 for Ancestral Quest', 'GEDCOM 5.5.1 written the way Ancestral Quest reads it best.'],
+        ];
+        const sel = h('select.f', { style: { width: '100%' } }, versions.map(([v, l]) => h('option', { value: v }, l)));
+        const hint = h('p.muted', { style: { margin: '6px 0 12px', minHeight: '2.6em' } });
+        const showHint = () => { hint.textContent = versions.find(x => x[0] === sel.value)[2]; };
+        sel.addEventListener('change', showHint);
+        showHint();
+        const priv = h('input', { type: 'checkbox' });
+        const d = FT.UI.dialog({
+          title: 'Export GEDCOM', narrow: true, onClose: (r) => resolve(r || null),
+          buttons: [{ label: 'Cancel' }, { label: 'Export…', primary: true, action: (close) => close({ version: sel.value, excludePrivate: priv.checked }) }],
+        });
+        d.body.append(h('label.lab', { style: { display: 'block', marginBottom: '4px' } }, 'GEDCOM version'), sel, hint,
+          h('label', priv, ' Leave out people marked private'));
+        setTimeout(() => sel.focus(), 0);
+      });
     },
 
     // ---------- navigation ----------
@@ -274,6 +355,7 @@
           if (!(await this.confirmDiscard())) return;
           const tree = new FT.Tree(FT.Tree.emptyData('Family Tree'));
           this.setTree(tree, null);
+          this.newName = null;
           this.addPerson(true);
           break;
         }
@@ -291,20 +373,16 @@
         }
         case 'save': return this.save(false);
         case 'saveAs': return this.save(true);
-        case 'importGedcom': {
-          if (!(await this.confirmDiscard())) return;
-          const f = await Storage.importGedcomFile();
-          if (f) this.importGedcomText(f.text, Storage.baseName(f.path));
-          break;
-        }
+        case 'importGedcom': return this.command('open');
         case 'exportGedcom': {
           if (!t) return;
-          const r = await FT.UI.choose('Export GEDCOM', 'GEDCOM files can be opened by Ancestral Quest, FamilySearch, Ancestry and most other family tree programs.\n\nPeople marked private are left out if you choose "Without private people".', [
-            { key: null, label: 'Cancel' }, { key: 'priv', label: 'Without private people' }, { key: 'all', label: 'Everyone', primary: true },
-          ]);
+          const r = await this.exportDialog();
           if (!r) return;
-          const name = this.suggestedName().replace(/\.ftree$/i, '') + '.ged';
-          const text = FT.Gedcom.exportGedcom(t, { excludePrivate: r === 'priv', filename: name });
+          const stem = this.suggestedName().replace(/\.(ged|gedcom|ftree)$/i, '').replace(/ \(GEDCOM 7\)$/, '');
+          const name = stem + (r.version === '7' ? '' : r.version === 'aq' ? ' (Ancestral Quest)' : ' (GEDCOM 5.5.1)') + '.ged';
+          const text = r.version === '7' ? FT.Gedcom7.exportGedcom7(t, { excludePrivate: r.excludePrivate })
+            : FT.Gedcom.exportGedcom(t, { excludePrivate: r.excludePrivate, aqCompat: r.version === 'aq', filename: name,
+              baseDir: this.path && /[\\/]/.test(this.path) ? this.path.replace(/[\\/][^\\/]*$/, '') : '' }); // photos get full paths
           const res = await Storage.exportText(name, text, 'ged');
           if (res) toast('Exported ' + Storage.baseName(res.path));
           break;
@@ -329,7 +407,7 @@
         case 'deletePerson': if (this.current) this.deletePerson(this.current); break;
         case 'view': this.setView(arg); break;
         case 'print': this.el.main.classList.add('printing'); await Storage.printToPDF((t && t.meta.title) || 'Family Tree'); this.el.main.classList.remove('printing'); break;
-        case 'about': FT.UI.confirm('About FamilyTree', 'FamilyTree 1.0\nA family tree editor that keeps your tree in a readable .ftree file.\nEverything stays on this computer.', 'OK'); break;
+        case 'about': FT.UI.confirm('About FamilyTree', 'FamilyTree 1.0\nA family tree editor that keeps your tree in a standard GEDCOM 7 (.ged) file, readable by other family tree programs.\nEverything stays on this computer.', 'OK'); break;
       }
     },
 
@@ -560,13 +638,12 @@
       const recent = await Storage.recent();
       main.appendChild(h('div.empty-state',
         h('div.big', 'Welcome to FamilyTree'),
-        h('p', 'Open your .ftree family tree file, or import a GEDCOM file exported from another program.'),
+        h('p', 'Open your family tree: a GEDCOM file (.ged) from FamilyTree or another program, or an older .ftree file.'),
         h('p', h('button.btn.primary', { onclick: () => this.command('open') }, 'Open a tree…'), ' ',
-          h('button.btn', { onclick: () => this.command('importGedcom') }, 'Import GEDCOM…'), ' ',
           h('button.btn', { onclick: () => this.command('new') }, 'Start a new tree')),
         recent && recent.length ? h('div', { style: { marginTop: '24px' } }, h('div.muted', 'Recent files'),
           recent.map(p => h('div', h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.command('openPath', p); } }, p)))) : null,
-        Storage.isNative ? null : h('p.muted', { style: { marginTop: '30px' } }, 'Tip: you can also drag a .ftree or .ged file onto this window.')));
+        Storage.isNative ? null : h('p.muted', { style: { marginTop: '30px' } }, 'Tip: you can also drag a .ged or .ftree file onto this window.')));
     },
   };
 

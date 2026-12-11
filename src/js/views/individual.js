@@ -12,12 +12,15 @@
     const editing = app._indEdit === pid;
 
     const n = t.primaryName(p);
-    const initials = ((n.given || '?')[0] + (n.surname || '')[0] || '').toUpperCase();
+    const first = (s) => Array.from((s || '').trim())[0] || '';
+    const initials = (n.surnameFirst ? first(n.surname) + first(n.given) : first(n.given) + first(n.surname) || '?').toUpperCase() || '?';
+    const main = t.mainPhoto(p);
     el.appendChild(h('div.ind-head',
-      h('div.avatar.' + p.sex, initials),
+      main ? h('button.avatar-photo', { title: 'Main photo: click to see it', onclick: () => app.viewPhoto(pid, main.id) }, FT.V.photoImg(app, main.rec, 'avatar-img'))
+        : h('div.avatar.' + p.sex, initials),
       h('div', h('h1', t.displayName(p), t.meta.homePerson === pid ? h('span.home-star', { title: 'Primary individual' }, ' ★') : null,
         p.private ? h('span.tagpill', 'private') : null),
-      h('div.muted', [{ M: 'Male', F: 'Female' }[p.sex] || 'Sex unknown', t.lifespan(p), 'ID ' + pid].filter(Boolean).join(' · '),
+      h('div.muted', [{ M: 'Male', F: 'Female', X: 'Intersex / other' }[p.sex] || 'Sex unknown', t.lifespan(p), 'ID ' + pid].filter(Boolean).join(' · '),
         p.nick ? ' · known as “' + p.nick + '”' : '')),
       h('div.tools', { style: { marginLeft: 'auto' } },
         editing ? null : h('button.btn.primary', { onclick: () => { app._indEdit = pid; app.render(); } }, 'Edit'),
@@ -66,19 +69,34 @@
         h('td', { style: { whiteSpace: 'nowrap', fontWeight: 500 } }, FT.eventLabel(e)),
         h('td', { style: { whiteSpace: 'nowrap' } }, Dates.display(e.date) || h('span.muted', '—')),
         h('td', e.value && e.value !== 'Y' ? h('div', e.value) : null, e.place ? h('div', e.place) : null,
+          e.cause ? h('div', h('span.muted', 'Cause: '), e.cause) : null,
           fam ? h('div.muted', 'with ', personLink(app, fam.spouse, { years: false, blank: 'unknown spouse' })) : null,
           e.note ? h('div.muted.notes-text', e.note) : null),
         h('td.muted', { style: { whiteSpace: 'nowrap' } }, b && e !== b && e.type !== 'BIRT' ? FT.V.ageText(b.date, e.date) : ''))))) : h('div.muted', 'No events recorded.')));
 
     // ---- Other names
     const others = p.names.filter(x => x !== n);
-    if (others.length || p.nick || p.title) {
+    if (others.length || p.nick) {
       left.appendChild(h('div.panel', h('h3', 'Other names'),
         p.nick ? h('div.rel', h('span.lbl', 'Nickname'), p.nick) : null,
-        p.title ? h('div.rel', h('span.lbl', 'Title'), p.title) : null,
-        others.map(o => h('div.rel', h('span.lbl', { married: 'Married', aka: 'Also known as', birth: 'Name' }[o.type] || o.type),
-          [o.prefix, o.given, o.surname, o.suffix].filter(Boolean).join(' ')))));
+        others.map(o => h('div.rel', h('span.lbl', FT.NAME_TYPES[o.type] || o.type),
+          FT.formatName(o)))));
     }
+
+    // ---- Less important details (AQ keeps these on its "More" tab)
+    if (p.description || p.neverMarried || p.title) {
+      left.appendChild(h('div.panel', h('h3', 'More details'),
+        p.title ? h('div.rel', h('span.lbl', 'Title'), p.title) : null,
+        p.neverMarried ? h('div.rel', h('span.lbl', 'Marital status'), 'Never married') : null,
+        p.description ? h('div.rel', h('span.lbl', 'Description'), h('span.notes-text', p.description)) : null));
+    }
+
+    // ---- Photos
+    const photos = t.photos(p);
+    left.appendChild(h('div.panel', h('h3', 'Photos' + (photos.length ? ' (' + photos.length + ')' : ''), h('button.btn.small', { onclick: () => app.addPhotos(pid) }, '+ Add')),
+      photos.length ? h('div.photo-grid', photos.map((ph, i) => h('button.photo-tile', { title: (ph.rec.title || FT.MediaFiles.name(ph.rec.file)) + (i === 0 ? ' (main photo)' : ''), onclick: () => app.viewPhoto(pid, ph.id) },
+        FT.V.photoImg(app, ph.rec, 'thumb'),
+        h('div.photo-cap', i === 0 ? h('span.tagpill', { style: { marginLeft: 0 } }, 'main') : null, ' ', ph.rec.title || '')))) : h('div.muted', 'No photos yet.')));
 
     // ---- Notes
     left.appendChild(h('div.panel', h('h3', 'Notes', h('button.btn.small', { onclick: () => { app._indEdit = pid; app.render(); } }, p.notes.length ? 'Edit' : 'Add')),
@@ -112,6 +130,9 @@
     // ---- Record details
     right.appendChild(h('div.panel', h('h3', 'Record'),
       h('div.rel', h('span.lbl', 'ID'), pid),
+      p.refn ? h('div.rel', h('span.lbl', 'ID #'), p.refn) : null,
+      p.fsid ? h('div.rel', h('span.lbl', 'FamilySearch'), p.fsid) : null,
+      p.tags && p.tags.length ? h('div.rel', h('span.lbl', 'Tags'), p.tags.map(x => h('span.tagpill', { style: { marginLeft: 0, marginRight: '4px' } }, x))) : null,
       p.changed ? h('div.rel', h('span.lbl', 'Changed'), new Date(p.changed).toLocaleString()) : null,
       p.uid ? h('div.rel.muted', { style: { fontSize: '.85em', wordBreak: 'break-all' } }, 'UID ' + p.uid) : null,
       p.extra && p.extra.length ? h('details', { style: { marginTop: '6px' } }, h('summary.muted', 'Other imported data (' + p.extra.length + ' lines)'),

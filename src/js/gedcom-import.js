@@ -1,7 +1,7 @@
 /* gedcom-import.js — read a GEDCOM file (as written by Ancestral Quest, PAF and most other
  * genealogy programs) into the .ftree data shape.
- * Photo links (OBJE) are skipped on purpose. Unknown lines are kept in `extra`
- * so they are written back out on export.
+ * Photos (OBJE, inline as Ancestral Quest writes them or as records) become media records.
+ * Unknown lines are kept in `extra` so they are written back out on export.
  */
 (function (root) {
   'use strict';
@@ -12,7 +12,7 @@
   const EVENT_TAGS = new Set(['BIRT', 'CHR', 'BAPM', 'DEAT', 'BURI', 'CREM', 'ADOP', 'CONF', 'EMIG', 'IMMI',
     'NATU', 'CENS', 'PROB', 'WILL', 'GRAD', 'RETI', 'EVEN', 'RESI', 'OCCU', 'EDUC', 'RELI', 'MILI', 'FACT',
     'MARR', 'DIV', 'ENGA', 'MARB', 'MARL', 'ANUL', 'SEP', 'DIVF', 'CHRA', 'BARM', 'BASM', 'BLES', 'FCOM', 'ORDN']);
-  const SKIP_TAGS = new Set(['OBJE']); // photos/multimedia: not carried over
+  const SKIP_TAGS = new Set(); // nothing is dropped any more
 
   /** Split text into a tree of {level, xref, tag, value, children}. Joins CONC/CONT. */
   function parseLines(text) {
@@ -27,7 +27,10 @@
       const m = /^\s*(\d+)\s+(?:(@[^@]+@)\s+)?(\S+)(?: (.*))?$/.exec(line);
       if (!m) throw new Error(`Line ${lineNo} is not valid GEDCOM: ${line.slice(0, 60)}`);
       const level = parseInt(m[1], 10);
-      const node = { level, xref: m[2] || null, tag: m[3].toUpperCase(), value: m[4] != null ? m[4] : '', children: [], line: lineNo };
+      // A line value starting with "@@" is an escaped "@" (both GEDCOM 5.5.1 and 7)
+      let value = m[4] != null ? m[4] : '';
+      if (value.startsWith('@@')) value = value.slice(1);
+      const node = { level, xref: m[2] || null, tag: m[3].toUpperCase(), value, children: [], line: lineNo };
       if (node.tag === 'CONC' || node.tag === 'CONT') {
         const parent = stack[level - 1];
         if (parent) { parent.value += (node.tag === 'CONT' ? '\n' : '') + node.value; continue; }
@@ -56,11 +59,22 @@
   function child(node, tag) { return node.children.find(c => c.tag === tag) || null; }
   function childVal(node, tag) { const c = child(node, tag); return c ? c.value : ''; }
 
-  /** "Thomas Edward /Hartley/ Jr" -> {given, surname, suffix} */
-  function splitName(v) {
+  const SUFFIX = /^(jr|sr|junior|senior|[ivx]+|\d+(st|nd|rd|th))\.?$/i;
+  /**
+   * "Thomas Edward /Hartley/ Jr" -> {given, surname, suffix}
+   * "/Lam/ Mei-ling" -> {given: 'Mei-ling', surname: 'Lam', surnameFirst: true}; givn (the GIVN line), if known,
+   * says where the given name ends, so "/Lam/ Mei-ling Jr" with GIVN Mei-ling keeps "Jr" as the suffix.
+   */
+  function splitName(v, givn) {
     const m = /^(.*?)\/(.*?)\/(.*)$/.exec(v || '');
     if (!m) return { given: (v || '').trim(), surname: '', suffix: '' };
-    return { given: m[1].trim(), surname: m[2].trim(), suffix: m[3].trim() };
+    const before = m[1].trim(), surname = m[2].trim(), after = m[3].trim();
+    if (!before && after) {
+      givn = (givn || '').trim();
+      if (givn && (after === givn || after.startsWith(givn + ' '))) return { given: givn, surname, suffix: after.slice(givn.length).trim(), surnameFirst: true };
+      if (!givn && !SUFFIX.test(after)) return { given: after, surname, suffix: '', surnameFirst: true };
+    }
+    return { given: before, surname, suffix: after };
   }
 
   function idFromXref(xref, prefix, map, used) {
@@ -96,7 +110,9 @@
     if (node.tag === 'EVEN' || node.tag === 'FACT') { const t = childVal(node, 'TYPE'); if (t) ev.kind = t; }
     const notes = node.children.filter(c => c.tag === 'NOTE').map(n => noteText(n, notesByXref)).filter(Boolean);
     if (notes.length) ev.note = notes.join('\n');
-    const extra = node.children.filter(c => !['DATE', 'PLAC', 'TYPE', 'NOTE'].includes(c.tag) && !SKIP_TAGS.has(c.tag));
+    const caus = node.children.find(c => c.tag === 'CAUS' && !c.children.length);
+    if (caus && caus.value) ev.cause = caus.value;
+    const extra = node.children.filter(c => !['DATE', 'PLAC', 'TYPE', 'NOTE'].includes(c.tag) && c !== caus && !SKIP_TAGS.has(c.tag));
     if (extra.length) ev.extra = extra.flatMap(c => nodeToLines(c, node.level + 1));
     return ev;
   }
@@ -124,13 +140,58 @@
     const notesByXref = new Map();
     for (const r of roots) if (r.tag === 'NOTE' && r.xref) notesByXref.set(r.xref, r.value);
 
-    const pMap = new Map(), fMap = new Map();
-    const pUsed = new Set(), fUsed = new Set();
+    const pMap = new Map(), fMap = new Map(), mMap = new Map();
+    const pUsed = new Set(), fUsed = new Set(), mUsed = new Set();
     // Assign IDs first so references can be resolved in any order
     for (const r of roots) {
       if (r.tag === 'INDI' && r.xref) idFromXref(r.xref, 'I', pMap, pUsed);
       if (r.tag === 'FAM' && r.xref) idFromXref(r.xref, 'F', fMap, fUsed);
+      if (r.tag === 'OBJE' && r.xref) idFromXref(r.xref, 'M', mMap, mUsed);
     }
+
+    // ---- photos: OBJE records, and OBJE written inline under a person (as Ancestral Quest does)
+    const MF = M.MediaFiles;
+    const byFile = new Map();
+    const newMediaId = () => { let n = mUsed.size + 1; while (mUsed.has('M' + n)) n++; mUsed.add('M' + n); return 'M' + n; };
+    const formOf = (file, form551) => MF.formFor(file) || MF.formFor('x.' + (form551 || '').trim());
+    for (const r of roots) {
+      if (r.tag !== 'OBJE' || !r.xref) continue;
+      const id = mMap.get(r.xref);
+      const file = child(r, 'FILE');
+      const path = file ? file.value : '';
+      const m = { id, file: MF.fromPath(path), form: formOf(path, (file && childVal(file, 'FORM')) || childVal(r, 'FORM')),
+        title: (file && childVal(file, 'TITL')) || childVal(r, 'TITL'), changed: chanToIso(r) || M.nowStamp() };
+      const extra = r.children.filter(c => !['FILE', 'FORM', 'TITL', 'CHAN'].includes(c.tag)).flatMap(c => nodeToLines(c, 1));
+      if (extra.length) m.extra = extra;
+      data.media[id] = m;
+      if (m.file) byFile.set(m.file, m);
+    }
+    /** One OBJE under a person or family -> a link { id, extra } (or null) */
+    function mediaLink(node) {
+      if (node.value && mMap.has(node.value.trim())) {
+        const l = { id: mMap.get(node.value.trim()) };
+        if (node.children.length) l.extra = node.children.flatMap(c => nodeToLines(c, node.level + 1));
+        return l;
+      }
+      const path = childVal(node, 'FILE');
+      if (!path) return null;
+      const file = MF.fromPath(path);
+      let m = byFile.get(file);
+      if (!m) {
+        m = { id: newMediaId(), file, form: formOf(path, childVal(node, 'FORM')), title: childVal(node, 'TITL'), changed: M.nowStamp() };
+        data.media[m.id] = m;
+        byFile.set(file, m);
+        report.photos = (report.photos || 0) + 1;
+      }
+      const l = { id: m.id };
+      const extra = node.children.filter(c => !['FILE', 'FORM'].includes(c.tag) && !(c.tag === 'TITL' && c.value === m.title))
+        .flatMap(c => nodeToLines(c, node.level + 1));
+      if (extra.length) l.extra = extra;
+      return l;
+    }
+    /** Ancestral Quest marks the main photo "_PRIM Y": put it first */
+    const primFirst = (links) => links.map((l, i) => ({ l, i, y: (l.extra || []).includes('0 _PRIM Y') ? 0 : 1 }))
+      .sort((a, b) => a.y - b.y || a.i - b.i).map(x => x.l);
 
     for (const r of roots) {
       if (r.tag !== 'INDI') continue;
@@ -141,11 +202,12 @@
       for (const c of r.children) {
         switch (c.tag) {
           case 'NAME': {
-            const n = splitName(c.value);
+            const n = splitName(c.value, childVal(c, 'GIVN'));
             const nsfx = childVal(c, 'NSFX'), npfx = childVal(c, 'NPFX');
             const type = (childVal(c, 'TYPE') || '').toLowerCase();
             const nameType = p.names.length === 0 ? 'birth' : (type === 'married' ? 'married' : 'aka');
             const rec = { type: nameType, given: n.given, surname: n.surname, prefix: npfx || '', suffix: n.suffix || nsfx || '' };
+            if (n.surnameFirst || /^SURNAME_FIRST$/i.test(childVal(c, '_NAMEORDER'))) rec.surnameFirst = true;
             if (!n.given && childVal(c, 'GIVN')) rec.given = childVal(c, 'GIVN');
             if (!n.surname && childVal(c, 'SURN') && !/\//.test(c.value)) rec.surname = childVal(c, 'SURN');
             p.names.push(rec);
@@ -154,7 +216,14 @@
             for (const s of c.children) {
               if (s.tag === '_AKA') p.names.push(Object.assign({ type: 'aka' }, splitName(s.value), { prefix: '' }));
               else if (s.tag === '_MARNM') p.names.push(Object.assign({ type: 'married' }, splitName(s.value), { prefix: '' }));
-              else if (!['NSFX', 'NPFX', 'NICK', 'TYPE', 'GIVN', 'SURN'].includes(s.tag)) {
+              else if (s.tag === 'FONE' || s.tag === 'ROMN') {
+                const fr = Object.assign({ type: s.tag === 'FONE' ? 'phonetic' : 'romanized' }, splitName(s.value, childVal(s, 'GIVN')), { prefix: '' });
+                if (/^SURNAME_FIRST$/i.test(childVal(s, '_NAMEORDER'))) fr.surnameFirst = true;
+                const more = s.children.filter(x => !['GIVN', 'SURN', '_NAMEORDER'].includes(x.tag));
+                if (more.length) fr.extra = more.flatMap(x => nodeToLines(x, 3));
+                p.names.push(fr);
+              }
+              else if (!['NSFX', 'NPFX', 'NICK', 'TYPE', 'GIVN', 'SURN', '_NAMEORDER'].includes(s.tag)) {
                 rec.extra = (rec.extra || []).concat(nodeToLines(s, 2));
               }
             }
@@ -178,6 +247,23 @@
           case 'NOTE': { const t = noteText(c, notesByXref); if (t) { p.notes.push(t); report.notes++; } break; }
           case '_UID': if (!p.uid) p.uid = c.value; else p.extra.push(...nodeToLines(c, 1)); break;
           case 'CHAN': break;
+          case 'OBJE': { const l = mediaLink(c); if (l) p.media.push(l); else p.extra.push(...nodeToLines(c, 1)); break; }
+          case 'DSCR':
+            if (c.children.length) p.extra.push(...nodeToLines(c, 1));
+            else p.description = p.description ? p.description + '\n' + c.value : c.value;
+            break;
+          case '_STAT':
+            if (/^never married$/i.test(c.value.trim()) && !c.children.length) p.neverMarried = true;
+            else p.extra.push(...nodeToLines(c, 1));
+            break;
+          case 'REFN':
+            if (!p.refn && !c.children.length) p.refn = c.value.trim();
+            else p.extra.push(...nodeToLines(c, 1));
+            break;
+          case '_FSFTID':
+            if (!p.fsid && !c.children.length) p.fsid = c.value.trim();
+            else p.extra.push(...nodeToLines(c, 1));
+            break;
           default:
             if (SKIP_TAGS.has(c.tag)) skip(c.tag);
             else if (EVENT_TAGS.has(c.tag)) p.events.push(readEvent(c, notesByXref));
@@ -186,6 +272,7 @@
       }
       if (!p.names.length) p.names = M.blankPerson(id).names;
       if (!p.uid) p.uid = M.newUid();
+      p.media = primFirst(p.media);
       data.people[id] = p;
       report.people++;
     }
@@ -217,6 +304,7 @@
           case 'NOTE': { const t = noteText(c, notesByXref); if (t) { f.notes.push(t); report.notes++; } break; }
           case '_UID': if (!f.uid) f.uid = c.value; else f.extra.push(...nodeToLines(c, 1)); break;
           case 'CHAN': break;
+          case 'OBJE': { const l = mediaLink(c); if (l) f.media.push(l); else f.extra.push(...nodeToLines(c, 1)); break; }
           default:
             if (SKIP_TAGS.has(c.tag)) skip(c.tag);
             else if (EVENT_TAGS.has(c.tag)) f.events.push(readEvent(c, notesByXref));
@@ -264,7 +352,8 @@
     }
 
     // Other top-level records (sources, repositories) are kept raw until those features arrive
-    const otherTop = roots.filter(r => !['HEAD', 'TRLR', 'INDI', 'FAM', 'NOTE'].includes(r.tag));
+    report.photos = Object.keys(data.media).length;
+    const otherTop = roots.filter(r => !['HEAD', 'TRLR', 'INDI', 'FAM', 'NOTE'].includes(r.tag) && !(r.tag === 'OBJE' && r.xref));
     if (otherTop.length) {
       data.meta.gedcomExtra = otherTop.flatMap(r => nodeToLines(r, 0));
       for (const r of otherTop) skip(r.tag + ' record (kept)');
@@ -276,7 +365,7 @@
     return { data, report };
   }
 
-  const api = { importGedcom, parseLines, splitName };
+  const api = { importGedcom, parseLines, splitName, nodeToLines, child, childVal, idFromXref, chanToIso, EVENT_TAGS, SKIP_TAGS };
   if (isNode) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Gedcom = Object.assign(root.FT.Gedcom || {}, api); }
 })(typeof window !== 'undefined' ? window : globalThis);
