@@ -16,18 +16,22 @@
     "files": [
       "main.js",
       "preload.js",
-      "src/**/*"
+      "src/**/*",
+      "assets/icon.ico",
+      "assets/icon.png"
     ],
     "fileAssociations": [
       {
         "ext": "ftree",
         "name": "Family Tree File",
         "description": "Family tree",
-        "role": "Editor"
+        "role": "Editor",
+        "icon": "assets/icon.ico"
       }
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "assets/icon.ico"
     },
     "nsis": {
       "oneClick": false,
