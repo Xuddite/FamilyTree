@@ -1,0 +1,312 @@
+/* dates.js — genealogy dates stored as GEDCOM-style text.
+ * Parses, normalises, formats and compares dates such as
+ *   "2 JAN 1956", "ABT 1850", "BEF MAR 1900", "BET 1850 AND 1860",
+ *   "21 MAR 1692/93" (Old Style / New Style dual year), "14 MAY" (no year),
+ *   and free text like "NOT MARRIED" (kept as-is, never sorted as a date).
+ * Works in the browser (window.FT.Dates) and in Node (require).
+ */
+(function (root) {
+  'use strict';
+
+  const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+    'August', 'September', 'October', 'November', 'December'];
+
+  // Words people type, mapped to GEDCOM month codes
+  const MONTH_WORDS = {};
+  MONTHS.forEach((m, i) => {
+    MONTH_WORDS[m] = i + 1;
+    MONTH_WORDS[MONTH_NAMES[i].toUpperCase()] = i + 1;
+  });
+  MONTH_WORDS.SEPT = 9;
+
+  const QUAL_WORDS = {
+    ABT: 'ABT', ABOUT: 'ABT', C: 'ABT', CA: 'ABT', CIRCA: 'ABT', APPROX: 'ABT', '~': 'ABT',
+    EST: 'EST', ESTIMATED: 'EST',
+    CAL: 'CAL', CALCULATED: 'CAL',
+    BEF: 'BEF', BEFORE: 'BEF',
+    AFT: 'AFT', AFTER: 'AFT',
+  };
+  const QUAL_DISPLAY = { ABT: 'abt', EST: 'est', CAL: 'cal', BEF: 'bef', AFT: 'aft' };
+
+  /** Days since a fixed point, for sorting (Gregorian, proleptic). */
+  function dayNumber(y, m, d) {
+    // Algorithm from Fliegel & Van Flandern
+    const a = Math.floor((14 - m) / 12);
+    const yy = y + 4800 - a;
+    const mm = m + 12 * a - 3;
+    return d + Math.floor((153 * mm + 2) / 5) + 365 * yy + Math.floor(yy / 4)
+      - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;
+  }
+
+  /** Parse one simple date "[day] [month] year[/yy]" (already upper-cased tokens). */
+  function parseSimple(tokens) {
+    let day = null, month = null, year = null, dual = null;
+    const t = tokens.slice();
+    if (!t.length) return null;
+    // year (possibly dual "1692/93" or "1692/1693")
+    const last = t[t.length - 1];
+    let m = /^(\d{1,4})(?:\/(\d{1,4}))?$/.exec(last);
+    if (m) {
+      // A trailing number is the year ("14 MAY" has no year: its last token is a month)
+      year = parseInt(m[1], 10);
+      if (m[2]) {
+        let y2 = parseInt(m[2], 10);
+        if (m[2].length < m[1].length) {
+          // "1692/93" -> 1693; "1699/00" -> 1700
+          const base = Math.floor(year / Math.pow(10, m[2].length)) * Math.pow(10, m[2].length);
+          y2 = base + y2;
+          if (y2 < year) y2 += Math.pow(10, m[2].length);
+        }
+        dual = y2;
+      }
+      t.pop();
+    }
+    if (t.length && MONTH_WORDS[t[t.length - 1]] !== undefined) {
+      month = MONTH_WORDS[t.pop()];
+    }
+    if (t.length && /^\d{1,2}$/.test(t[t.length - 1])) {
+      day = parseInt(t.pop(), 10);
+      // AQ quirk: "21/21 MAR" handled before tokenising
+    }
+    if (t.length) return null;
+    if (year === null && month === null) return null;
+    if (day !== null && (day < 1 || day > 31)) return null;
+    if (year === null && day === null) return null; // a lone month is too vague
+    return { day, month, year, dual };
+  }
+
+  function tokenize(s) {
+    return s.toUpperCase()
+      .replace(/(\d)(ST|ND|RD|TH)\b/g, '$1')
+      .replace(/[.,]/g, ' ')
+      .replace(/\b(\d{1,2})\/\1\b/g, '$1') // AQ export quirk "21/21 MAR 1692/1693"
+      .trim().split(/\s+/).filter(Boolean);
+  }
+
+  /**
+   * Parse a stored or typed date.
+   * Returns { raw, kind, qual, d1, d2, sortKey, year, valid }
+   *   kind: 'empty' | 'simple' | 'range' | 'period' | 'text'
+   *   qual: '' | ABT | EST | CAL | BEF | AFT
+   */
+  function parse(input) {
+    const raw = (input == null ? '' : String(input)).trim();
+    const out = { raw, kind: 'empty', qual: '', d1: null, d2: null, sortKey: null, year: null, valid: true };
+    if (!raw) return out;
+
+    // ISO yyyy-mm-dd
+    let iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
+    if (iso) {
+      out.kind = 'simple';
+      out.d1 = { year: +iso[1], month: +iso[2], day: +iso[3], dual: null };
+      finish(out);
+      return out;
+    }
+
+    // Interpreted / phrase dates in brackets are free text
+    let toks = tokenize(raw);
+    // "Jan 2 1956" -> "2 JAN 1956"
+    if (toks.length === 3 && MONTH_WORDS[toks[0]] !== undefined && /^\d{1,2}$/.test(toks[1]) && /^\d{3,4}/.test(toks[2])) {
+      toks = [toks[1], toks[0], toks[2]];
+    }
+
+    // Range: BET x AND y / BETWEEN x AND y / x-y (years)
+    if (toks[0] === 'BET' || toks[0] === 'BETWEEN') {
+      const i = toks.indexOf('AND');
+      if (i > 1) {
+        const a = parseSimple(toks.slice(1, i)), b = parseSimple(toks.slice(i + 1));
+        if (a && b) { out.kind = 'range'; out.d1 = a; out.d2 = b; finish(out); return out; }
+      }
+    }
+    if (toks[0] === 'FROM') {
+      const i = toks.indexOf('TO');
+      const a = parseSimple(toks.slice(1, i > 0 ? i : undefined));
+      const b = i > 0 ? parseSimple(toks.slice(i + 1)) : null;
+      if (a && (i < 0 || b)) { out.kind = 'period'; out.d1 = a; out.d2 = b; finish(out); return out; }
+    }
+    if (toks[0] === 'TO' && toks.length > 1) {
+      const b = parseSimple(toks.slice(1));
+      if (b) { out.kind = 'period'; out.d1 = null; out.d2 = b; out.qual = 'BEF'; finish(out); return out; }
+    }
+
+    // Qualifier
+    let qual = '';
+    if (QUAL_WORDS[toks[0]]) { qual = QUAL_WORDS[toks.shift()]; }
+    else if (/^C\d{3,4}$/.test(toks[0])) { qual = 'ABT'; toks[0] = toks[0].slice(1); }
+
+    // "1904/1920": two full years that aren't consecutive = a range
+    if (toks.length === 1) {
+      const m = /^(\d{3,4})\/(\d{3,4})$/.exec(toks[0]);
+      if (m && Math.abs(+m[2] - +m[1]) > 1) {
+        out.kind = 'range'; out.qual = qual;
+        out.d1 = { day: null, month: null, year: +m[1], dual: null };
+        out.d2 = { day: null, month: null, year: +m[2], dual: null };
+        finish(out); return out;
+      }
+      const r = /^(\d{3,4})-(\d{3,4})$/.exec(toks[0]);
+      if (r) {
+        out.kind = 'range'; out.qual = qual;
+        out.d1 = { day: null, month: null, year: +r[1], dual: null };
+        out.d2 = { day: null, month: null, year: +r[2], dual: null };
+        finish(out); return out;
+      }
+    }
+
+    const s = parseSimple(toks);
+    if (s) {
+      out.kind = 'simple'; out.qual = qual; out.d1 = s;
+      finish(out);
+      return out;
+    }
+    out.kind = 'text';
+    out.valid = false;
+    return out;
+  }
+
+  function effectiveYear(d) { return d ? (d.dual || d.year) : null; }
+
+  function keyOf(d, end) {
+    if (!d || d.year == null) return null;
+    const y = effectiveYear(d);
+    const m = d.month || (end ? 12 : 1);
+    const day = d.day || (end ? 28 : 1);
+    // Partial dates sort just before full dates in the same year/month (like AQ)
+    const partial = (d.month ? 0 : 0.2) + (d.day ? 0 : 0.1);
+    return dayNumber(y, m, day) - (end ? -partial : partial);
+  }
+
+  function finish(out) {
+    const a = keyOf(out.d1, false);
+    const b = keyOf(out.d2, true);
+    let k = a != null ? a : b;
+    if (out.kind === 'range' && a != null && b != null) k = (a + b) / 2;
+    if (k != null) {
+      if (out.qual === 'BEF') k -= 0.5;
+      if (out.qual === 'AFT') k = keyOf(out.d1, true) + 0.5; // after the whole year/month
+
+      if (out.qual === 'ABT' || out.qual === 'EST' || out.qual === 'CAL') k += 0.01;
+    }
+    out.sortKey = k;
+    out.year = out.d1 && out.d1.year != null ? effectiveYear(out.d1) : (out.d2 ? effectiveYear(out.d2) : null);
+    if (out.kind === 'range' && out.d1 && out.d2 && out.d1.year != null && out.d2.year != null) {
+      out.year = Math.round((effectiveYear(out.d1) + effectiveYear(out.d2)) / 2);
+    }
+    if (out.d1 && out.d1.month && out.d1.day) {
+      const dim = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][out.d1.month - 1];
+      if (out.d1.day > dim) out.valid = false;
+    }
+  }
+
+  function simpleToGed(d) {
+    if (!d) return '';
+    const parts = [];
+    if (d.day) parts.push(String(d.day));
+    if (d.month) parts.push(MONTHS[d.month - 1]);
+    if (d.year != null) {
+      let y = String(d.year);
+      if (d.dual) {
+        const ds = String(d.dual);
+        // "1692/93" style: last two digits of the New Style year
+        y += '/' + ds.slice(-2);
+      }
+      parts.push(y);
+    }
+    return parts.join(' ');
+  }
+
+  function simpleToDisplay(d) {
+    if (!d) return '';
+    const parts = [];
+    if (d.day) parts.push(String(d.day));
+    if (d.month) parts.push(MONTHS[d.month - 1][0] + MONTHS[d.month - 1].slice(1).toLowerCase());
+    if (d.year != null) {
+      let y = String(d.year);
+      if (d.dual) y += '/' + String(d.dual).slice(-2);
+      parts.push(y);
+    }
+    return parts.join(' ');
+  }
+
+  /** Normalise any typed or imported date to tidy GEDCOM text. Free text is returned unchanged. */
+  function normalize(input) {
+    const p = parse(input);
+    if (p.kind === 'empty') return '';
+    if (p.kind === 'text') return p.raw;
+    if (p.kind === 'range') return 'BET ' + simpleToGed(p.d1) + ' AND ' + simpleToGed(p.d2);
+    if (p.kind === 'period') {
+      if (p.d1 && p.d2) return 'FROM ' + simpleToGed(p.d1) + ' TO ' + simpleToGed(p.d2);
+      if (p.d1) return 'FROM ' + simpleToGed(p.d1);
+      return 'TO ' + simpleToGed(p.d2);
+    }
+    return (p.qual ? p.qual + ' ' : '') + simpleToGed(p.d1);
+  }
+
+  /** Human-friendly display: "2 Jan 1956", "abt 1850", "bet 1850 and 1860". */
+  function display(input) {
+    const p = parse(input);
+    if (p.kind === 'empty') return '';
+    if (p.kind === 'text') return p.raw;
+    if (p.kind === 'range') return 'bet ' + simpleToDisplay(p.d1) + ' and ' + simpleToDisplay(p.d2);
+    if (p.kind === 'period') {
+      if (p.d1 && p.d2) return 'from ' + simpleToDisplay(p.d1) + ' to ' + simpleToDisplay(p.d2);
+      if (p.d1) return 'from ' + simpleToDisplay(p.d1);
+      return 'to ' + simpleToDisplay(p.d2);
+    }
+    return (p.qual ? QUAL_DISPLAY[p.qual] + ' ' : '') + simpleToDisplay(p.d1);
+  }
+
+  /** Compare two date strings for sorting. Blank and free-text dates go last. */
+  function compare(a, b) {
+    const ka = parse(a).sortKey, kb = parse(b).sortKey;
+    if (ka == null && kb == null) return 0;
+    if (ka == null) return 1;
+    if (kb == null) return -1;
+    return ka - kb;
+  }
+
+  // Small cache: the Name List sorts hundreds of dates repeatedly
+  const cache = new Map();
+  function sortKey(s) {
+    if (s == null || s === '') return null;
+    let v = cache.get(s);
+    if (v === undefined) {
+      v = parse(s).sortKey;
+      if (cache.size > 20000) cache.clear();
+      cache.set(s, v);
+    }
+    return v;
+  }
+
+  function year(s) { return parse(s).year; }
+
+  /** Whole years between two dates (approximate if either is partial). null if unknown. */
+  function ageBetween(from, to) {
+    const a = parse(from), b = parse(to);
+    if (a.sortKey == null || b.sortKey == null || !a.d1 || !b.d1) return null;
+    const A = a.d1, B = b.d1;
+    if (A.year == null || B.year == null) return null;
+    let age = effectiveYear(B) - effectiveYear(A);
+    if (A.month && B.month) {
+      if (B.month < A.month || (B.month === A.month && A.day && B.day && B.day < A.day)) age--;
+    }
+    const approx = !(A.day && A.month && B.day && B.month) || !!a.qual || !!b.qual || a.kind !== 'simple' || b.kind !== 'simple';
+    return { years: age, approx };
+  }
+
+  /** Days between two full dates, or null. */
+  function daysBetween(from, to) {
+    const a = parse(from), b = parse(to);
+    if (!a.d1 || !b.d1 || !a.d1.day || !a.d1.month || !b.d1.day || !b.d1.month) return null;
+    return dayNumber(effectiveYear(b.d1), b.d1.month, b.d1.day) - dayNumber(effectiveYear(a.d1), a.d1.month, a.d1.day);
+  }
+
+  function today() {
+    const n = new Date();
+    return n.getDate() + ' ' + MONTHS[n.getMonth()] + ' ' + n.getFullYear();
+  }
+
+  const api = { MONTHS, MONTH_NAMES, parse, normalize, display, compare, sortKey, year, ageBetween, daysBetween, today, dayNumber };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else { root.FT = root.FT || {}; root.FT.Dates = api; }
+})(typeof window !== 'undefined' ? window : globalThis);

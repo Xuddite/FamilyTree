@@ -1,0 +1,122 @@
+/* views/individual.js — everything about one person on one page, editable in place. */
+(function (root) {
+  'use strict';
+  const FT = root.FT;
+  const { h, personLink } = FT.UI;
+  const Dates = FT.Dates;
+
+  function render(app, el) {
+    const t = app.tree;
+    const pid = app.current;
+    const p = t.person(pid);
+    const editing = app._indEdit === pid;
+
+    const n = t.primaryName(p);
+    const initials = ((n.given || '?')[0] + (n.surname || '')[0] || '').toUpperCase();
+    el.appendChild(h('div.ind-head',
+      h('div.avatar.' + p.sex, initials),
+      h('div', h('h1', t.displayName(p), t.meta.homePerson === pid ? h('span.home-star', { title: 'Primary individual' }, ' ★') : null,
+        p.private ? h('span.tagpill', 'private') : null),
+      h('div.muted', [{ M: 'Male', F: 'Female' }[p.sex] || 'Sex unknown', t.lifespan(p), 'ID ' + pid].filter(Boolean).join(' · '),
+        p.nick ? ' · known as “' + p.nick + '”' : '')),
+      h('div.tools', { style: { marginLeft: 'auto' } },
+        editing ? null : h('button.btn.primary', { onclick: () => { app._indEdit = pid; app.render(); } }, 'Edit'),
+        h('button.btn', { title: 'More actions', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); FT.UI.personMenu(app, pid, r.left, r.bottom + 4); } }, '⋯'))));
+
+    if (editing) {
+      const form = FT.PersonEditor.buildForm(app, p);
+      const save = () => {
+        const f = form.getFields();
+        if (!f) return;
+        app._indEdit = null;
+        t.updatePerson(pid, f);
+        app.render();
+      };
+      el.appendChild(h('div.panel', form.el,
+        h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '10px' } },
+          h('button.btn', { onclick: () => { app._indEdit = null; app.render(); } }, 'Cancel'),
+          h('button.btn.primary', { onclick: save }, 'Save changes'))));
+      return;
+    }
+
+    const left = h('div'), right = h('div');
+    el.appendChild(h('div.ind-cols', left, right));
+
+    // ---- Events, in date order, with age at each
+    const b = t.birth(p);
+    const evs = p.events.map((e, i) => ({ e, i, own: true }));
+    // Include marriages/divorces from their families
+    for (const sf of t.spouseFamilies(pid)) {
+      for (const e of sf.family.events) evs.push({ e, fam: sf, own: false });
+    }
+    const bKey = b ? Dates.sortKey(b.date) : null;
+    const dEv = t.event(p, 'DEAT'), dKey = dEv ? Dates.sortKey(dEv.date) : null;
+    const keyOf = (e) => {
+      const k = Dates.sortKey(e.date);
+      if (k != null) return k;
+      if (['BIRT', 'CHR', 'BAPM'].includes(e.type) && bKey != null) return bKey + 0.001;
+      if (['DEAT', 'BURI', 'CREM'].includes(e.type) && dKey != null) return dKey + 0.001;
+      if (e.type === 'BIRT') return -Infinity;
+      return Infinity;
+    };
+    evs.forEach(x => { x.k = keyOf(x.e); });
+    evs.sort((a, b2) => (a.k === b2.k ? 0 : a.k < b2.k ? -1 : 1) || (a.own === b2.own ? (a.i || 0) - (b2.i || 0) : a.own ? -1 : 1));
+    left.appendChild(h('div.panel', h('h3', 'Events', h('button.btn.small', { onclick: () => { app._indEdit = pid; app.render(); } }, 'Edit')),
+      evs.length ? h('table.grid', { style: { border: 0 } }, h('tbody', evs.map(({ e, fam }) => h('tr',
+        h('td', { style: { whiteSpace: 'nowrap', fontWeight: 500 } }, FT.eventLabel(e)),
+        h('td', { style: { whiteSpace: 'nowrap' } }, Dates.display(e.date) || h('span.muted', '—')),
+        h('td', e.value && e.value !== 'Y' ? h('div', e.value) : null, e.place ? h('div', e.place) : null,
+          fam ? h('div.muted', 'with ', personLink(app, fam.spouse, { years: false, blank: 'unknown spouse' })) : null,
+          e.note ? h('div.muted.notes-text', e.note) : null),
+        h('td.muted', { style: { whiteSpace: 'nowrap' } }, b && e !== b && e.type !== 'BIRT' ? FT.V.ageText(b.date, e.date) : ''))))) : h('div.muted', 'No events recorded.')));
+
+    // ---- Other names
+    const others = p.names.filter(x => x !== n);
+    if (others.length || p.nick || p.title) {
+      left.appendChild(h('div.panel', h('h3', 'Other names'),
+        p.nick ? h('div.rel', h('span.lbl', 'Nickname'), p.nick) : null,
+        p.title ? h('div.rel', h('span.lbl', 'Title'), p.title) : null,
+        others.map(o => h('div.rel', h('span.lbl', { married: 'Married', aka: 'Also known as', birth: 'Name' }[o.type] || o.type),
+          [o.prefix, o.given, o.surname, o.suffix].filter(Boolean).join(' ')))));
+    }
+
+    // ---- Notes
+    left.appendChild(h('div.panel', h('h3', 'Notes', h('button.btn.small', { onclick: () => { app._indEdit = pid; app.render(); } }, p.notes.length ? 'Edit' : 'Add')),
+      p.notes.length ? p.notes.map(x => h('div.notes-text', { style: { marginBottom: '8px' } }, x)) : h('div.muted', 'No notes.')));
+
+    // ---- Parents
+    const pfs = t.parentFamilies(pid);
+    right.appendChild(h('div.panel', h('h3', 'Parents', h('button.btn.small', { onclick: () => app.addParents(pid) }, '+ Add')),
+      pfs.length ? pfs.map((pf, i) => h('div', { style: { marginBottom: '6px' } },
+        pfs.length > 1 ? h('div.muted', (i === 0 ? 'Main parents' : 'Other parents'), FT.V.pediLabel(pf.pedi) ? ' (' + FT.V.pediLabel(pf.pedi) + ')' : '') : null,
+        h('div.rel', h('span.lbl', 'Father'), personLink(app, pf.father, { blank: 'unknown' })),
+        h('div.rel', h('span.lbl', 'Mother'), personLink(app, pf.mother, { blank: 'unknown' })),
+        pfs.length === 1 && FT.V.pediLabel(pf.pedi) ? h('div.muted', 'Relationship: ' + FT.V.pediLabel(pf.pedi)) : null)) : h('div.muted', 'Not recorded.')));
+
+    // ---- Siblings
+    const sibs = t.siblings(pid).slice().sort((a, c) => Dates.compare(t.birth(a) && t.birth(a).date, t.birth(c) && t.birth(c).date));
+    right.appendChild(h('div.panel', h('h3', 'Brothers and sisters (' + sibs.length + ')'),
+      sibs.length ? sibs.map(s => h('div.rel', personLink(app, s))) : h('div.muted', 'None recorded.')));
+
+    // ---- Spouses and children
+    const sfs = t.spouseFamilies(pid);
+    right.appendChild(h('div.panel', h('h3', 'Spouses and children', h('button.btn.small', { onclick: () => app.addSpouse(pid) }, '+ Spouse')),
+      sfs.length ? sfs.map(sf => h('div', { style: { marginBottom: '10px' } },
+        h('div.rel', h('span.lbl', 'Spouse'), personLink(app, sf.spouse, { blank: 'unknown' })),
+        t.children(sf.fam).map(c => h('div.rel', { style: { paddingLeft: '1.2em' } }, '• ', personLink(app, c),
+          FT.V.pediLabel(t.childPedi(c.id, sf.fam)) ? h('span.tagpill', FT.V.pediLabel(t.childPedi(c.id, sf.fam))) : null)),
+        h('div', { style: { paddingLeft: '1.2em', marginTop: '3px' } },
+          h('button.btn.small', { onclick: () => app.addChildToFamily(sf.fam) }, '+ Child'), ' ',
+          h('button.btn.small', { onclick: () => app.editFamily(sf.fam) }, 'Edit family…')))) : h('div.muted', 'None recorded.')));
+
+    // ---- Record details
+    right.appendChild(h('div.panel', h('h3', 'Record'),
+      h('div.rel', h('span.lbl', 'ID'), pid),
+      p.changed ? h('div.rel', h('span.lbl', 'Changed'), new Date(p.changed).toLocaleString()) : null,
+      p.uid ? h('div.rel.muted', { style: { fontSize: '.85em', wordBreak: 'break-all' } }, 'UID ' + p.uid) : null,
+      p.extra && p.extra.length ? h('details', { style: { marginTop: '6px' } }, h('summary.muted', 'Other imported data (' + p.extra.length + ' lines)'),
+        h('pre', { style: { fontSize: '.8em', whiteSpace: 'pre-wrap' } }, p.extra.join('\n'))) : null));
+  }
+
+  FT.Views.individual = { label: 'Individual', icon: '👤', render };
+})(window);

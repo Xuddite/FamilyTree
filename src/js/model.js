@@ -1,0 +1,547 @@
+/* model.js — the family tree in memory, with every change undoable.
+ *
+ * Data shape (this is exactly what goes into the .ftree file):
+ *   people[id]   = { id, uid, sex, names:[{type,given,surname,prefix,suffix}], nick, title,
+ *                    events:[{type,date,place,value,note}], notes:[text],
+ *                    famc:[{fam,pedi,primary}], fams:[famId], private, extra:[gedcom lines], changed }
+ *   families[id] = { id, uid, husband, wife, children:[personId], events:[...], notes:[...], extra, changed }
+ * Child-to-parent relationship type (birth/adopted/...) lives on the child's famc entry.
+ */
+(function (root) {
+  'use strict';
+  const Dates = (typeof module !== 'undefined' && module.exports) ? require('./dates.js') : root.FT.Dates;
+
+  const FORMAT = 'ftree';
+  const VERSION = 1;
+
+  const EVENT_LABELS = {
+    BIRT: 'Birth', CHR: 'Christening', BAPM: 'Baptism', DEAT: 'Death', BURI: 'Burial', CREM: 'Cremation',
+    MARR: 'Marriage', DIV: 'Divorce', ENGA: 'Engagement', MARB: 'Marriage banns', MARL: 'Marriage licence',
+    ANUL: 'Annulment', SEP: 'Separation', CENS: 'Census', RESI: 'Residence', OCCU: 'Occupation',
+    EDUC: 'Education', GRAD: 'Graduation', RELI: 'Religion', EMIG: 'Emigration', IMMI: 'Immigration',
+    NATU: 'Naturalisation', MILI: 'Military service', PROB: 'Probate', WILL: 'Will', RETI: 'Retirement',
+    CONF: 'Confirmation', ADOP: 'Adoption', TITL: 'Title', EVEN: 'Event', FACT: 'Fact',
+  };
+  const PERSON_EVENT_TYPES = ['BIRT', 'CHR', 'BAPM', 'DEAT', 'BURI', 'CREM', 'RESI', 'OCCU', 'CENS', 'EDUC',
+    'GRAD', 'RELI', 'CONF', 'EMIG', 'IMMI', 'NATU', 'MILI', 'RETI', 'WILL', 'PROB', 'ADOP', 'EVEN', 'FACT'];
+  const FAMILY_EVENT_TYPES = ['MARR', 'ENGA', 'MARB', 'MARL', 'DIV', 'SEP', 'ANUL', 'RESI', 'CENS', 'EVEN'];
+
+  function eventLabel(ev) {
+    if (!ev) return '';
+    if ((ev.type === 'EVEN' || ev.type === 'FACT') && ev.kind) return ev.kind;
+    return EVENT_LABELS[ev.type] || ev.type;
+  }
+
+  function nowStamp() { return new Date().toISOString().replace(/\.\d+Z$/, 'Z'); }
+
+  function idNum(id) { const m = /(\d+)$/.exec(id || ''); return m ? parseInt(m[1], 10) : 0; }
+  function byIdNum(a, b) { return idNum(a) - idNum(b); }
+
+  function blankPerson(id) {
+    return { id, uid: '', sex: 'U', names: [{ type: 'birth', given: '', surname: '', prefix: '', suffix: '' }],
+      nick: '', title: '', events: [], notes: [], famc: [], fams: [], private: false, extra: [], changed: nowStamp() };
+  }
+  function blankFamily(id) {
+    return { id, uid: '', husband: null, wife: null, children: [], events: [], notes: [], extra: [], changed: nowStamp() };
+  }
+
+  function newUid() {
+    let s = '';
+    for (let i = 0; i < 32; i++) s += '0123456789ABCDEF'[Math.floor(Math.random() * 16)];
+    return s;
+  }
+
+  class Tree {
+    constructor(data) {
+      this.data = Tree.normalizeData(data || Tree.emptyData());
+      this.undoStack = [];
+      this.redoStack = [];
+      this.listeners = [];
+      this._seq = 0;
+      this._savedMark = 0;   // id of the undo step that matches the saved file
+      this._forceDirty = false;
+      this._depth = 0;
+    }
+
+    static emptyData(title) {
+      return { format: FORMAT, version: VERSION,
+        meta: { title: title || 'Family Tree', homePerson: null, created: nowStamp(), modified: nowStamp() },
+        people: {}, families: {}, sources: {}, repositories: {}, media: {}, places: {}, todos: [], bookmarks: [] };
+    }
+
+    /** Fill in any missing fields so older or hand-edited files still load. */
+    static normalizeData(d) {
+      if (!d || typeof d !== 'object') throw new Error('Not a family tree file');
+      if (d.format && d.format !== FORMAT) throw new Error('This is not a .ftree family tree file');
+      if (d.version && d.version > VERSION) throw new Error('This file was made by a newer version of the program');
+      const out = Object.assign(Tree.emptyData(), d);
+      out.meta = Object.assign(Tree.emptyData().meta, d.meta || {});
+      for (const id of Object.keys(out.people)) {
+        out.people[id] = Object.assign(blankPerson(id), out.people[id], { id });
+        if (!out.people[id].names.length) out.people[id].names = blankPerson(id).names;
+      }
+      for (const id of Object.keys(out.families)) out.families[id] = Object.assign(blankFamily(id), out.families[id], { id });
+      return out;
+    }
+
+    // ---------- reading ----------
+    get meta() { return this.data.meta; }
+    person(id) { return id ? this.data.people[id] || null : null; }
+    family(id) { return id ? this.data.families[id] || null : null; }
+    personIds() { return Object.keys(this.data.people).sort(byIdNum); }
+    familyIds() { return Object.keys(this.data.families).sort(byIdNum); }
+    people() { return this.personIds().map(id => this.data.people[id]); }
+    get count() { return Object.keys(this.data.people).length; }
+
+    primaryName(p) { return (p && p.names && p.names.find(n => n.type === 'birth')) || (p && p.names && p.names[0]) || { given: '', surname: '' }; }
+
+    /** "Thomas Edward Hartley III" */
+    displayName(p) {
+      if (typeof p === 'string') p = this.person(p);
+      if (!p) return '';
+      const n = this.primaryName(p);
+      const s = [n.prefix, n.given, n.surname, n.suffix].filter(Boolean).join(' ').trim();
+      return s || '(no name)';
+    }
+    /** "HARTLEY, Thomas Edward" style for lists; returns {surname, given} */
+    sortName(p) {
+      const n = this.primaryName(p);
+      return { surname: n.surname || '', given: [n.given, n.suffix].filter(Boolean).join(' ') };
+    }
+
+    event(owner, type) { return owner && owner.events ? owner.events.find(e => e.type === type) || null : null; }
+    events(owner, type) { return owner && owner.events ? owner.events.filter(e => e.type === type) : []; }
+    birth(p) { return this.event(p, 'BIRT') || this.event(p, 'CHR') || this.event(p, 'BAPM'); }
+    death(p) { return this.event(p, 'DEAT') || this.event(p, 'BURI') || this.event(p, 'CREM'); }
+
+    /** "1856–1920", "b. 1956", "" */
+    lifespan(p) {
+      if (typeof p === 'string') p = this.person(p);
+      const b = this.birth(p), d = this.death(p);
+      const by = b ? Dates.year(b.date) : null, dy = d ? Dates.year(d.date) : null;
+      if (by && dy) return by + '–' + dy;
+      if (by) return 'b. ' + by;
+      if (dy) return 'd. ' + dy;
+      if (d) return 'deceased';
+      return '';
+    }
+
+    /** Parent families of a person, primary first. Each: {fam, family, pedi, father, mother} */
+    parentFamilies(pid) {
+      const p = this.person(pid);
+      if (!p) return [];
+      const list = p.famc.map(fc => {
+        const f = this.family(fc.fam);
+        return f ? { fam: fc.fam, family: f, pedi: fc.pedi || 'birth', primary: !!fc.primary,
+          father: this.person(f.husband), mother: this.person(f.wife) } : null;
+      }).filter(Boolean);
+      list.sort((a, b) => (b.primary - a.primary) || ((a.pedi === 'birth' ? 0 : 1) - (b.pedi === 'birth' ? 0 : 1)));
+      return list;
+    }
+    primaryParents(pid) { return this.parentFamilies(pid)[0] || null; }
+
+    /** Families where the person is a spouse. Each: {fam, family, spouse} */
+    spouseFamilies(pid) {
+      const p = this.person(pid);
+      if (!p) return [];
+      return p.fams.map(fid => {
+        const f = this.family(fid);
+        if (!f) return null;
+        const sid = f.husband === pid ? f.wife : f.husband;
+        return { fam: fid, family: f, spouse: this.person(sid) };
+      }).filter(Boolean);
+    }
+
+    children(fid) {
+      const f = this.family(fid);
+      return f ? f.children.map(id => this.person(id)).filter(Boolean) : [];
+    }
+
+    allChildren(pid) {
+      const out = [];
+      for (const sf of this.spouseFamilies(pid)) for (const c of this.children(sf.fam)) if (!out.includes(c)) out.push(c);
+      return out;
+    }
+
+    siblings(pid) {
+      const out = [];
+      for (const pf of this.parentFamilies(pid)) {
+        for (const c of this.children(pf.fam)) if (c.id !== pid && !out.includes(c)) out.push(c);
+      }
+      return out;
+    }
+
+    childPedi(childId, fid) {
+      const p = this.person(childId);
+      const fc = p && p.famc.find(x => x.fam === fid);
+      return fc ? (fc.pedi || 'birth') : 'birth';
+    }
+
+    /** All places used anywhere, with how often. */
+    placeUsage() {
+      const m = new Map();
+      const add = (pl) => { if (pl) m.set(pl, (m.get(pl) || 0) + 1); };
+      for (const p of Object.values(this.data.people)) p.events.forEach(e => add(e.place));
+      for (const f of Object.values(this.data.families)) f.events.forEach(e => add(e.place));
+      return m;
+    }
+
+    // ---------- changes & undo ----------
+    /** True when the tree differs from the last save (undoing back to the saved state clears it). */
+    get dirty() {
+      const top = this.undoStack.length ? this.undoStack[this.undoStack.length - 1].id : 0;
+      return this._forceDirty || top !== this._savedMark;
+    }
+    set dirty(v) { this._forceDirty = !!v; if (!v) this._savedMark = this.undoStack.length ? this.undoStack[this.undoStack.length - 1].id : 0; }
+
+    onChange(cb) { this.listeners.push(cb); return () => { this.listeners = this.listeners.filter(x => x !== cb); }; }
+    _emit(kind) { for (const cb of this.listeners) { try { cb(kind); } catch (e) { console.error(e); } } }
+
+    /** Run fn as one undoable step. Nested calls join the outer step. */
+    change(label, fn) {
+      if (this._depth > 0) return fn();
+      const before = JSON.stringify(this.data);
+      this._depth++;
+      let result;
+      try {
+        result = fn();
+      } catch (e) {
+        this.data = JSON.parse(before);
+        throw e;
+      } finally {
+        this._depth--;
+      }
+      if (JSON.stringify(this.data) === before) return result; // nothing changed
+      this.undoStack.push({ label, snap: before, id: ++this._seq });
+      if (this.undoStack.length > 200) this.undoStack.shift();
+      this.redoStack = [];
+      this.data.meta.modified = nowStamp();
+      this._emit('change');
+      return result;
+    }
+    canUndo() { return this.undoStack.length > 0; }
+    canRedo() { return this.redoStack.length > 0; }
+    undoLabel() { return this.canUndo() ? this.undoStack[this.undoStack.length - 1].label : ''; }
+    redoLabel() { return this.canRedo() ? this.redoStack[this.redoStack.length - 1].label : ''; }
+    undo() {
+      const s = this.undoStack.pop();
+      if (!s) return false;
+      this.redoStack.push({ label: s.label, snap: JSON.stringify(this.data), id: s.id });
+      this.data = JSON.parse(s.snap);
+      this._emit('undo');
+      return true;
+    }
+    redo() {
+      const s = this.redoStack.pop();
+      if (!s) return false;
+      this.undoStack.push({ label: s.label, snap: JSON.stringify(this.data), id: s.id });
+      this.data = JSON.parse(s.snap);
+      this._emit('redo');
+      return true;
+    }
+    markSaved() { this._forceDirty = false; this.dirty = false; this._emit('saved'); }
+
+    touch(obj) { if (obj) obj.changed = nowStamp(); }
+
+    nextId(prefix) {
+      const coll = prefix === 'F' ? this.data.families : this.data.people;
+      let max = 0;
+      for (const id of Object.keys(coll)) max = Math.max(max, idNum(id));
+      return prefix + (max + 1);
+    }
+
+    // ---------- people ----------
+    addPerson(fields) {
+      return this.change('Add person', () => {
+        const id = this.nextId('I');
+        const p = Object.assign(blankPerson(id), fields || {}, { id, famc: [], fams: [] });
+        if (!p.uid) p.uid = newUid();
+        this.data.people[id] = p;
+        if (!this.data.meta.homePerson) this.data.meta.homePerson = id;
+        return id;
+      });
+    }
+
+    /** Replace a person's editable fields (names, sex, events, notes...). Links are not touched here. */
+    updatePerson(pid, fields) {
+      return this.change('Edit ' + this.displayName(pid), () => {
+        const p = this.person(pid);
+        if (!p) throw new Error('No such person');
+        for (const k of ['names', 'sex', 'nick', 'title', 'events', 'notes', 'private', 'living']) {
+          if (k in fields) p[k] = JSON.parse(JSON.stringify(fields[k]));
+        }
+        this.touch(p);
+      });
+    }
+
+    deletePerson(pid) {
+      return this.change('Delete ' + this.displayName(pid), () => {
+        const p = this.person(pid);
+        if (!p) return;
+        for (const fid of p.fams.slice()) this._unlinkSpouse(fid, pid);
+        for (const fc of p.famc.slice()) this._unlinkChild(fc.fam, pid);
+        delete this.data.people[pid];
+        this.data.bookmarks = this.data.bookmarks.filter(b => b !== pid);
+        if (this.data.meta.homePerson === pid) this.data.meta.homePerson = this.personIds()[0] || null;
+      });
+    }
+
+    setHome(pid) {
+      return this.change('Set primary individual', () => { if (this.person(pid)) this.data.meta.homePerson = pid; });
+    }
+
+    toggleBookmark(pid) {
+      return this.change('Bookmark', () => {
+        const b = this.data.bookmarks;
+        const i = b.indexOf(pid);
+        if (i >= 0) b.splice(i, 1); else b.push(pid);
+      });
+    }
+
+    // ---------- families ----------
+    addFamily(husbandId, wifeId) {
+      return this.change('Add family', () => {
+        const id = this.nextId('F');
+        const f = blankFamily(id);
+        f.uid = newUid();
+        this.data.families[id] = f;
+        if (husbandId) this._linkSpouse(id, 'husband', husbandId);
+        if (wifeId) this._linkSpouse(id, 'wife', wifeId);
+        return id;
+      });
+    }
+
+    updateFamily(fid, fields) {
+      return this.change('Edit family', () => {
+        const f = this.family(fid);
+        if (!f) throw new Error('No such family');
+        for (const k of ['events', 'notes']) if (k in fields) f[k] = JSON.parse(JSON.stringify(fields[k]));
+        this.touch(f);
+      });
+    }
+
+    /** Put a person in a family as husband or wife (replacing whoever was there). */
+    setSpouse(fid, role, pid) {
+      return this.change('Set spouse', () => {
+        const f = this.family(fid);
+        if (!f) throw new Error('No such family');
+        if (f[role]) this._unlinkSpouse(fid, f[role], true);
+        if (pid) this._linkSpouse(fid, role, pid);
+      });
+    }
+
+    removeSpouse(fid, pid) {
+      return this.change('Remove spouse', () => { this._unlinkSpouse(fid, pid); });
+    }
+
+    addChild(fid, pid, pedi) {
+      return this.change('Add child', () => {
+        const f = this.family(fid), c = this.person(pid);
+        if (!f || !c) throw new Error('No such family or person');
+        if (pid === f.husband || pid === f.wife) throw new Error('A person cannot be their own child');
+        if (!f.children.includes(pid)) f.children.push(pid);
+        let fc = c.famc.find(x => x.fam === fid);
+        if (!fc) { fc = { fam: fid }; c.famc.push(fc); }
+        if (pedi && pedi !== 'birth') fc.pedi = pedi; else delete fc.pedi;
+        this._sortChildren(f);
+        this.touch(f); this.touch(c);
+      });
+    }
+
+    setChildPedi(fid, pid, pedi) {
+      return this.change('Change relationship', () => {
+        const c = this.person(pid);
+        const fc = c && c.famc.find(x => x.fam === fid);
+        if (!fc) return;
+        if (pedi && pedi !== 'birth') fc.pedi = pedi; else delete fc.pedi;
+        this.touch(c);
+      });
+    }
+
+    removeChild(fid, pid) {
+      return this.change('Remove child from family', () => { this._unlinkChild(fid, pid); });
+    }
+
+    moveChild(fid, pid, delta) {
+      return this.change('Reorder children', () => {
+        const f = this.family(fid);
+        const i = f.children.indexOf(pid), j = i + delta;
+        if (i < 0 || j < 0 || j >= f.children.length) return;
+        f.children.splice(i, 1);
+        f.children.splice(j, 0, pid);
+        this.touch(f);
+      });
+    }
+
+    sortChildrenByBirth(fid) {
+      return this.change('Sort children by birth', () => {
+        const f = this.family(fid);
+        f.children.sort((a, b) => Dates.compare(this._bdate(a), this._bdate(b)));
+        this.touch(f);
+      });
+    }
+
+    deleteFamily(fid) {
+      return this.change('Delete family', () => {
+        const f = this.family(fid);
+        if (!f) return;
+        for (const c of f.children.slice()) this._unlinkChild(fid, c, true);
+        for (const role of ['husband', 'wife']) if (f[role]) this._unlinkSpouse(fid, f[role], true);
+        delete this.data.families[fid];
+      });
+    }
+
+    /** Add a new child (or link existing) under a person, creating their family if needed. */
+    familyForParent(pid, spouseId) {
+      const p = this.person(pid);
+      const existing = this.spouseFamilies(pid).find(sf => (spouseId ? sf.spouse && sf.spouse.id === spouseId : true));
+      if (existing) return existing.fam;
+      const role = p.sex === 'F' ? 'wife' : 'husband';
+      return this.addFamily(role === 'husband' ? pid : spouseId || null, role === 'wife' ? pid : spouseId || null);
+    }
+
+    _bdate(pid) { const b = this.birth(this.person(pid)); return b ? b.date : ''; }
+
+    // Insert a newly added child in birth order if the family was already in birth order
+    _sortChildren(f) {
+      const ids = f.children.slice(0, -1);
+      const inOrder = ids.every((id, i) => i === 0 || Dates.compare(this._bdate(ids[i - 1]), this._bdate(id)) <= 0);
+      const last = f.children[f.children.length - 1];
+      if (inOrder && this._bdate(last) && Dates.sortKey(this._bdate(last)) != null) {
+        f.children.sort((a, b) => {
+          const c = Dates.compare(this._bdate(a), this._bdate(b));
+          return c !== 0 ? c : ids.indexOf(a) - ids.indexOf(b);
+        });
+      }
+    }
+
+    _linkSpouse(fid, role, pid) {
+      const f = this.family(fid), p = this.person(pid);
+      if (!f || !p) throw new Error('No such family or person');
+      f[role] = pid;
+      if (!p.fams.includes(fid)) p.fams.push(fid);
+      if (p.sex === 'U') p.sex = role === 'husband' ? 'M' : 'F';
+      this.touch(f); this.touch(p);
+    }
+
+    _unlinkSpouse(fid, pid, keepEmpty) {
+      const f = this.family(fid), p = this.person(pid);
+      if (f) {
+        if (f.husband === pid) f.husband = null;
+        if (f.wife === pid) f.wife = null;
+        this.touch(f);
+      }
+      if (p) { p.fams = p.fams.filter(x => x !== fid); this.touch(p); }
+      if (!keepEmpty) this._dropIfEmpty(fid);
+    }
+
+    _unlinkChild(fid, pid, keepEmpty) {
+      const f = this.family(fid), p = this.person(pid);
+      if (f) { f.children = f.children.filter(x => x !== pid); this.touch(f); }
+      if (p) { p.famc = p.famc.filter(x => x.fam !== fid); this.touch(p); }
+      if (!keepEmpty) this._dropIfEmpty(fid);
+    }
+
+    // A family with nobody in it (or one parent and no children and no events) is removed
+    _dropIfEmpty(fid) {
+      const f = this.family(fid);
+      if (!f) return;
+      const members = (f.husband ? 1 : 0) + (f.wife ? 1 : 0) + f.children.length;
+      if (members === 0 || (members === 1 && !f.children.length && !f.events.length && !f.notes.length)) {
+        for (const role of ['husband', 'wife']) {
+          const p = this.person(f[role]);
+          if (p) p.fams = p.fams.filter(x => x !== fid);
+        }
+        delete this.data.families[fid];
+      }
+    }
+
+    // ---------- saving ----------
+    /** Consistency check: returns a list of problems with links (empty = all good). */
+    checkLinks() {
+      const errs = [];
+      for (const p of Object.values(this.data.people)) {
+        for (const fid of p.fams) {
+          const f = this.family(fid);
+          if (!f) errs.push(`${p.id} is spouse in missing family ${fid}`);
+          else if (f.husband !== p.id && f.wife !== p.id) errs.push(`${p.id} lists ${fid} but is not its husband or wife`);
+        }
+        for (const fc of p.famc) {
+          const f = this.family(fc.fam);
+          if (!f) errs.push(`${p.id} is child of missing family ${fc.fam}`);
+          else if (!f.children.includes(p.id)) errs.push(`${p.id} lists ${fc.fam} as parents but is not one of its children`);
+        }
+      }
+      for (const f of Object.values(this.data.families)) {
+        for (const role of ['husband', 'wife']) {
+          if (f[role]) {
+            const p = this.person(f[role]);
+            if (!p) errs.push(`${f.id} ${role} ${f[role]} missing`);
+            else if (!p.fams.includes(f.id)) errs.push(`${f.id} ${role} ${p.id} does not list the family`);
+          }
+        }
+        for (const c of f.children) {
+          const p = this.person(c);
+          if (!p) errs.push(`${f.id} child ${c} missing`);
+          else if (!p.famc.some(x => x.fam === f.id)) errs.push(`${f.id} child ${c} does not list the family`);
+        }
+      }
+      return errs;
+    }
+
+    /** The file contents: readable JSON with a fixed key order so saves are easy to compare. */
+    serialize() {
+      const d = this.data;
+      const people = {};
+      for (const id of this.personIds()) people[id] = orderPerson(d.people[id]);
+      const families = {};
+      for (const id of this.familyIds()) families[id] = orderFamily(d.families[id]);
+      const out = {
+        format: FORMAT, version: VERSION,
+        meta: d.meta,
+        people, families,
+        sources: d.sources, repositories: d.repositories, media: d.media,
+        places: d.places, todos: d.todos, bookmarks: d.bookmarks,
+      };
+      return JSON.stringify(out, null, 1) + '\n';
+    }
+
+    static parse(text) {
+      let d;
+      try { d = JSON.parse(text); } catch (e) { throw new Error('The file is damaged or is not a .ftree file (' + e.message + ')'); }
+      return new Tree(d);
+    }
+  }
+
+  function clean(obj) {
+    // Drop empty optional values so the file stays tidy
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === undefined || v === null || v === '' || v === false) continue;
+      if (Array.isArray(v) && v.length === 0) continue;
+      out[k] = v;
+    }
+    return out;
+  }
+  function orderEvent(e) { return clean({ type: e.type, kind: e.kind, date: e.date, place: e.place, value: e.value, note: e.note, citations: e.citations, extra: e.extra }); }
+  function orderPerson(p) {
+    return clean({
+      id: p.id, uid: p.uid, sex: p.sex,
+      names: p.names.map(n => clean({ type: n.type, prefix: n.prefix, given: n.given, surname: n.surname, suffix: n.suffix, extra: n.extra })),
+      nick: p.nick, title: p.title,
+      events: p.events.map(orderEvent), notes: p.notes,
+      famc: p.famc.map(fc => clean({ fam: fc.fam, pedi: fc.pedi, primary: fc.primary })),
+      fams: p.fams, private: p.private, living: p.living, tags: p.tags, extra: p.extra, changed: p.changed,
+    });
+  }
+  function orderFamily(f) {
+    return clean({
+      id: f.id, uid: f.uid, husband: f.husband, wife: f.wife, children: f.children,
+      events: f.events.map(orderEvent), notes: f.notes, extra: f.extra, changed: f.changed,
+    });
+  }
+
+  const api = { Tree, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
+})(typeof window !== 'undefined' ? window : globalThis);

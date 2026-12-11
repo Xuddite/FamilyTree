@@ -1,0 +1,262 @@
+/* ui.js — small helpers for building the screens: elements, person links, menus, dialogs, toasts. */
+(function (root) {
+  'use strict';
+  const FT = root.FT;
+
+  /** h('div.card.sex-M', {onclick}, child, 'text', [more]) */
+  function h(sel, attrs, ...kids) {
+    const m = /^([a-z0-9]+)?((?:[.#][\w-]+)*)$/i.exec(sel) || [];
+    const el = document.createElement(m[1] || 'div');
+    (m[2] || '').replace(/([.#])([\w-]+)/g, (_, t, v) => { if (t === '.') el.classList.add(v); else el.id = v; });
+    if (attrs && (typeof attrs !== 'object' || attrs instanceof Node || Array.isArray(attrs))) { kids.unshift(attrs); attrs = null; }
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v == null || v === false) continue;
+        if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+        else if (k === 'class') el.className += (el.className ? ' ' : '') + v;
+        else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+        else if (k === 'html') el.innerHTML = v;
+        else if (k in el && typeof v !== 'string') el[k] = v;
+        else el.setAttribute(k, v === true ? '' : v);
+      }
+    }
+    append(el, kids);
+    return el;
+  }
+  function append(el, kids) {
+    for (const k of kids.flat(Infinity)) {
+      if (k == null || k === false) continue;
+      el.appendChild(k instanceof Node ? k : document.createTextNode(String(k)));
+    }
+    return el;
+  }
+  function svg(tag, attrs, ...kids) {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null) continue;
+      if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v);
+    }
+    for (const k of kids.flat()) if (k != null) el.appendChild(k instanceof Node ? k : document.createTextNode(String(k)));
+    return el;
+  }
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
+
+  const SEX_MARK = { M: '♂', F: '♀', U: '' };
+
+  /** A clickable name: click goes to the person, right-click opens the person menu. */
+  function personLink(app, p, opts) {
+    opts = opts || {};
+    if (typeof p === 'string') p = app.tree.person(p);
+    if (!p) return h('span.muted', opts.blank || '—');
+    const isHome = app.tree.meta.homePerson === p.id;
+    const a = h('a.plink', {
+      href: '#', title: 'Go to ' + app.tree.displayName(p) + ' (right-click for more)',
+      onclick: (e) => { e.preventDefault(); app.go(p.id, opts.view); },
+      oncontextmenu: (e) => { e.preventDefault(); personMenu(app, p.id, e.clientX, e.clientY); },
+    }, app.tree.displayName(p));
+    const out = [a];
+    if (opts.sex !== false && SEX_MARK[p.sex]) out.unshift(h('span.sexmark.' + p.sex, SEX_MARK[p.sex] + ' '));
+    if (isHome && opts.star !== false) out.push(h('span.home-star', { title: 'Primary individual' }, ' ★'));
+    if (opts.years !== false) { const y = app.tree.lifespan(p); if (y) out.push(' ', h('span.years', y)); }
+    return h('span', out);
+  }
+
+  // ---------- popup menus ----------
+  let openMenu = null;
+  function closeMenu() { if (openMenu) { openMenu.remove(); openMenu = null; } }
+  document.addEventListener('mousedown', (e) => { if (openMenu && !openMenu.contains(e.target)) closeMenu(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+  window.addEventListener('blur', closeMenu);
+
+  /** items: [{label, sub, action, danger, disabled} | '-'] */
+  function menu(items, x, y) {
+    closeMenu();
+    const m = h('div.dropdown', { style: { position: 'fixed', left: x + 'px', top: y + 'px', minWidth: '220px' } });
+    for (const it of items) {
+      if (it === '-') { m.appendChild(h('div.sep')); continue; }
+      if (!it) continue;
+      m.appendChild(h('div.item' + (it.danger ? '.danger' : ''), {
+        style: it.disabled ? { opacity: .4, pointerEvents: 'none' } : null,
+        onclick: () => { closeMenu(); it.action(); },
+      }, h('span', it.label), it.sub ? h('span.sub', it.sub) : null));
+    }
+    document.body.appendChild(m);
+    const r = m.getBoundingClientRect();
+    if (r.right > innerWidth) m.style.left = Math.max(4, innerWidth - r.width - 6) + 'px';
+    if (r.bottom > innerHeight) m.style.top = Math.max(4, innerHeight - r.height - 6) + 'px';
+    openMenu = m;
+    return m;
+  }
+
+  function personMenu(app, pid, x, y) {
+    const t = app.tree;
+    const p = t.person(pid);
+    if (!p) return;
+    const bm = t.data.bookmarks.includes(pid);
+    menu([
+      { label: 'Go to ' + t.displayName(p), action: () => app.go(pid) },
+      { label: 'Edit…', sub: 'F2', action: () => app.editPerson(pid) },
+      '-',
+      { label: 'Family', action: () => app.go(pid, 'family') },
+      { label: 'Pedigree', action: () => app.go(pid, 'pedigree') },
+      { label: 'Descendants', action: () => app.go(pid, 'descendants') },
+      { label: 'Individual', action: () => app.go(pid, 'individual') },
+      { label: 'Timeline', action: () => app.go(pid, 'timeline') },
+      '-',
+      { label: 'Add spouse…', action: () => app.addSpouse(pid) },
+      { label: 'Add child…', action: () => app.addChildTo(pid) },
+      { label: 'Add parents…', action: () => app.addParents(pid) },
+      '-',
+      { label: t.meta.homePerson === pid ? '★ Primary individual' : 'Set as primary individual', disabled: t.meta.homePerson === pid, action: () => app.setHome(pid) },
+      { label: bm ? 'Remove bookmark' : 'Bookmark', action: () => t.toggleBookmark(pid) },
+      '-',
+      { label: 'Delete person…', danger: true, action: () => app.deletePerson(pid) },
+    ], x, y);
+  }
+
+  // ---------- dialogs ----------
+  /** Open a modal. Returns {el, body, close}. opts: {title, narrow, buttons:[{label, primary, danger, left, action(close)}], onClose} */
+  function dialog(opts) {
+    closeMenu();
+    const body = h('div.body');
+    const footer = h('footer');
+    let closed = false;
+    const close = (result) => {
+      if (closed) return;
+      closed = true;
+      ov.remove();
+      document.removeEventListener('keydown', onKey, true);
+      if (opts.onClose) opts.onClose(result);
+    };
+    for (const b of opts.buttons || []) {
+      const btn = h('button.btn' + (b.primary ? '.primary' : '') + (b.danger ? '.danger' : '') + (b.left ? '.left' : ''), {
+        onclick: () => b.action ? b.action(close) : close(),
+      }, b.label);
+      footer.appendChild(btn);
+    }
+    const dlg = h('div.dialog' + (opts.narrow ? '.narrow' : ''), { role: 'dialog' },
+      h('header', h('span', opts.title || ''), h('button.x', { title: 'Close', onclick: () => opts.cancel ? opts.cancel(close) : close() }, '×')),
+      body, (opts.buttons && opts.buttons.length) ? footer : null);
+    const ov = h('div.overlay', dlg);
+    const onKey = (e) => {
+      if (e.key === 'Escape' && ov.isConnected && ov === document.querySelector('.overlay:last-of-type')) {
+        e.stopPropagation(); opts.cancel ? opts.cancel(close) : close();
+      }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && opts.onEnter) { e.preventDefault(); opts.onEnter(close); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(ov);
+    return { el: dlg, body, footer, close };
+  }
+
+  /** Simple yes/no. Resolves true/false. */
+  function confirm(title, message, okLabel, danger) {
+    return new Promise((resolve) => {
+      const d = dialog({
+        title, narrow: true, onClose: (r) => resolve(!!r),
+        buttons: [{ label: 'Cancel' }, { label: okLabel || 'OK', primary: !danger, danger: !!danger, action: (c) => c(true) }],
+      });
+      d.body.appendChild(h('p', { style: { margin: '4px 0', whiteSpace: 'pre-wrap' } }, message));
+    });
+  }
+
+  /** Three-way choice. Resolves the chosen key or null. choices: [{key,label,primary,danger}] */
+  function choose(title, message, choices) {
+    return new Promise((resolve) => {
+      const d = dialog({
+        title, narrow: true, onClose: (r) => resolve(r == null ? null : r),
+        buttons: choices.map(c => ({ label: c.label, primary: c.primary, danger: c.danger, action: (close) => close(c.key) })),
+      });
+      d.body.appendChild(h('p', { style: { margin: '4px 0', whiteSpace: 'pre-wrap' } }, message));
+    });
+  }
+
+  function toast(msg, isErr) {
+    const t = h('div.toast' + (isErr ? '.err' : ''), msg);
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), isErr ? 6000 : 2600);
+  }
+
+  // ---------- searching people ----------
+  function soundex(s) {
+    s = (s || '').toUpperCase().replace(/[^A-Z]/g, '');
+    if (!s) return '';
+    const codes = { B: 1, F: 1, P: 1, V: 1, C: 2, G: 2, J: 2, K: 2, Q: 2, S: 2, X: 2, Z: 2, D: 3, T: 3, L: 4, M: 5, N: 5, R: 6 };
+    let out = s[0], last = codes[s[0]] || 0;
+    for (let i = 1; i < s.length && out.length < 4; i++) {
+      const ch = s[i], c = codes[ch] || 0;
+      if (c && c !== last) out += c;
+      if (ch !== 'H' && ch !== 'W') last = c;
+    }
+    return (out + '000').slice(0, 4);
+  }
+
+  function fold(s) { return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+
+  /** Search text for a person: all names, nickname, ID. */
+  function searchText(tree, p) {
+    const parts = [p.id, p.nick, p.title];
+    for (const n of p.names) parts.push(n.prefix, n.given, n.surname, n.suffix);
+    return fold(parts.filter(Boolean).join(' '));
+  }
+
+  /** Find people whose names contain every word typed. "smith 1850" also matches birth year. */
+  function findPeople(tree, query, limit) {
+    const words = fold(query).split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const out = [];
+    for (const p of tree.people()) {
+      const txt = searchText(tree, p);
+      const by = tree.birth(p), yr = by ? String(FT.Dates.year(by.date) || '') : '';
+      if (words.every(w => txt.includes(w) || (/^\d{3,4}$/.test(w) && yr === w) || w === p.id.toLowerCase())) out.push(p);
+    }
+    out.sort((a, b) => {
+      const na = tree.sortName(a), nb = tree.sortName(b);
+      return na.surname.localeCompare(nb.surname) || na.given.localeCompare(nb.given);
+    });
+    return limit ? out.slice(0, limit) : out;
+  }
+
+  /** Dialog to choose an existing person or make a new one. Resolves {id} | {create:true} | null */
+  function pickPerson(app, opts) {
+    opts = opts || {};
+    return new Promise((resolve) => {
+      let active = 0, results = [];
+      const d = dialog({
+        title: opts.title || 'Choose a person', narrow: true, onClose: (r) => resolve(r || null),
+        buttons: [
+          opts.allowNew !== false ? { label: '+ New person', left: true, action: (c) => c({ create: true }) } : null,
+          opts.skipLabel ? { label: opts.skipLabel, action: (c) => c({ skip: true }) } : null,
+          { label: 'Cancel' },
+        ].filter(Boolean),
+      });
+      const input = h('input.f', { type: 'text', placeholder: 'Type part of a name, a year or an ID…', style: { width: '100%' } });
+      const list = h('div.picker-list');
+      const render = () => {
+        clear(list);
+        results = findPeople(app.tree, input.value, 200).filter(p => !(opts.exclude || []).includes(p.id));
+        if (!input.value.trim()) { list.appendChild(h('div.item.muted', 'Start typing to search ' + app.tree.count + ' people')); return; }
+        if (!results.length) list.appendChild(h('div.item.muted', 'Nobody matches. Use "New person" to add them.'));
+        results.forEach((p, i) => {
+          list.appendChild(h('div.item' + (i === active ? '.active' : ''), { onclick: () => d.close({ id: p.id }) },
+            h('span', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || '·'), ' ', app.tree.displayName(p)),
+            h('span.sub', [app.tree.lifespan(p), p.id].filter(Boolean).join(' · '))));
+        });
+      };
+      input.addEventListener('input', () => { active = 0; render(); });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') { active = Math.min(active + 1, results.length - 1); render(); e.preventDefault(); }
+        if (e.key === 'ArrowUp') { active = Math.max(active - 1, 0); render(); e.preventDefault(); }
+        if (e.key === 'Enter' && results[active]) d.close({ id: results[active].id });
+      });
+      if (opts.hint) d.body.appendChild(h('p.muted', { style: { marginTop: 0 } }, opts.hint));
+      d.body.append(input, list);
+      if (opts.initial) input.value = opts.initial;
+      render();
+      setTimeout(() => input.focus(), 0);
+    });
+  }
+
+  FT.UI = { h, svg, clear, append, personLink, menu, closeMenu, personMenu, dialog, confirm, choose, toast, soundex, fold, findPeople, pickPerson, SEX_MARK };
+})(window);

@@ -1,0 +1,21 @@
+/* preload.js — the only bridge between the screens and the computer.
+ * The page gets these few functions and nothing else (no general file or system access). */
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('ftNative', {
+  openDialog: () => ipcRenderer.invoke('openDialog'),
+  openPath: (p) => ipcRenderer.invoke('openPath', p),
+  save: (p, text) => ipcRenderer.invoke('save', p, text),
+  saveAsDialog: (name, text) => ipcRenderer.invoke('saveAsDialog', name, text),
+  importDialog: () => ipcRenderer.invoke('importDialog'),
+  exportDialog: (name, text, kind) => ipcRenderer.invoke('exportDialog', name, text, kind),
+  getStartup: () => ipcRenderer.invoke('getStartup'),
+  recent: () => ipcRenderer.invoke('recent'),
+  printToPDF: (name) => ipcRenderer.invoke('printToPDF', name),
+  setTitle: (t) => ipcRenderer.send('setTitle', t),
+  setDirty: (d) => ipcRenderer.send('setDirty', d),
+  closeNow: () => ipcRenderer.send('closeNow'),
+  onMenu: (cb) => ipcRenderer.on('menu', (e, cmd, arg) => cb(cmd, arg)),
+  onCloseRequest: (cb) => ipcRenderer.on('close-request', () => cb()),
+});

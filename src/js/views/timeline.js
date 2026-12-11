@@ -1,0 +1,191 @@
+/* views/timeline.js — lifespans of a person and their close family on one time axis,
+ * with the person's own events marked, and warnings for dates that don't fit together. */
+(function (root) {
+  'use strict';
+  const FT = root.FT;
+  const { h, svg } = FT.UI;
+  const Dates = FT.Dates;
+
+  const NOW = new Date().getFullYear();
+  const MAX_AGE = 100; // with no death date, assume living only if born within this many years
+
+  function span(t, p) {
+    const b = t.birth(p), d = t.death(p);
+    const by = b ? Dates.year(b.date) : null;
+    let dy = d ? Dates.year(d.date) : null;
+    let endKind = 'known';
+    if (by && !dy) {
+      if (d) endKind = 'dead-unknown';
+      else if (NOW - by <= MAX_AGE) { dy = NOW; endKind = 'living'; }
+      else endKind = 'unknown';
+    }
+    return { by, dy, endKind, b, d };
+  }
+
+  function render(app, el) {
+    const t = app.tree;
+    const pid = app.current;
+    const me = t.person(pid);
+    const st = app.viewState.timeline || (app.viewState.timeline = { ages: true });
+
+    el.appendChild(h('div.view-head', h('h1', 'Timeline of ', t.displayName(me)),
+      h('div.tools', h('label', h('input', { type: 'checkbox', checked: st.ages, onchange: (e) => { st.ages = e.target.checked; app.saveViewState(); app.render(); } }), ' Show ages'))));
+
+    // Rows
+    const rows = [];
+    const add = (group, p, extra) => { if (p && !rows.some(r => r.p.id === p.id && r.group === group)) rows.push(Object.assign({ group, p }, extra || {})); };
+    const pf = t.primaryParents(pid);
+    if (pf) { add('Parents', pf.father); add('Parents', pf.mother); }
+    add('', me, { self: true });
+    for (const sf of t.spouseFamilies(pid)) add('Spouses', sf.spouse, { fam: sf.family });
+    const sibs = t.siblings(pid).slice().sort((a, b) => Dates.compare(t.birth(a) && t.birth(a).date, t.birth(b) && t.birth(b).date));
+    sibs.forEach(s => add('Brothers and sisters', s));
+    const kids = [];
+    for (const sf of t.spouseFamilies(pid)) for (const c of t.children(sf.fam)) kids.push({ c, sf });
+    kids.sort((a, b) => Dates.compare(t.birth(a.c) && t.birth(a.c).date, t.birth(b.c) && t.birth(b.c).date));
+    kids.forEach(k => add('Children', k.c, { sf: k.sf }));
+
+    rows.forEach(r => Object.assign(r, span(t, r.p)));
+
+    // Years shown
+    const yrs = [];
+    rows.forEach(r => { if (r.by) yrs.push(r.by); if (r.dy) yrs.push(r.dy); });
+    me.events.forEach(e => { const y = Dates.year(e.date); if (y) yrs.push(y); });
+    if (!yrs.length) {
+      el.appendChild(h('div.empty-state', h('div.big', 'No dates to show'), 'Add birth or death dates to see a timeline.'));
+      return;
+    }
+    let y0 = Math.floor((Math.min(...yrs) - 5) / 10) * 10;
+    let y1 = Math.ceil((Math.max(...yrs) + 5) / 10) * 10;
+    if (y1 - y0 < 40) y1 = y0 + 40;
+
+    const LABEL = 240, ROW = 26, TOP = 30;
+    const availW = Math.max(500, (el.clientWidth || 1000) - LABEL - 120);
+    const pxPerYear = Math.max(3, Math.min(14, availW / (y1 - y0)));
+    const W = LABEL + (y1 - y0) * pxPerYear + 30;
+    const X = (y) => LABEL + (y - y0) * pxPerYear;
+
+    // Group headings take a row each
+    let y = TOP;
+    let lastGroup = null;
+    const layout = [];
+    for (const r of rows) {
+      if (r.group !== lastGroup) { if (r.group) { layout.push({ heading: r.group, y }); y += 20; } lastGroup = r.group; }
+      layout.push({ r, y }); y += ROW;
+    }
+    const H = y + 10;
+
+    const s = svg('svg', { class: 'tl', width: W, height: H });
+    // axis and grid
+    const step = (y1 - y0) > 200 ? 25 : 10;
+    for (let yr = y0; yr <= y1; yr += step) {
+      s.appendChild(svg('line', { class: 'gridline', x1: X(yr), x2: X(yr), y1: TOP - 8, y2: H }));
+      s.appendChild(svg('text', { class: 'axis', x: X(yr), y: 16, 'text-anchor': 'middle' }, String(yr)));
+    }
+    if (NOW >= y0 && NOW <= y1) s.appendChild(svg('line', { x1: X(NOW), x2: X(NOW), y1: TOP - 8, y2: H, stroke: '#c39a2b', 'stroke-dasharray': '3 3' }));
+
+    const warnings = [];
+    const meSpan = span(t, me);
+    const marks = []; // drawn last so they sit on top
+
+    for (const item of layout) {
+      if (item.heading) {
+        s.appendChild(svg('text', { class: 'grp', x: 6, y: item.y + 13 }, item.heading));
+        continue;
+      }
+      const r = item.r, yy = item.y;
+      const name = t.displayName(r.p);
+      const label = svg('text', { class: 'lbl', x: 14, y: yy + 16, onclick: () => app.go(r.p.id) },
+        name.length > 30 ? name.slice(0, 29) + '…' : name);
+      label.appendChild(svg('title', {}, name + (t.lifespan(r.p) ? ' (' + t.lifespan(r.p) + ')' : '')));
+      s.appendChild(label);
+      if (!r.by) {
+        s.appendChild(svg('text', { class: 'agetxt', x: LABEL + 4, y: yy + 16 }, r.dy ? 'died ' + r.dy + ' (birth unknown)' : 'no dates'));
+        if (r.dy) marks.push(svg('circle', { class: 'ev', cx: X(r.dy), cy: yy + 12, r: 4 }));
+        continue;
+      }
+      const x1 = X(r.by);
+      const end = r.dy || (r.by + 20);
+      const x2 = Math.max(X(end), x1 + 4);
+      const cls = 'bar-' + (r.p.sex || 'U') + (r.self ? ' bar-me' : '');
+      const bar = svg('rect', { class: cls, x: x1, y: yy + 5, width: x2 - x1, height: 14, rx: 4, opacity: r.self ? 1 : 0.8,
+        'fill-opacity': r.endKind === 'known' || r.endKind === 'living' ? 1 : 0.35, style: 'cursor:pointer', onclick: () => app.go(r.p.id) });
+      bar.appendChild(svg('title', {}, name + ': ' + (Dates.display(r.b.date) || r.by) + ' – ' +
+        (r.endKind === 'living' ? 'living?' : r.d && r.d.date ? Dates.display(r.d.date) : 'death date unknown')));
+      s.appendChild(bar);
+      if (r.endKind === 'living') s.appendChild(svg('text', { class: 'agetxt', x: x2 + 4, y: yy + 16 }, 'living?'));
+      if (r.endKind === 'unknown' || r.endKind === 'dead-unknown') s.appendChild(svg('text', { class: 'agetxt', x: x2 + 4, y: yy + 16 }, '?'));
+      if (st.ages && r.dy && r.endKind === 'known' && x2 - x1 > 26) {
+        const a = Dates.ageBetween(r.b.date, r.d.date);
+        if (a) s.appendChild(svg('text', { x: x1 + 5, y: yy + 16, fill: '#fff', 'font-size': 10 }, (a.approx ? '~' : '') + a.years));
+      }
+
+      // Warnings for this person's dates
+      const warn = checkRow(t, r, me, meSpan, pf);
+      if (warn.length) {
+        warnings.push(...warn.map(w => name + ': ' + w));
+        marks.push(svg('circle', { class: 'ev warn', cx: x1, cy: yy + 12, r: 5 }, svg('title', {}, warn.join('\n'))));
+      }
+
+      // Children: mark the parent's age at the birth
+      if (r.group === 'Children' && st.ages && meSpan.b) {
+        const a = Dates.ageBetween(meSpan.b.date, r.b.date);
+        if (a && a.years >= 0) s.appendChild(svg('text', { class: 'agetxt', x: x1 - 4, y: yy + 16, 'text-anchor': 'end' }, 'you ' + (a.approx ? '~' : '') + a.years));
+      }
+
+      // The selected person's own events
+      if (r.self) {
+        const evs = me.events.slice();
+        for (const sf of t.spouseFamilies(pid)) for (const e of sf.family.events) evs.push(Object.assign({ _with: sf.spouse }, e));
+        for (const e of evs) {
+          const ey = Dates.year(e.date);
+          if (!ey) continue;
+          const c = svg('circle', { class: 'ev', cx: X(ey), cy: yy + 12, r: 4 });
+          const age = meSpan.b && e !== meSpan.b ? FT.V.ageText(meSpan.b.date, e.date) : '';
+          c.appendChild(svg('title', {}, FT.eventLabel(e) + ': ' + Dates.display(e.date) + (e.place ? '\n' + e.place : '') +
+            (e._with ? '\nwith ' + t.displayName(e._with) : '') + (age ? '\n' + age : '')));
+          marks.push(c);
+        }
+      }
+    }
+    marks.forEach(m => s.appendChild(m));
+
+    el.appendChild(h('div.tl-wrap', s));
+    el.appendChild(h('div.tl-legend',
+      h('span', h('span', { style: { color: 'var(--male)' } }, '■'), ' male'),
+      h('span', h('span', { style: { color: 'var(--female)' } }, '■'), ' female'),
+      h('span', '○ events of ', t.displayName(me)),
+      h('span', 'faded bar = death date unknown'),
+      h('span', 'hover for details, click a name or bar to move')));
+    if (warnings.length) el.appendChild(h('div.warnlist', h('strong', 'Dates worth checking'), warnings.map(w => h('div', '• ' + w))));
+  }
+
+  /** Simple sanity checks between a person and the selected person / their parents. */
+  function checkRow(t, r, me, meSpan, pf) {
+    const out = [];
+    const bk = r.b ? Dates.sortKey(r.b.date) : null;
+    const dk = r.d ? Dates.sortKey(r.d.date) : null;
+    if (bk != null && dk != null && dk < bk) out.push('died before being born');
+    if (r.by && r.dy && r.endKind === 'known' && r.dy - r.by > 110) out.push('lived more than 110 years');
+    if (r.group === 'Children' && bk != null) {
+      if (meSpan.b && Dates.sortKey(meSpan.b.date) != null) {
+        const a = Dates.ageBetween(meSpan.b.date, r.b.date);
+        if (a && a.years < 13) out.push('born when parent was ' + a.years);
+        if (a && me.sex === 'F' && a.years > 55) out.push('born when mother was ' + a.years);
+        if (a && a.years > 80) out.push('born when parent was ' + a.years);
+      }
+      const myDeath = meSpan.d ? Dates.sortKey(meSpan.d.date) : null;
+      if (myDeath != null && meSpan.d.type !== 'BURI') {
+        if (me.sex === 'F' && bk > myDeath + 1) out.push('born after mother died');
+        if (me.sex !== 'F' && bk > myDeath + 300) out.push('born more than 9 months after father died');
+      }
+    }
+    if (r.group === 'Parents' && bk != null && meSpan.b && Dates.sortKey(meSpan.b.date) != null) {
+      const a = Dates.ageBetween(r.b.date, meSpan.b.date);
+      if (a && a.years < 13) out.push('was ' + a.years + ' when ' + t.displayName(me) + ' was born');
+    }
+    return out;
+  }
+
+  FT.Views.timeline = { label: 'Timeline', icon: '📅', render };
+})(window);

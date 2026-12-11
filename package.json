@@ -1,0 +1,42 @@
+{
+  "name": "familytree",
+  "productName": "FamilyTree",
+  "version": "1.0.0",
+  "description": "A standalone family tree editor that saves to .ftree files",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "dist": "electron-builder --win"
+  },
+  "build": {
+    "appId": "local.familytree",
+    "productName": "FamilyTree",
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "ftree",
+        "name": "Family Tree File",
+        "description": "Family tree",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}

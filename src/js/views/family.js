@@ -1,0 +1,111 @@
+/* views/family.js — the family group: a couple, their parents, their marriage and their children. */
+(function (root) {
+  'use strict';
+  const FT = root.FT;
+  const { h, personLink } = FT.UI;
+  const Dates = FT.Dates;
+
+  function render(app, el) {
+    const t = app.tree;
+    const pid = app.current;
+    const p = t.person(pid);
+    const fams = t.spouseFamilies(pid);
+    let fid = app.famChoice[pid];
+    if (!fams.some(sf => sf.fam === fid)) fid = fams[0] ? fams[0].fam : null;
+    const fam = t.family(fid);
+
+    el.appendChild(h('div.view-head', h('h1', 'Family of ', t.displayName(p)),
+      h('div.tools',
+        h('button.btn', { onclick: () => app.addSpouse(pid) }, '+ Spouse'),
+        h('button.btn', { onclick: () => fam ? app.addChildToFamily(fid) : app.addChildTo(pid) }, '+ Child'),
+        h('button.btn', { onclick: () => app.addParents(pid) }, '+ Parents'))));
+
+    if (fams.length > 1) {
+      el.appendChild(h('div.spouse-tabs', h('span.muted', 'Spouses:'),
+        fams.map((sf, i) => h('button.btn.small' + (sf.fam === fid ? '.on' : ''), {
+          onclick: () => { app.famChoice[pid] = sf.fam; app.render(); },
+        }, (i + 1) + '. ', sf.spouse ? t.displayName(sf.spouse) : 'Unknown spouse'))));
+    }
+
+    // Who goes on the left (husband) and right (wife)
+    let husband, wife;
+    if (fam) { husband = t.person(fam.husband); wife = t.person(fam.wife); }
+    else if (p.sex === 'F') { wife = p; } else { husband = p; }
+
+    el.appendChild(h('div.fam-grid',
+      card(app, husband, 'Husband', fam, 'husband', pid),
+      card(app, wife, 'Wife', fam, 'wife', pid)));
+
+    // Marriage
+    if (fam) {
+      const marr = t.events(fam, 'MARR');
+      const others = fam.events.filter(e => e.type !== 'MARR');
+      el.appendChild(h('div.marriage-bar',
+        marr.length ? marr.map(m => h('span', h('span.lbl', 'Married '), FT.V.eventText(m))) : h('span.muted', 'No marriage details'),
+        others.map(e => h('span' + (e.type === 'DIV' ? '.div' : ''), h('span.lbl', FT.eventLabel(e) + ' '), FT.V.eventText(e))),
+        fam.notes.length ? h('span.muted', { title: fam.notes.join('\n\n') }, '📝 note') : null,
+        h('span', { style: { marginLeft: 'auto' } }, h('button.btn.small', { onclick: () => app.editFamily(fid) }, 'Edit family…'))));
+    }
+
+    // Children
+    const kids = fam ? t.children(fid) : [];
+    const head = h('div.view-head', { style: { marginTop: '18px', marginBottom: '8px' } }, h('h1', { style: { fontSize: '1.15em' } }, 'Children ', h('span.muted', '(' + kids.length + ')')),
+      h('div.tools',
+        fam && kids.length > 1 ? h('button.btn.small', { onclick: () => t.sortChildrenByBirth(fid), title: 'Put the children in order of birth' }, 'Sort by birth') : null,
+        h('button.btn.small', { onclick: () => fam ? app.addChildToFamily(fid) : app.addChildTo(pid) }, '+ Add child')));
+    el.appendChild(head);
+    if (!kids.length) { el.appendChild(h('div.muted', { style: { padding: '6px 2px' } }, 'No children recorded.')); return; }
+
+    const rows = kids.map((c, i) => {
+      const b = t.birth(c), d = t.death(c);
+      const sp = t.spouseFamilies(c.id);
+      const grand = sp.reduce((n, sf) => n + sf.family.children.length, 0);
+      const pedi = FT.V.pediLabel(t.childPedi(c.id, fid));
+      return h('tr', { ondblclick: () => app.go(c.id) },
+        h('td.num', String(i + 1)),
+        h('td', personLink(app, c, { years: false }), pedi ? h('span.tagpill', pedi) : null),
+        h('td', b ? FT.V.eventText(b) : h('span.muted', '—')),
+        h('td', d ? FT.V.eventText(d) : ''),
+        h('td.mark', sp.length ? (sp.length === 1 ? 'married' : 'married ×' + sp.length) : '', grand ? ' · ' + grand + ' child' + (grand > 1 ? 'ren' : '') : ''),
+        h('td', { style: { whiteSpace: 'nowrap', textAlign: 'right' } },
+          h('button.iconbtn', { title: 'Move up', disabled: i === 0, onclick: () => t.moveChild(fid, c.id, -1) }, '▲'),
+          h('button.iconbtn', { title: 'Move down', disabled: i === kids.length - 1, onclick: () => t.moveChild(fid, c.id, 1) }, '▼')));
+    });
+    el.appendChild(h('table.grid', h('thead', h('tr', h('th', '#'), h('th', 'Name'), h('th', 'Born'), h('th', 'Died'), h('th', 'Family'), h('th', ''))), h('tbody', rows)));
+  }
+
+  function card(app, person, roleLabel, fam, role, currentId) {
+    const t = app.tree;
+    if (!person) {
+      return h('div.card.empty',
+        h('div', 'No ' + roleLabel.toLowerCase() + ' recorded'),
+        h('div', { style: { marginTop: '8px' } }, fam
+          ? h('button.btn.small', { onclick: async () => {
+            const r = await app.getPerson('Add ' + roleLabel.toLowerCase(), { sex: role === 'husband' ? 'M' : 'F' }, [fam.husband, fam.wife].filter(Boolean));
+            if (!r || r.skip) return;
+            t.change('Add ' + roleLabel.toLowerCase(), () => t.setSpouse(fam.id, role, r.id || t.addPerson(r.fields)));
+          } }, '+ Add ' + roleLabel.toLowerCase())
+          : h('button.btn.small', { onclick: () => app.addSpouse(currentId) }, '+ Add spouse')));
+    }
+    const pf = t.primaryParents(person.id);
+    const isCur = person.id === currentId;
+    const pedi = pf ? FT.V.pediLabel(pf.pedi) : '';
+    return h('div.card.sex-' + person.sex + (isCur ? '.current' : ''), { ondblclick: (e) => { if (!e.target.closest('a,button')) app.editPerson(person.id); } },
+      h('div.role', roleLabel, isCur ? '' : ' — click name to make current'),
+      h('div.name', personLink(app, person, { years: false, sex: false })),
+      h('div.years', [t.lifespan(person), person.id].filter(Boolean).join(' · ')),
+      FT.V.vitalTable(app, person, true),
+      h('div.parents',
+        pf ? [
+          h('div', h('span.muted', 'Father: '), personLink(app, pf.father, { blank: 'unknown' }), pedi ? h('span.tagpill', pedi) : null),
+          h('div', h('span.muted', 'Mother: '), personLink(app, pf.mother, { blank: 'unknown' })),
+          !pf.father || !pf.mother ? h('button.btn.small', { onclick: () => app.addParent(person.id, pf.father ? 'wife' : 'husband') }, '+ Add ' + (pf.father ? 'mother' : 'father')) : null,
+          t.parentFamilies(person.id).length > 1 ? h('div.muted', '+ ' + (t.parentFamilies(person.id).length - 1) + ' other set(s) of parents (see Individual)') : null,
+        ] : h('div.muted', 'Parents not recorded ', h('button.btn.small', { onclick: () => app.addParents(person.id) }, '+ Add parents'))),
+      h('div.card-tools',
+        h('button.btn.small', { onclick: () => app.editPerson(person.id) }, 'Edit…'),
+        h('button.btn.small', { title: 'More actions', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); FT.UI.personMenu(app, person.id, r.left, r.bottom + 4); } }, '⋯')));
+  }
+
+  FT.Views.family = { label: 'Family', icon: '👪', render };
+})(window);
