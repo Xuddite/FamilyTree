@@ -112,9 +112,12 @@
         pfs.length === 1 && FT.V.pediLabel(pf.pedi) ? h('div.muted', 'Relationship: ' + FT.V.pediLabel(pf.pedi)) : null)) : h('div.muted', 'Not recorded.')));
 
     // ---- Siblings
-    const sibs = t.siblings(pid).slice().sort((a, c) => Dates.compare(t.birth(a) && t.birth(a).date, t.birth(c) && t.birth(c).date));
+    const halfVia = new Map(t.halfSiblings(pid).map(x => [x.person, x.parent]));
+    const sibs = t.siblings(pid).concat([...halfVia.keys()]).sort((a, c) => Dates.compare(t.birth(a) && t.birth(a).date, t.birth(c) && t.birth(c).date));
     right.appendChild(h('div.panel', h('h3', 'Brothers and sisters (' + sibs.length + ')'),
-      sibs.length ? sibs.map(s => h('div.rel', personLink(app, s))) : h('div.muted', 'None recorded.')));
+      sibs.length ? sibs.map(s => h('div.rel', personLink(app, s),
+        halfVia.has(s) ? h('span.tagpill', { title: 'Shares one parent: ' + t.displayName(halfVia.get(s)) }, 'half') : null))
+        : h('div.muted', 'None recorded.')));
 
     // ---- Spouses and children
     const sfs = t.spouseFamilies(pid);

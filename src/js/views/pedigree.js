@@ -92,7 +92,7 @@
     if (!kids.length) side.appendChild(h('div.muted', 'none recorded'));
     for (const c of kids.slice(0, 14)) side.appendChild(h('div', '◂ ', personLink(app, c, { years: false })));
     if (kids.length > 14) side.appendChild(h('div.muted', '+ ' + (kids.length - 14) + ' more'));
-    const sibs = t.siblings(pid);
+    const sibs = t.siblings(pid).concat(t.halfSiblings(pid).map(x => x.person));
     if (sibs.length) side.appendChild(h('div.muted', { style: { marginTop: '10px' } }, sibs.length + ' sibling' + (sibs.length > 1 ? 's' : '')));
     box.appendChild(side);
 

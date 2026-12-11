@@ -236,6 +236,27 @@
       return out;
     }
 
+    /** Children of either parent with a different partner: [{ person, parent }], parent = the one shared. */
+    halfSiblings(pid) {
+      const pfs = this.parentFamilies(pid);
+      const own = new Set(pfs.map(pf => pf.fam));
+      const full = this.siblings(pid);
+      const out = [];
+      for (const pf of pfs) {
+        for (const par of [pf.father, pf.mother]) {
+          if (!par) continue;
+          for (const sf of this.spouseFamilies(par.id)) {
+            if (own.has(sf.fam)) continue;
+            for (const c of this.children(sf.fam)) {
+              if (c.id === pid || full.includes(c) || out.some(o => o.person === c)) continue;
+              out.push({ person: c, parent: par });
+            }
+          }
+        }
+      }
+      return out;
+    }
+
     childPedi(childId, fid) {
       const p = this.person(childId);
       const fc = p && p.famc.find(x => x.fam === fid);

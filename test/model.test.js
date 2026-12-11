@@ -161,3 +161,17 @@ test('photo file paths: Windows paths, the media folder and back', () => {
   assert.strictEqual(MF.formFor('x.JPG'), 'image/jpeg');
   assert.strictEqual(MF.viewable('image/tiff'), false);
 });
+
+test('half-siblings: children of a parent with another partner', () => {
+  const { t, mum, kid } = sample();
+  const dad2 = t.addPerson({ sex: 'M', names: [{ type: 'birth', given: 'Tom', surname: 'Brown' }] });
+  const fam2 = t.addFamily(dad2, mum);
+  const half = t.addPerson({ sex: 'M', names: [{ type: 'birth', given: 'Bob', surname: 'Brown' }] });
+  t.addChild(fam2, half);
+  assert.deepStrictEqual(t.siblings(kid), []);
+  const hs = t.halfSiblings(kid);
+  assert.strictEqual(hs.length, 1);
+  assert.strictEqual(hs[0].person.id, half);
+  assert.strictEqual(hs[0].parent.id, mum);
+  assert.strictEqual(t.halfSiblings(half)[0].person.id, kid);
+});
