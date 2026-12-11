@@ -69,7 +69,9 @@
       const last = Math.floor(Math.log2(n)) === G - 1;
       const hasMore = last && t.primaryParents(p.id);
       const b = h('div.pbox.sex-' + p.sex + (n === 1 ? '.root' : ''), {
-        style, title: t.displayName(p) + (t.lifespan(p) ? ' (' + t.lifespan(p) + ')' : '') + '\nClick to centre on this person; double-click for their family',
+        style,
+        onmouseenter: () => showCard(box, p, slots[childN], x, y + BH),
+        onmouseleave: hideCard,
         onclick: () => app.go(p.id),
         ondblclick: () => app.go(p.id, 'family'),
         oncontextmenu: (e) => { e.preventDefault(); FT.UI.personMenu(app, p.id, e.clientX, e.clientY); },
@@ -98,6 +100,49 @@
 
     wrap.appendChild(box);
     el.appendChild(wrap);
+
+    // Hover card: fuller birth / marriage / death details, shown just under the box
+    let card = null, timer = null;
+    function showCard(host, p, child, x, y) {
+      hideCard();
+      timer = setTimeout(() => {
+        card = h('div.ped-card', { style: { left: (x + 14) + 'px', top: (y - 2) + 'px' } }, cardLines(t, p, child));
+        host.appendChild(card);
+        // Keep it inside the chart: slide it left if it would run off the right edge
+        const over = card.offsetLeft + card.offsetWidth - host.clientWidth + 4;
+        if (over > 0) card.style.left = Math.max(0, card.offsetLeft - over) + 'px';
+      }, 180);
+    }
+    function hideCard() {
+      clearTimeout(timer);
+      if (card) { card.remove(); card = null; }
+    }
+  }
+
+  // "3 May 1902 - Bath, Somerset, England"
+  function when(e) { return [FT.Dates.display(e.date), e.place].filter(Boolean).join(' - '); }
+  const SHORT = { BIRT: 'B', CHR: 'C', BAPM: 'Bp', DEAT: 'D', BURI: 'Bur', CREM: 'Cr' };
+
+  function cardLines(t, p, child) {
+    const rows = [];
+    const add = (label, text) => rows.push(h('div', h('b', label + ':'), ' ', text));
+    const b = t.birth(p), d = t.death(p);
+    if (b && (b.date || b.place)) add(SHORT[b.type] || 'B', when(b));
+    // In the chart, the marriage that matters is the one that produced the child to the left.
+    // For the person at the centre, list each of their marriages.
+    let fams;
+    if (child) { const pf = t.primaryParents(child.id); fams = pf ? [{ family: pf.family, spouse: null }] : []; }
+    else fams = t.spouseFamilies(p.id);
+    for (const sf of fams) {
+      const m = t.event(sf.family, 'MARR');
+      const who = sf.spouse ? ' (' + t.displayName(sf.spouse) + ')' : '';
+      if (m && (m.date || m.place)) add('M', when(m) + who);
+      else if (sf.family.notMarried) add('M', 'not married' + who);
+    }
+    if (d && (d.date || d.place)) add(SHORT[d.type] || 'D', when(d));
+    if (!rows.length) rows.push(h('div.muted', 'No birth, marriage or death details recorded'));
+    rows.push(h('div.hint', 'Click to centre · double-click for family'));
+    return rows;
   }
 
   function boxDetail(t, p, BH) {

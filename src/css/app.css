@@ -197,6 +197,13 @@ table.grid .mark { color: var(--muted); font-size: .85em; }
 .pbox .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pbox .y { font-size: .82em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pbox.blank { border-style: dashed; border-left-width: 1px; color: var(--muted); background: transparent; display: flex; align-items: center; font-size: .88em; }
+.ped-card {
+  position: absolute; z-index: 20; pointer-events: none; white-space: nowrap;
+  background: var(--panel); border: 1px solid var(--muted); border-radius: 5px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.16); padding: 6px 10px; font-size: .82em; line-height: 1.45;
+}
+.ped-card b { font-weight: 600; color: var(--muted); }
+.ped-card .hint { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--line); color: var(--muted); font-size: .92em; }
 .pbox .more { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); color: var(--accent); font-weight: 700; }
 .ped-side { position: absolute; font-size: .9em; }
 .ped-side h5 { margin: 0 0 4px; font-size: .78em; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
