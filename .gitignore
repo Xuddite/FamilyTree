@@ -1,3 +1,6 @@
 node_modules/
 dist/
 .dev/
+
+# Personal Claude Code settings
+.claude/settings.local.json

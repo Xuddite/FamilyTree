@@ -1,5 +1,5 @@
 /* Round trip against a real Ancestral Quest export.
- * Set FT_GEDCOM to a .ged file, or it uses the AQ re-export kept in the project. */
+ * Set FT_GEDCOM to a .ged file, or it uses the AQ re-export kept in the sibling family-tree folder. */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -10,7 +10,7 @@ const { exportGedcom } = require('../src/js/gedcom-export.js');
 const Dates = require('../src/js/dates.js');
 
 const GED = process.env.FT_GEDCOM ||
-  path.join(__dirname, '..', '..', 'backup-before-place-names', 'working-files', 'AQ_reexport_check.ged');
+  path.join(__dirname, '..', '..', 'family-tree', 'backup-before-place-names', 'working-files', 'AQ_reexport_check.ged');
 const have = fs.existsSync(GED);
 
 /** A comparable summary of one GEDCOM record, ignoring things we deliberately change. */
