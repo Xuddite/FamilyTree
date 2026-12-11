@@ -157,6 +157,11 @@ table.grid .mark { color: var(--muted); font-size: .85em; }
 .nl-wrap thead th .arrow sub { font-size: .7em; }
 .nl-wrap td { white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
 .nl-wrap tbody tr { cursor: default; }
+.nl-wrap table.grid.fixed { table-layout: fixed; }
+.nl-wrap table.grid.fixed th, .nl-wrap table.grid.fixed td { max-width: none; overflow: hidden; text-overflow: ellipsis; }
+.nl-wrap thead th .col-resize { position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: col-resize; z-index: 3; }
+.nl-wrap thead th .col-resize:hover, body.col-resizing .nl-wrap thead th .col-resize:hover { background: var(--accent); opacity: .35; }
+body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none !important; }
 .letters { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 8px; }
 .letters button { border: 0; background: none; padding: 2px 6px; border-radius: 4px; cursor: pointer; color: var(--accent); font-weight: 600; }
 .letters button:hover { background: var(--accent-soft); }

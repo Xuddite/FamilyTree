@@ -328,11 +328,13 @@
 
     // ---- table
     const sortIdx = (col) => st.sort.findIndex(s => s.col === col);
+    let justResized = false;
     const head = h('tr', st.cols.map(col => {
       const i = sortIdx(col);
       return h('th', {
         title: 'Click to sort by ' + COLS[col].label.toLowerCase() + '. Shift-click to add as a second sort.',
         onclick: (e) => {
+          if (justResized) { justResized = false; return; }
           const cur = st.sort.find(s => s.col === col);
           if (e.shiftKey) {
             if (cur) cur.dir = -cur.dir;
@@ -343,8 +345,68 @@
           }
           save();
         },
-      }, COLS[col].label, i >= 0 ? h('span.arrow', st.sort[i].dir > 0 ? '▲' : '▼', st.sort.length > 1 ? h('sub', String(i + 1)) : null) : null);
+      }, COLS[col].label, i >= 0 ? h('span.arrow', st.sort[i].dir > 0 ? '▲' : '▼', st.sort.length > 1 ? h('sub', String(i + 1)) : null) : null,
+        h('span.col-resize', {
+          title: 'Drag to change the column width · double-click to fit it to its contents',
+          onmousedown: (e) => startResize(e, col),
+          ondblclick: (e) => { e.stopPropagation(); fitColumn(col); },
+          onclick: (e) => e.stopPropagation(),
+        }));
     }));
+
+    // ---- column widths: once any column has been resized, every column gets a fixed width
+    const MIN_W = 40, NEW_W = 140;
+    const colEls = {};
+    const colgroup = h('colgroup', st.cols.map(col => (colEls[col] = h('col'))));
+    const table = h('table.grid', colgroup, h('thead', head));
+    function applyWidths() {
+      if (!st.widths) return;
+      let total = 0;
+      for (const col of st.cols) {
+        const w = st.widths[col] || (st.widths[col] = NEW_W);
+        colEls[col].style.width = w + 'px';
+        total += w;
+      }
+      table.classList.add('fixed');
+      table.style.width = total + 'px';
+    }
+    function freezeWidths() { // measure the automatic layout so the first drag starts from what you see
+      if (st.widths) return;
+      st.widths = {};
+      head.querySelectorAll('th').forEach((th, k) => { st.widths[st.cols[k]] = Math.round(th.getBoundingClientRect().width); });
+      applyWidths();
+    }
+    function startResize(e, col) {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      freezeWidths();
+      const x0 = e.clientX, w0 = st.widths[col];
+      document.body.classList.add('col-resizing');
+      const move = (ev) => { st.widths[col] = Math.max(MIN_W, Math.round(w0 + ev.clientX - x0)); applyWidths(); };
+      const up = () => {
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+        document.body.classList.remove('col-resizing');
+        justResized = true; setTimeout(() => { justResized = false; }, 0);
+        app.saveViewState();
+      };
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+    }
+    function fitColumn(col) {
+      freezeWidths();
+      const k = st.cols.indexOf(col);
+      let w = MIN_W;
+      for (const row of table.rows) {
+        const cell = row.cells[k];
+        if (!cell) continue;
+        // scrollWidth is the full content width including padding; leave the header room for a sort arrow
+        w = Math.max(w, cell.scrollWidth + (cell.tagName === 'TH' ? 14 : 2));
+      }
+      st.widths[col] = Math.min(600, Math.ceil(w));
+      applyWidths();
+      app.saveViewState();
+    }
 
     const body = h('tbody');
     const frag = document.createDocumentFragment();
@@ -365,7 +427,9 @@
       frag.appendChild(tr);
     }
     body.appendChild(frag);
-    const wrap = h('div.nl-wrap', h('table.grid', h('thead', head), body));
+    table.appendChild(body);
+    applyWidths();
+    const wrap = h('div.nl-wrap', table);
     wrap.addEventListener('scroll', () => { app._nlScroll = wrap.scrollTop; });
     el.appendChild(wrap);
     if (app._nlScroll) wrap.scrollTop = app._nlScroll;
@@ -388,7 +452,7 @@
     const d = FT.UI.dialog({
       title: 'Name List columns',
       buttons: [
-        { label: 'Reset to default', left: true, action: () => { st.cols = DEFAULT_COLS.slice(); selected = null; apply(); } },
+        { label: 'Reset to default', left: true, action: () => { st.cols = DEFAULT_COLS.slice(); st.widths = null; selected = null; apply(); } },
         { label: 'Done', primary: true },
       ],
     });
