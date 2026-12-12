@@ -333,8 +333,6 @@ img.photo-large, .photo-missing.photo-large { display: block; max-width: 100%; m
 .photo-missing.avatar-img span, .photo-missing.avatar-img small { display: none; }
 div.photo-missing { display: flex; }
 .card-photo ~ .role, .card-photo ~ .switch-hint, .card-photo ~ .name, .card-photo ~ .years { padding-right: 64px; }
-.name-order { float: right; white-space: nowrap; }
-.name-order .iconbtn { padding: 0 4px; font-size: 0.8em; }
 .iconbtn:disabled { opacity: 0.3; cursor: default; background: none; }
 
 /* ---------- relationship ---------- */

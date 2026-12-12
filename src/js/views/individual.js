@@ -91,18 +91,7 @@
     if (others.length || p.nick) {
       left.appendChild(h('div.panel.other-names', h('h3', 'Other names', editBtn('names')),
         p.nick ? h('div.rel', h('span.lbl', 'Nickname'), p.nick) : null,
-        others.map((o, i) => h('div.rel', h('span.lbl', FT.NAME_TYPES[o.type] || o.type),
-          FT.formatName(o),
-          others.length > 1 ? h('span.name-order',
-            h('button.iconbtn', { title: 'Move this name up', disabled: i === 0, onclick: () => moveName(o, others[i - 1]) }, '▲'),
-            h('button.iconbtn', { title: 'Move this name down', disabled: i === others.length - 1, onclick: () => moveName(o, others[i + 1]) }, '▼')) : null))));
-    }
-    // Swap two of the other names (the main name stays where it is); undoable like any edit
-    function moveName(a, b2) {
-      const names = p.names.slice();
-      const ia = names.indexOf(a), ib = names.indexOf(b2);
-      names[ia] = b2; names[ib] = a;
-      t.updatePerson(pid, { names });
+        others.map(o => h('div.rel', h('span.lbl', FT.NAME_TYPES[o.type] || o.type), FT.formatName(o)))));
     }
 
     // ---- Less important details (AQ keeps these on its "More" tab)
