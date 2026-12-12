@@ -3,6 +3,12 @@
   "productName": "FamilyTree",
   "version": "1.0.0",
   "description": "A standalone family tree editor that saves to GEDCOM (.ged) files",
+  "author": "Xuddite",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Xuddite/FamilyTree.git"
+  },
   "main": "main.js",
   "private": true,
   "scripts": {

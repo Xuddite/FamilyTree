@@ -1,0 +1,46 @@
+# FamilyTree
+
+A free, standalone family tree editor for Windows. Your tree is saved as a standard **GEDCOM** (`.ged`) file on your own computer, so it works with other genealogy programs and never gets locked into one app or uploaded anywhere.
+
+## Download and install
+
+1. Go to the [**Releases**](../../releases/latest) page.
+2. Under **Assets**, download **`FamilyTree Setup x.y.z.exe`**.
+3. Double-click the downloaded file to install.
+
+**"Windows protected your PC"?** FamilyTree isn't code-signed (a paid certificate from Microsoft), so Windows SmartScreen may warn you the first time. Click **More info**, then **Run anyway**.
+
+The installer lets you choose the install folder, adds a desktop shortcut, and lets you open `.ged` files in FamilyTree by double-clicking them.
+
+## Features
+
+- **Views:** Family, Pedigree, Descendants, Individual, Timeline, Name List and Relationship
+- **"How are they related?"** Works out blood, half, step and in-law relationships between any two people
+- **Open any GEDCOM file**, including files exported from other genealogy programs
+- **Saves as GEDCOM 7**, and can export to other GEDCOM versions for older software
+- **Private export:** share a copy that hides people who are still living
+- **Automatic backups:** every save keeps a dated copy in a `FamilyTree backups` folder next to your tree
+- Undo and redo, recent files, print and save pages as PDF
+
+## Your data
+
+FamilyTree has no account, no cloud and no tracking. Everything stays in the `.ged` file you choose and its backups folder.
+
+## Building from source
+
+You'll need [Node.js](https://nodejs.org/) (version 20 or newer).
+
+```sh
+git clone https://github.com/Xuddite/FamilyTree.git
+cd FamilyTree
+npm install
+npm start          # run the app
+npm test           # run the tests
+npm run dist       # build the Windows installer into dist/
+```
+
+FamilyTree is built with [Electron](https://www.electronjs.org/).
+
+## License
+
+[MIT](LICENSE): free to use, change and share.
