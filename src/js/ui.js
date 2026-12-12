@@ -103,6 +103,7 @@
       { label: 'Descendants', action: () => app.go(pid, 'descendants') },
       { label: 'Individual', action: () => app.go(pid, 'individual') },
       { label: 'Timeline', action: () => app.go(pid, 'timeline') },
+      { label: 'How related…', action: () => app.go(pid, 'relationship') },
       '-',
       { label: 'Add spouse…', action: () => app.addSpouse(pid) },
       { label: 'Add child…', action: () => app.addChildTo(pid) },

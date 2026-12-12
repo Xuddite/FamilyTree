@@ -7,7 +7,7 @@
   const Storage = FT.Storage;
   const Dates = FT.Dates;
 
-  const VIEW_ORDER = ['family', 'pedigree', 'descendants', 'individual', 'timeline', 'namelist'];
+  const VIEW_ORDER = ['family', 'pedigree', 'descendants', 'individual', 'timeline', 'namelist', 'relationship'];
 
   const app = {
     tree: null,
@@ -178,7 +178,7 @@
         else if (ctrl && e.key.toLowerCase() === 'h') { e.preventDefault(); this.command('home'); }
         else if (ctrl && !inField && e.key.toLowerCase() === 'z') { e.preventDefault(); this.command(e.shiftKey ? 'redo' : 'undo'); }
         else if (ctrl && !inField && e.key.toLowerCase() === 'y') { e.preventDefault(); this.command('redo'); }
-        else if (ctrl && /^[1-6]$/.test(e.key)) { e.preventDefault(); this.setView(VIEW_ORDER[+e.key - 1]); }
+        else if (ctrl && /^[1-7]$/.test(e.key)) { e.preventDefault(); this.setView(VIEW_ORDER[+e.key - 1]); }
         else if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); this.command('back'); }
         else if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); this.command('forward'); }
         else if (e.key === 'F2' && this.current) { e.preventDefault(); this.editPerson(this.current); }

@@ -344,6 +344,7 @@ function buildMenu() {
       { label: 'Individual', accelerator: 'CmdOrCtrl+4', click: () => send('view', 'individual') },
       { label: 'Timeline', accelerator: 'CmdOrCtrl+5', click: () => send('view', 'timeline') },
       { label: 'Name List', accelerator: 'CmdOrCtrl+6', click: () => send('view', 'namelist') },
+      { label: 'Relationship', accelerator: 'CmdOrCtrl+7', click: () => send('view', 'relationship') },
       { type: 'separator' },
       { label: 'Primary individual', accelerator: 'CmdOrCtrl+H', click: () => send('home') },
       { label: 'Back', accelerator: 'Alt+Left', click: () => send('back') },

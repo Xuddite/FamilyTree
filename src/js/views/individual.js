@@ -25,7 +25,8 @@
       h('div', h('h1', t.displayName(p), t.meta.homePerson === pid ? h('span.home-star', { title: 'Primary individual' }, ' ★') : null,
         p.private ? h('span.tagpill', 'private') : null),
       h('div.muted', [{ M: 'Male', F: 'Female', X: 'Intersex / other' }[p.sex] || 'Sex unknown', t.lifespan(p), 'ID ' + pid].filter(Boolean).join(' · '),
-        p.nick ? ' · known as “' + p.nick + '”' : '')),
+        p.nick ? ' · known as “' + p.nick + '”' : ''),
+        relLine(app, pid)),
       h('div.tools', { style: { marginLeft: 'auto' } },
         editing ? null : h('button.btn.primary', { onclick: () => startEdit(null) }, 'Edit'),
         h('button.btn', { title: 'More actions', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); FT.UI.personMenu(app, pid, r.left, r.bottom + 4); } }, '⋯'))));
@@ -88,7 +89,7 @@
     // ---- Other names
     const others = p.names.filter(x => x !== n);
     if (others.length || p.nick) {
-      left.appendChild(h('div.panel', h('h3', 'Other names', editBtn('names')),
+      left.appendChild(h('div.panel.other-names', h('h3', 'Other names', editBtn('names')),
         p.nick ? h('div.rel', h('span.lbl', 'Nickname'), p.nick) : null,
         others.map((o, i) => h('div.rel', h('span.lbl', FT.NAME_TYPES[o.type] || o.type),
           FT.formatName(o),
@@ -133,11 +134,12 @@
         pfs.length === 1 && FT.V.pediLabel(pf.pedi) ? h('div.muted', 'Relationship: ' + FT.V.pediLabel(pf.pedi)) : null)) : h('div.muted', 'Not recorded.')));
 
     // ---- Siblings
-    const halfVia = new Map(t.halfSiblings(pid).map(x => [x.person, x.parent]));
-    const sibs = t.siblings(pid).concat([...halfVia.keys()]).sort((a, c) => Dates.compare(t.birth(a) && t.birth(a).date, t.birth(c) && t.birth(c).date));
+    const sibs = t.siblingList(pid);
+    const sibTip = (x) => x.kind === 'half' ? 'Shares one parent: ' + t.displayName(x.via)
+      : (x.kind === 'step' ? 'Step-sibling' : 'Foster sibling') + (x.via ? ': no parent in common, linked through ' + t.displayName(x.via) : ': no parent in common');
     right.appendChild(h('div.panel', h('h3', 'Brothers and sisters (' + sibs.length + ')'),
-      sibs.length ? sibs.map(s => h('div.rel', personLink(app, s),
-        halfVia.has(s) ? h('span.tagpill', { title: 'Shares one parent: ' + t.displayName(halfVia.get(s)) }, 'half') : null))
+      sibs.length ? sibs.map(x => h('div.rel', personLink(app, x.person),
+        x.kind !== 'full' ? h('span.tagpill', { title: sibTip(x) }, x.kind) : null))
         : h('div.muted', 'None recorded.')));
 
     // ---- Spouses and children
@@ -162,6 +164,18 @@
       p.uid ? h('div.rel.muted', { style: { fontSize: '.85em', wordBreak: 'break-all' } }, 'UID ' + p.uid) : null,
       p.extra && p.extra.length ? h('details', { style: { marginTop: '6px' } }, h('summary.muted', 'Other imported data (' + p.extra.length + ' lines)'),
         h('pre', { style: { fontSize: '.8em', whiteSpace: 'pre-wrap' } }, p.extra.join('\n'))) : null));
+  }
+
+  /** "Relationship to ★ Thomas Hartley: step second cousin": click for the full explanation. */
+  function relLine(app, pid) {
+    const t = app.tree, home = t.meta.homePerson;
+    if (!home || home === pid || !t.person(home)) return null;
+    const r = t.relationship(home, pid);
+    const go = (e) => { e.preventDefault(); const st = app.viewState.relationship || (app.viewState.relationship = {}); delete st.other; app.saveViewState(); app.go(pid, 'relationship'); };
+    if (r.kind === 'none') return h('div.rel-line.muted', h('a', { href: '#', onclick: go, title: 'How are they related?' }, 'No relationship found to ★ ' + t.displayName(home)));
+    return h('div.rel-line', h('a', { href: '#', onclick: go, title: 'How are they related? Click for the details' },
+      'Relationship to ★ ', t.displayName(home), ': ', h('b', r.term)),
+      r.blood ? null : h('span.tagpill.warn', 'not blood'));
   }
 
   FT.Views.individual = { label: 'Individual', icon: '👤', render };

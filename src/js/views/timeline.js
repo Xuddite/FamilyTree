@@ -38,8 +38,7 @@
     if (pf) { add('Parents', pf.father); add('Parents', pf.mother); }
     add('', me, { self: true });
     for (const sf of t.spouseFamilies(pid)) add('Spouses', sf.spouse, { fam: sf.family });
-    const sibs = t.siblings(pid).concat(t.halfSiblings(pid).map(x => x.person)).sort((a, b) => Dates.compare(t.birth(a) && t.birth(a).date, t.birth(b) && t.birth(b).date));
-    sibs.forEach(s => add('Brothers and sisters', s));
+    t.siblingList(pid).forEach(s => add('Brothers and sisters', s.person));
     const kids = [];
     for (const sf of t.spouseFamilies(pid)) for (const c of t.children(sf.fam)) kids.push({ c, sf });
     kids.sort((a, b) => Dates.compare(t.birth(a.c) && t.birth(a.c).date, t.birth(b.c) && t.birth(b.c).date));

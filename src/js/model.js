@@ -91,6 +91,40 @@
     p.extra = keep;
   }
 
+  // ---------- relationship names ----------
+  const ORDINAL_WORDS = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+  function ordinal(n) {
+    const s = ['th', 'st', 'nd', 'rd'], v = n % 100;
+    return n + (s[(v - 20) % 10] || s[v] || s[0]);
+  }
+  /** '', 'great-', 'great-great-', '3rd great-', ... */
+  function greats(n) { return n <= 0 ? '' : n === 1 ? 'great-' : n === 2 ? 'great-great-' : ordinal(n) + ' great-'; }
+  /**
+   * What B is to A, when B is gB generations below a common ancestor and A is gA generations below it.
+   * sex is B's. opts: {half, prefix: 'step'|'foster'}. "first cousin once removed", "great-uncle", "3rd great-grandmother"...
+   */
+  function relationshipTerm(gA, gB, sex, opts) {
+    opts = opts || {};
+    const sx = (m, f, u) => sex === 'M' ? m : sex === 'F' ? f : u;
+    let base, cousin = false;
+    if (gA === 0 && gB === 0) return 'same person';
+    if (gA === 0) base = gB === 1 ? sx('son', 'daughter', 'child') : greats(gB - 2) + 'grand' + sx('son', 'daughter', 'child');
+    else if (gB === 0) base = gA === 1 ? sx('father', 'mother', 'parent') : greats(gA - 2) + 'grand' + sx('father', 'mother', 'parent');
+    else if (gA === 1 && gB === 1) base = sx('brother', 'sister', 'sibling');
+    else if (gA === 1) base = greats(gB - 2) + sx('nephew', 'niece', 'nephew or niece');
+    else if (gB === 1) base = greats(gA - 2) + sx('uncle', 'aunt', 'uncle or aunt');
+    else {
+      const deg = Math.min(gA, gB) - 1, rem = Math.abs(gA - gB);
+      base = (ORDINAL_WORDS[deg] || ordinal(deg)) + ' cousin' +
+        (rem ? ' ' + (rem === 1 ? 'once' : rem === 2 ? 'twice' : rem + ' times') + ' removed' : '');
+      cousin = true;
+    }
+    if (opts.prefix === 'foster') return 'foster ' + base;
+    if (opts.prefix === 'step') return 'step' + (cousin ? ' ' : '-') + base;
+    if (opts.half && gA > 0 && gB > 0) return 'half' + (cousin ? ' ' : '-') + base;
+    return base;
+  }
+
   class Tree {
     constructor(data) {
       this.data = Tree.normalizeData(data || Tree.emptyData());
@@ -228,33 +262,209 @@
       return out;
     }
 
-    siblings(pid) {
+    /** Child-to-parent links that make a blood (or legal) parent: birth, adoption, sealing.
+     * Step and foster links bring someone into a household without making them a parent. */
+    static isParentPedi(pedi) { return !pedi || pedi === 'birth' || pedi === 'adopted' || pedi === 'sealing'; }
+
+    /**
+     * Every brother and sister of a person, sorted by birth: [{ person, kind, via }].
+     *  kind 'full'   - same parents (or both children of the same couple's family record)
+     *       'half'   - one parent in common; via = that parent
+     *       'step'   - no parent in common, related through a parent's marriage; via = the step-parent or parent who links them
+     *       'foster' - as step, but brought in by a foster link
+     * Step and foster links (PEDI) don't count as a shared parent, so a child added to a stepfamily
+     * is a half-sibling of that couple's own children and a step-sibling of the step-parent's other children.
+     */
+    siblingList(pid) {
+      const me = this.person(pid);
+      if (!me) return [];
+      const links = (p) => {
+        const real = new Set(), other = new Map(), parents = new Set();
+        for (const fc of p.famc) {
+          const f = this.family(fc.fam);
+          if (!f) continue;
+          if (Tree.isParentPedi(fc.pedi)) { real.add(fc.fam); for (const x of [f.husband, f.wife]) if (x) parents.add(x); }
+          else other.set(fc.fam, fc.pedi);
+        }
+        return { real, other, parents };
+      };
+      const mine = links(me);
+      // Everyone in my household, or the household of anyone who married one of my parents or step-parents
+      const cands = new Map();   // person id -> { fid: the family they were found in, by: the adult whose marriage led there }
+      const note = (fid, by) => { const f = this.family(fid); if (f) for (const c of f.children) if (c !== pid && !cands.has(c)) cands.set(c, { fid, by }); };
+      const adults = new Set();
+      for (const fid of [...mine.real, ...mine.other.keys()]) { const f = this.family(fid); if (f) for (const x of [f.husband, f.wife]) if (x) adults.add(x); }
+      for (const fid of [...mine.real, ...mine.other.keys()]) note(fid, null);
+      for (const a of adults) {
+        for (const sf of this.spouseFamilies(a)) {
+          note(sf.fam, a);
+          // a step-parent's children from their other marriages
+          if (sf.spouse) for (const sf2 of this.spouseFamilies(sf.spouse.id)) note(sf2.fam, sf.spouse.id);
+        }
+      }
       const out = [];
-      for (const pf of this.parentFamilies(pid)) {
-        for (const c of this.children(pf.fam)) if (c.id !== pid && !out.includes(c)) out.push(c);
+      for (const [cid, found] of cands) {
+        const c = this.person(cid);
+        if (!c) continue;
+        const theirs = links(c);
+        let kind, via = null;
+        const shared = [...mine.parents].filter(x => theirs.parents.has(x));
+        if ([...mine.real].some(f => theirs.real.has(f)) || shared.length >= 2) kind = 'full';
+        else if (shared.length === 1) { kind = 'half'; via = this.person(shared[0]); }
+        else {
+          // Brought in by a foster link on either side (and never a step one)?
+          const pedis = [...mine.other.values(), ...theirs.other.values()];
+          kind = pedis.includes('foster') && !pedis.includes('step') ? 'foster' : 'step';
+          // Name the step-parent: the adult in that household who isn't my parent
+          const fam = this.family(found.fid);
+          const adult = found.by && !mine.parents.has(found.by) ? found.by
+            : fam && ([fam.husband, fam.wife].find(x => x && !mine.parents.has(x)) || fam.husband || fam.wife);
+          via = adult ? this.person(adult) : null;
+        }
+        out.push({ person: c, kind, via });
+      }
+      out.sort((a, b) => Dates.compare(this._bdate(a.person.id), this._bdate(b.person.id)));
+      return out;
+    }
+
+    /** Full brothers and sisters (same parents). */
+    siblings(pid) { return this.siblingList(pid).filter(x => x.kind === 'full').map(x => x.person); }
+
+    /** Brothers and sisters sharing one parent: [{ person, parent }], parent = the one shared. */
+    halfSiblings(pid) { return this.siblingList(pid).filter(x => x.kind === 'half').map(x => ({ person: x.person, parent: x.via })); }
+
+    // ---------- how two people are related ----------
+
+    /** A person's parents, for working out relationships. With extended, step and foster parents and
+     * the other spouses of a parent count too. Each: {id, link: 'blood'|'step'|'foster'|'marriage', through}. */
+    _parentLinks(id, extended) {
+      const p = this.person(id);
+      if (!p) return [];
+      const blood = [], other = [];
+      for (const fc of p.famc) {
+        const f = this.family(fc.fam);
+        if (!f) continue;
+        const real = Tree.isParentPedi(fc.pedi);
+        if (!real && !extended) continue;
+        for (const x of [f.husband, f.wife]) if (x) (real ? blood : other).push({ id: x, link: real ? 'blood' : fc.pedi === 'foster' ? 'foster' : 'step' });
+      }
+      if (extended) for (const b of blood) for (const sf of this.spouseFamilies(b.id)) if (sf.spouse) other.push({ id: sf.spouse.id, link: 'marriage', through: b.id });
+      return blood.concat(other);
+    }
+
+    /** Every ancestor of a person: Map id -> {gen, prev (the child below), link, through}. Closest first; blood links win ties. */
+    _ancestry(pid, extended) {
+      const out = new Map([[pid, { gen: 0, prev: null, link: null }]]);
+      let frontier = [pid];
+      for (let gen = 1; frontier.length; gen++) {
+        const found = [];
+        for (const id of frontier) for (const e of this._parentLinks(id, extended)) found.push(Object.assign({ prev: id }, e));
+        found.sort((a, b) => (a.link !== 'blood') - (b.link !== 'blood'));
+        const next = [];
+        for (const e of found) {
+          if (out.has(e.id)) continue;
+          out.set(e.id, { gen, prev: e.prev, link: e.link, through: e.through });
+          next.push(e.id);
+        }
+        frontier = next;
       }
       return out;
     }
 
-    /** Children of either parent with a different partner: [{ person, parent }], parent = the one shared. */
-    halfSiblings(pid) {
-      const pfs = this.parentFamilies(pid);
-      const own = new Set(pfs.map(pf => pf.fam));
-      const full = this.siblings(pid);
-      const out = [];
-      for (const pf of pfs) {
-        for (const par of [pf.father, pf.mother]) {
-          if (!par) continue;
-          for (const sf of this.spouseFamilies(par.id)) {
-            if (own.has(sf.fam)) continue;
-            for (const c of this.children(sf.fam)) {
-              if (c.id === pid || full.includes(c) || out.some(o => o.person === c)) continue;
-              out.push({ person: c, parent: par });
-            }
-          }
-        }
+    /** The route from a person up to one of their ancestors: [{person, link, through}], person first. */
+    _routeUp(anc, top) {
+      const ids = [];
+      for (let x = top; x != null; x = anc.get(x).prev) ids.unshift(x);
+      return ids.map(id => { const a = anc.get(id); return { person: this.person(id), link: a.link, through: a.through ? this.person(a.through) : null }; });
+    }
+
+    /** Closest blood (or, with extended, step) relationship between a and b, or null. */
+    _kinship(a, b, extended) {
+      const ancA = this._ancestry(a, extended), ancB = this._ancestry(b, extended);
+      let best = null;
+      for (const [id, x] of ancA) {
+        const y = ancB.get(id);
+        if (!y) continue;
+        const score = [x.gen + y.gen, Math.max(x.gen, y.gen)];
+        if (!best || score[0] < best.score[0] || (score[0] === best.score[0] && score[1] < best.score[1])) best = { score, gA: x.gen, gB: y.gen, ids: [id] };
+        else if (score[0] === best.score[0] && x.gen === best.gA && y.gen === best.gB) best.ids.push(id);
       }
-      return out;
+      if (!best) return null;
+      const up = this._routeUp(ancA, best.ids[0]);       // a ... ancestor
+      const down = this._routeUp(ancB, best.ids[0]).reverse();   // ancestor ... b
+      const links = up.slice(1).concat(down.slice(0, -1)).map(x => x.link);
+      // up[i+1] is the parent of up[i]; down[i] is the parent of down[i+1]. Each entry's link is how it is a parent of the one below.
+      const r = { gA: best.gA, gB: best.gB, ancestors: best.ids.map(id => this.person(id)), up, down };
+      if (links.some(l => l === 'step' || l === 'marriage')) r.prefix = 'step';
+      else if (links.includes('foster')) r.prefix = 'foster';
+      if (!r.prefix && best.gA > 0 && best.gB > 0) {
+        // Full if the two children of the common ancestor(s) are in the same family record, or they share a couple
+        const ca = up[up.length - 2].person, cb = down[1].person;
+        const real = (p) => p.famc.filter(fc => Tree.isParentPedi(fc.pedi)).map(fc => fc.fam);
+        const sameFam = real(ca).some(f => real(cb).includes(f));
+        const couple = r.ancestors.some(x => r.ancestors.some(y => x !== y && this.spouseFamilies(x.id).some(sf => sf.spouse === y)));
+        r.half = !sameFam && !couple;
+      }
+      // Where the step link is: "Frank Moore is the step-father of Linda Hall"
+      if (r.prefix) {
+        const steps = [];
+        for (let i = 1; i < up.length; i++) if (up[i].link !== 'blood') steps.push({ parent: up[i].person, child: up[i - 1].person, link: up[i].link, through: up[i].through });
+        for (let i = 0; i < down.length - 1; i++) if (down[i].link !== 'blood') steps.push({ parent: down[i].person, child: down[i + 1].person, link: down[i].link, through: down[i].through });
+        r.steps = steps;
+      }
+      return r;
+    }
+
+    /**
+     * How person b is related to person a ("b is a's ___").
+     * Returns {kind, term, blood, ...}:
+     *  kind 'self' | 'blood' | 'spouse' | 'step' | 'foster' | 'in-law' | 'none'
+     *  blood: true only for a real blood (or adoptive) relationship; step, foster and in-law ones are false
+     *  term: "step second cousin", "half-brother", "wife's first cousin"...; null when not related
+     *  For blood/step/foster: gA, gB, ancestors (the closest common ones), up (a to the ancestor), down
+     *  (ancestor to b), half, steps [{parent, child, link, through}]. For in-law: spouse, side ('a' or 'b'), base (the relationship it builds on).
+     */
+    relationship(a, b) {
+      const pa = this.person(a), pb = this.person(b);
+      if (!pa || !pb) return { kind: 'none', term: null, blood: false };
+      if (a === b) return { kind: 'self', term: 'same person', blood: true };
+      const blood = this._kinship(a, b, false);
+      if (blood) return Object.assign(blood, { kind: 'blood', blood: true, term: relationshipTerm(blood.gA, blood.gB, pb.sex, blood) });
+      const sp = this.spouseFamilies(a).find(sf => sf.spouse && sf.spouse.id === b);
+      if (sp) {
+        const term = sp.family.notMarried ? 'partner' : pb.sex === 'M' ? 'husband' : pb.sex === 'F' ? 'wife' : 'spouse';
+        return { kind: 'spouse', term, blood: false, family: sp.family };
+      }
+      const step = this._kinship(a, b, true);
+      if (step) return Object.assign(step, { kind: step.prefix || 'step', blood: false, term: relationshipTerm(step.gA, step.gB, pb.sex, step) });
+      // In-laws: a blood or step relative of a's spouse, or the spouse of a's blood or step relative
+      const near = (x, y) => {
+        const k = this._kinship(x, y, false) || this._kinship(x, y, true);
+        if (k) k.term = relationshipTerm(k.gA, k.gB, this.person(y).sex, k);
+        return k;
+      };
+      const mate = (p) => p.sex === 'M' ? 'husband' : p.sex === 'F' ? 'wife' : 'spouse';
+      for (const sf of this.spouseFamilies(a)) {
+        if (!sf.spouse) continue;
+        const k = near(sf.spouse.id, b);
+        if (!k) continue;
+        let term;
+        if (!k.prefix && k.gA === 1 && k.gB === 0) term = relationshipTerm(1, 0, pb.sex) + '-in-law';
+        else if (!k.prefix && k.gA === 1 && k.gB === 1) term = relationshipTerm(1, 1, pb.sex) + '-in-law';
+        else term = mate(sf.spouse) + "'s " + k.term;
+        return { kind: 'in-law', blood: false, term, spouse: sf.spouse, side: 'a', base: k };
+      }
+      for (const sf of this.spouseFamilies(b)) {
+        if (!sf.spouse) continue;
+        const k = near(a, sf.spouse.id);
+        if (!k) continue;
+        let term;
+        if (!k.prefix && k.gA === 1 && k.gB === 1) term = relationshipTerm(1, 1, pb.sex) + '-in-law';
+        else if (!k.prefix && k.gA === 0) term = relationshipTerm(0, k.gB, pb.sex) + '-in-law';
+        else term = k.term + "'s " + mate(pb);
+        return { kind: 'in-law', blood: false, term, spouse: sf.spouse, side: 'b', base: k };
+      }
+      return { kind: 'none', term: null, blood: false };
     }
 
     childPedi(childId, fid) {
@@ -836,7 +1046,7 @@
     return true;
   }
 
-  const api = { NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily };
+  const api = { relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

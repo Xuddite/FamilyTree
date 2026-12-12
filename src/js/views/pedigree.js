@@ -28,14 +28,37 @@
     const lines = svg('svg', { width: W, height: H });
     box.appendChild(lines);
 
+    // Which set of parents each person shows: the main ones unless switched with the ⇄ button
+    // (someone raised by a step-parent can follow that line instead).
+    const alt = st.alt || (st.alt = {});
+    const shownParents = (p) => {
+      const pfs = t.parentFamilies(p.id);
+      return pfs.find(pf => pf.fam === alt[p.id]) || pfs[0] || null;
+    };
+    const cycleParents = (p) => {
+      const pfs = t.parentFamilies(p.id);
+      const cur = shownParents(p);
+      const i = pfs.findIndex(pf => pf.fam === cur.fam);
+      const next = pfs[(i + 1) % pfs.length];
+      if (next === pfs[0]) delete alt[p.id]; else alt[p.id] = next.fam;
+      app.saveViewState(); app.render();
+    };
+
     // Build the ancestor slots: slot 1 = root, 2n = father of n, 2n+1 = mother of n
     const slots = { 1: t.person(pid) };
+    const via = {};   // slot -> the parent family that slot's parents came from
     for (let n = 1; n < Math.pow(2, G); n++) {
       const p = slots[n];
       if (!p) continue;
-      const pf = t.primaryParents(p.id);
-      if (pf) { slots[2 * n] = pf.father; slots[2 * n + 1] = pf.mother; }
+      const pf = shownParents(p);
+      if (pf) { slots[2 * n] = pf.father; slots[2 * n + 1] = pf.mother; via[n] = pf; }
     }
+    // A step / foster parent: shown in this family, but not a parent of the child in any birth or adoptive family
+    const linkLabel = (child, parent, pf) => {
+      if (!pf || FT.Tree.isParentPedi(pf.pedi)) return '';
+      const real = t.parentFamilies(child.id).some(o => FT.Tree.isParentPedi(o.pedi) && (o.father === parent || o.mother === parent));
+      return real ? '' : FT.V.pediLabel(pf.pedi);
+    };
 
     const pos = {};
     for (let g = 0; g < G; g++) {
@@ -56,29 +79,38 @@
       if (n > 1) {
         const c = pos[childN];
         const x1 = c.x + BW, y1 = c.y + BH / 2, x2 = x, y2 = y + BH / 2, mx = x1 + GAPX / 2;
-        lines.appendChild(svg('path', { d: `M${x1},${y1} H${mx} V${y2} H${x2}`, fill: 'none', stroke: '#b9b3a8', 'stroke-width': 1.3 }));
+        const dashed = via[childN] && !FT.Tree.isParentPedi(via[childN].pedi) && linkLabel(child, p, via[childN]);
+        lines.appendChild(svg('path', Object.assign({ d: `M${x1},${y1} H${mx} V${y2} H${x2}`, fill: 'none', stroke: '#b9b3a8', 'stroke-width': 1.3 }, dashed ? { 'stroke-dasharray': '4 3' } : {})));
       }
       const style = { left: x + 'px', top: y + 'px', width: BW + 'px', height: BH + 'px' };
       if (!p) {
         const role = n % 2 === 0 ? 'husband' : 'wife';
-        const cpf = t.primaryParents(child.id);
+        const cpf = shownParents(child);
         box.appendChild(h('div.pbox.blank', { style, title: 'Add this parent', onclick: () => app.addParent(child.id, role) },
           '+ Add ' + t.parentLabel({ sex: t.emptySlotSex(cpf && cpf.family, role) }).toLowerCase()));
         continue;
       }
       const last = Math.floor(Math.log2(n)) === G - 1;
       const hasMore = last && t.primaryParents(p.id);
+      const npf = t.parentFamilies(p.id).length;
+      const lbl = n > 1 ? linkLabel(slots[childN], p, via[childN]) : '';
       const b = h('div.pbox.sex-' + p.sex + (n === 1 ? '.root' : ''), {
         style,
-        onmouseenter: () => showCard(box, p, slots[childN], x, y + BH),
+        onmouseenter: () => showCard(box, p, n > 1 ? via[childN] : null, x, y + BH),
         onmouseleave: hideCard,
         onclick: () => app.go(p.id),
         ondblclick: () => app.go(p.id, 'family'),
         oncontextmenu: (e) => { e.preventDefault(); FT.UI.personMenu(app, p.id, e.clientX, e.clientY); },
       },
-      h('div.n', t.displayName(p), t.meta.homePerson === p.id ? h('span.home-star', ' ★') : null),
+      h('div.n', lbl ? h('span.tagpill.ped-tag', { title: FT.V.pediLabel(via[childN].pedi) + ' parent of ' + t.displayName(slots[childN]) }, lbl) : null,
+        t.displayName(p), t.meta.homePerson === p.id ? h('span.home-star', ' ★') : null),
       h('div.y', boxDetail(t, p, BH)),
-      hasMore ? h('span.more', { title: 'More ancestors' }, '›') : null);
+      hasMore ? h('span.more', { title: 'More ancestors' }, '›') : null,
+      npf > 1 && !last ? h('button.ped-switch', {
+        title: 'Has ' + npf + ' sets of parents. Showing: ' + parentsName(t, shownParents(p)) + '. Click to switch.',
+        onclick: (e) => { e.stopPropagation(); cycleParents(p); },
+        ondblclick: (e) => e.stopPropagation(),
+      }, '⇄ ' + (t.parentFamilies(p.id).findIndex(pf => pf.fam === shownParents(p).fam) + 1) + '/' + npf) : null);
       box.appendChild(b);
     }
 
@@ -94,8 +126,10 @@
     if (!kids.length) side.appendChild(h('div.muted', 'none recorded'));
     for (const c of kids.slice(0, 14)) side.appendChild(h('div', '◂ ', personLink(app, c, { years: false })));
     if (kids.length > 14) side.appendChild(h('div.muted', '+ ' + (kids.length - 14) + ' more'));
-    const sibs = t.siblings(pid).concat(t.halfSiblings(pid).map(x => x.person));
-    if (sibs.length) side.appendChild(h('div.muted', { style: { marginTop: '10px' } }, sibs.length + ' sibling' + (sibs.length > 1 ? 's' : '')));
+    const sibs = t.siblingList(pid);
+    const nStep = sibs.filter(x => x.kind === 'step' || x.kind === 'foster').length, nSib = sibs.length - nStep;
+    const sibText = [nSib ? nSib + ' sibling' + (nSib > 1 ? 's' : '') : '', nStep ? nStep + ' step-sibling' + (nStep > 1 ? 's' : '') : ''].filter(Boolean).join(', ');
+    if (sibs.length) side.appendChild(h('div.muted', { style: { marginTop: '10px' } }, sibText));
     box.appendChild(side);
 
     wrap.appendChild(box);
@@ -103,10 +137,10 @@
 
     // Hover card: fuller birth / marriage / death details, shown just under the box
     let card = null, timer = null;
-    function showCard(host, p, child, x, y) {
+    function showCard(host, p, pf, x, y) {
       hideCard();
       timer = setTimeout(() => {
-        card = h('div.ped-card', { style: { left: (x + 14) + 'px', top: (y - 2) + 'px' } }, cardLines(t, p, child));
+        card = h('div.ped-card', { style: { left: (x + 14) + 'px', top: (y - 2) + 'px' } }, cardLines(t, p, pf));
         host.appendChild(card);
         // Keep it inside the chart: slide it left if it would run off the right edge
         const over = card.offsetLeft + card.offsetWidth - host.clientWidth + 4;
@@ -123,7 +157,13 @@
   function when(e) { return [FT.Dates.display(e.date), e.place].filter(Boolean).join(' - '); }
   const SHORT = { BIRT: 'B', CHR: 'C', BAPM: 'Bp', DEAT: 'D', BURI: 'Bur', CREM: 'Cr' };
 
-  function cardLines(t, p, child) {
+  function parentsName(t, pf) {
+    if (!pf) return 'none';
+    const who = [pf.father, pf.mother].filter(Boolean).map(x => t.displayName(x)).join(' & ') || 'unknown';
+    return who + (FT.V.pediLabel(pf.pedi) ? ' (' + FT.V.pediLabel(pf.pedi).toLowerCase() + ')' : '');
+  }
+
+  function cardLines(t, p, pf) {
     const rows = [];
     const add = (label, text) => rows.push(h('div', h('b', label + ':'), ' ', text));
     const b = t.birth(p), d = t.death(p);
@@ -131,7 +171,7 @@
     // In the chart, the marriage that matters is the one that produced the child to the left.
     // For the person at the centre, list each of their marriages.
     let fams;
-    if (child) { const pf = t.primaryParents(child.id); fams = pf ? [{ family: pf.family, spouse: null }] : []; }
+    if (pf) fams = [{ family: pf.family, spouse: null }];
     else fams = t.spouseFamilies(p.id);
     for (const sf of fams) {
       const m = t.event(sf.family, 'MARR');
@@ -141,6 +181,8 @@
     }
     if (d && (d.date || d.place)) add(SHORT[d.type] || 'D', when(d));
     if (!rows.length) rows.push(h('div.muted', 'No birth, marriage or death details recorded'));
+    const pfs = t.parentFamilies(p.id);
+    if (pfs.length > 1) add('Parents', pfs.map(x => parentsName(t, x)).join('; '));
     rows.push(h('div.hint', 'Click to centre · double-click for family'));
     return rows;
   }

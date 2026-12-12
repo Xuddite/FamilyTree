@@ -176,6 +176,67 @@ test('half-siblings: children of a parent with another partner', () => {
   assert.strictEqual(t.halfSiblings(half)[0].person.id, kid);
 });
 
+test('step links: half-siblings through the shared parent, step-siblings through the step-parent', () => {
+  const { t, dad, kid } = sample();
+  const P = (given, sex) => t.addPerson({ sex: sex || 'F', names: [{ type: 'birth', given, surname: 'X' }] });
+  // Dad remarries; Ann is added to the new family as a step child
+  const stepmum = P('Sue');
+  const fam2 = t.addFamily(dad, stepmum);
+  t.addChild(fam2, kid, 'step');
+  const baby = P('Baby');
+  t.addChild(fam2, baby);
+  // Sue's son from her first marriage
+  const sueEx = P('Rob', 'M');
+  const fam3 = t.addFamily(sueEx, stepmum);
+  const sueSon = P('Sam', 'M');
+  t.addChild(fam3, sueSon);
+
+  const kinds = (id) => Object.fromEntries(t.siblingList(id).map(x => [t.displayName(x.person.id), x.kind + (x.via ? ':' + t.displayName(x.via.id) : '')]));
+  assert.deepStrictEqual(kinds(kid), { 'Baby X': 'half:John Smith', 'Sam X': 'step:Sue X' });
+  assert.deepStrictEqual(kinds(baby), { 'Ann Smith': 'half:John Smith', 'Sam X': 'half:Sue X' });
+  assert.strictEqual(kinds(sueSon)['Ann Smith'], 'step:John Smith');
+  assert.deepStrictEqual(t.siblings(kid), []);
+  assert.strictEqual(t.halfSiblings(kid)[0].parent.id, dad);
+});
+
+test('step-siblings show up even without a step link, and a shared family record means full siblings', () => {
+  const { t, dad, mum, fam, kid } = sample();
+  const P = (given) => t.addPerson({ sex: 'F', names: [{ type: 'birth', given, surname: 'X' }] });
+  const sis = P('Sis'); t.addChild(fam, sis);
+  // a family record with only Mum in it, holding both girls, still makes them full sisters
+  const solo = t.addFamily(null, P('Solo'));
+  const a = P('A'), b = P('B'); t.addChild(solo, a); t.addChild(solo, b);
+  assert.strictEqual(t.siblingList(a)[0].kind, 'full');
+  // Mum's second husband's daughter from his first marriage: Ann's step-sister
+  const h2 = t.addPerson({ sex: 'M', names: [{ type: 'birth', given: 'Hal', surname: 'X' }] });
+  t.addFamily(h2, mum);
+  const f0 = t.addFamily(h2, P('Ex'));
+  const hd = P('Hd'); t.addChild(f0, hd);
+  const list = t.siblingList(kid);
+  assert.deepStrictEqual(list.map(x => x.kind).sort(), ['full', 'step']);
+  assert.strictEqual(list.find(x => x.kind === 'step').via.id, h2);
+  assert.ok(!t.siblingList(kid).some(x => x.person.id === dad));
+});
+
+test('a step-grandparent: mum keeps her birth parents as main, step family is an extra set', () => {
+  const t = new Tree();
+  const P = (given, sex) => t.addPerson({ sex: sex || 'F', names: [{ type: 'birth', given, surname: 'X' }] });
+  const grandma = P('Grandma'), bioDad = P('BioDad', 'M'), grandpa = P('Grandpa', 'M');
+  const fBirth = t.addFamily(bioDad, grandma);
+  const fStep = t.addFamily(grandpa, grandma);
+  const mum = P('Mum');
+  t.addChild(fBirth, mum);
+  t.addChild(fStep, mum, 'step');
+  const pfs = t.parentFamilies(mum);
+  assert.strictEqual(pfs[0].father.id, bioDad);            // birth parents stay the main ones
+  assert.strictEqual(pfs[1].father.id, grandpa);
+  assert.strictEqual(pfs[1].pedi, 'step');
+  // Grandpa's own children with Grandma are Mum's half-siblings (through Grandma)
+  const uncle = P('Uncle', 'M'); t.addChild(fStep, uncle);
+  assert.deepStrictEqual(t.siblingList(mum).map(x => [x.kind, x.via.id]), [['half', grandma]]);
+  assert.ok(Tree.isParentPedi('adopted') && !Tree.isParentPedi('step') && !Tree.isParentPedi('foster'));
+});
+
 test('undo history is capped by memory as well as by steps', () => {
   const { t, kid } = sample();
   const saved = Tree.UNDO_MAX_CHARS;
@@ -214,4 +275,87 @@ test('a privatized copy hides living people but keeps the family links', () => {
   assert.strictEqual(copy.displayName(kid), 'Ann Smith', 'people who have died are unchanged');
   assert.strictEqual(t.displayName(zoe), 'Zoe Smith', 'the real tree is not changed');
   assert.deepStrictEqual(copy.checkLinks(), []);
+});
+
+test('relationship names', () => {
+  const { relationshipTerm: T } = require('../src/js/model.js');
+  assert.strictEqual(T(0, 1, 'F'), 'daughter');
+  assert.strictEqual(T(5, 0, 'M'), '3rd great-grandfather');
+  assert.strictEqual(T(3, 1, 'F'), 'great-aunt');
+  assert.strictEqual(T(1, 2, 'U'), 'nephew or niece');
+  assert.strictEqual(T(2, 2, 'M'), 'first cousin');
+  assert.strictEqual(T(3, 4, 'M'), 'second cousin once removed');
+  assert.strictEqual(T(2, 5, 'M'), 'first cousin 3 times removed');
+  assert.strictEqual(T(1, 1, 'M', { half: true }), 'half-brother');
+  assert.strictEqual(T(3, 3, 'F', { prefix: 'step' }), 'step second cousin');
+  assert.strictEqual(T(2, 0, 'M', { prefix: 'step' }), 'step-grandfather');
+});
+
+test('how two people are related: blood, step, in-law', () => {
+  const t = new Tree();
+  const P = (given, sex) => t.addPerson({ sex: sex || 'F', names: [{ type: 'birth', given, surname: 'X' }] });
+  const kids = (fam, ...ids) => ids.forEach(id => t.addChild(fam, id));
+  // Grandma's first husband (my mum's dad) died; she married Grandpa, who raised Mum
+  const grandma = P('Grandma'), bioDad = P('BioDad', 'M'), grandpa = P('Grandpa', 'M');
+  const fBirth = t.addFamily(bioDad, grandma), fStep = t.addFamily(grandpa, grandma);
+  const mum = P('Mum'); t.addChild(fBirth, mum); t.addChild(fStep, mum, 'step');
+  const dad = P('Dad', 'M'); const fMe = t.addFamily(dad, mum);
+  const me = P('Me', 'M'); const sis = P('Sis'); kids(fMe, me, sis);
+  // Grandpa's parents, his sister, her daughter and the daughter's children
+  const ggpa = P('GGpa', 'M'), ggma = P('GGma'); const fGG = t.addFamily(ggpa, ggma); kids(fGG, grandpa);
+  const greatAunt = P('GreatAunt'); kids(fGG, greatAunt);
+  const gaFam = t.addFamily(P('GAHusband', 'M'), greatAunt);
+  const cousinMum = P('CousinMum'); kids(gaFam, cousinMum);
+  const cmFam = t.addFamily(P('CMHusband', 'M'), cousinMum);
+  const cousin = P('Cousin', 'M'); kids(cmFam, cousin);
+  const cousinKid = P('CousinKid'); kids(t.addFamily(cousin, null), cousinKid);
+
+  let r = t.relationship(me, cousin);
+  assert.strictEqual(r.kind, 'step');
+  assert.strictEqual(r.blood, false);
+  assert.strictEqual(r.term, 'step second cousin');
+  assert.deepStrictEqual(r.steps.map(s => [s.parent.id, s.child.id, s.link]), [[grandpa, mum, 'step']]);
+  assert.strictEqual(t.relationship(me, cousinKid).term, 'step second cousin once removed');
+  assert.strictEqual(t.relationship(me, grandpa).term, 'step-grandfather');
+  assert.strictEqual(t.relationship(me, greatAunt).term, 'step-great-aunt');
+  // Blood relatives stay blood
+  r = t.relationship(me, bioDad);
+  assert.strictEqual(r.kind, 'blood');
+  assert.strictEqual(r.term, 'grandfather');
+  assert.strictEqual(t.relationship(me, sis).term, 'sister');
+  assert.strictEqual(t.relationship(sis, me).term, 'brother');
+  assert.strictEqual(t.relationship(grandma, me).term, 'grandson');
+  // Spouse and in-laws
+  assert.strictEqual(t.relationship(mum, dad).term, 'husband');
+  const dadsSis = P('Aunt'); const fDadP = t.addFamily(P('DadsDad', 'M'), P('DadsMum')); kids(fDadP, dad, dadsSis);
+  assert.strictEqual(t.relationship(me, dadsSis).term, 'aunt');
+  assert.strictEqual(t.relationship(mum, dadsSis).term, 'sister-in-law');
+  assert.strictEqual(t.relationship(dadsSis, mum).term, 'sister-in-law');
+  assert.strictEqual(t.relationship(grandma, dad).term, 'son-in-law');
+  assert.strictEqual(t.relationship(mum, t.primaryParents(dad).father.id).term, 'father-in-law');
+  // Not related at all
+  const stranger = P('Stranger');
+  assert.deepStrictEqual([t.relationship(me, stranger).kind, t.relationship(me, stranger).term], ['none', null]);
+});
+
+test('relationship: half relations, and a step-parent by marriage alone', () => {
+  const { t, dad, mum, kid } = sample();
+  const P = (given, sex) => t.addPerson({ sex: sex || 'F', names: [{ type: 'birth', given, surname: 'X' }] });
+  const mum2 = P('Mum2'); const f2 = t.addFamily(dad, mum2);
+  const halfBro = P('HalfBro', 'M'); t.addChild(f2, halfBro);
+  let r = t.relationship(kid, halfBro);
+  assert.strictEqual(r.term, 'half-brother');
+  assert.strictEqual(r.blood, true);
+  // Dad's second wife: never linked to Ann as a parent, but married to her father
+  r = t.relationship(kid, mum2);
+  assert.strictEqual(r.term, 'step-mother');
+  assert.strictEqual(r.steps[0].link, 'marriage');
+  assert.strictEqual(r.steps[0].through.id, dad);
+  // Mum2's daughter from another marriage
+  const sd = P('StepSis'); t.addChild(t.addFamily(P('Other', 'M'), mum2), sd);
+  assert.strictEqual(t.relationship(kid, sd).term, 'step-sister');
+  // A child in a family record with only one parent entered is still a full sibling
+  const solo = t.addFamily(null, mum);
+  const a = P('A'), b = P('B'); t.addChild(solo, a); t.addChild(solo, b);
+  assert.strictEqual(t.relationship(a, b).term, 'sister');
 });
