@@ -51,10 +51,6 @@ test('imports the AQ file', { skip: !have && 'AQ export not found' }, () => {
   const links = Object.values(data.people).reduce((n, p) => n + p.media.length, 0) + Object.values(data.families).reduce((n, f) => n + f.media.length, 0);
   assert.strictEqual(links, (text.match(/^1 OBJE/gm) || []).length, 'photo links');
   assert.strictEqual(report.photos, new Set(text.match(/^2 FILE .*/gm) || []).size, 'photos');
-  assert.strictEqual(t.displayName('I1'), 'Thomas Edward Hartley');
-  assert.strictEqual(t.person('I1').nick, 'Tom');
-  assert.strictEqual(t.displayName('I132'), 'William Carver III');
-  assert.strictEqual(t.person('I132').title, '');
   const div = Object.values(data.families).filter(f => f.events.some(e => e.type === 'DIV'));
   const famDivs = roots => roots.filter(r => r.tag === 'FAM' && r.children.some(c => c.tag === 'DIV')).length;
   assert.strictEqual(div.length, famDivs(parseLines(text)));
@@ -94,6 +90,18 @@ test('GEDCOM -> tree -> GEDCOM keeps everything, photos included', { skip: !have
     return JSON.stringify(d, null, 1).replace(/"(changed|created|modified)": "[^"]*"/g, '');
   };
   assert.strictEqual(canon(again), canon(t2));
+});
+
+test('AQ names: nickname read, and a suffix written as NSFX plus TITL is not kept as a title', () => {
+  const ged = ['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '1 CHAR UTF-8',
+    '0 @I1@ INDI', '1 NAME Thomas Edward /Hartley/', '2 GIVN Thomas Edward', '2 SURN Hartley', '2 NICK Tom', '1 SEX M',
+    '0 @I2@ INDI', '1 NAME William /Carver/', '2 GIVN William', '2 SURN Carver', '2 NSFX III', '1 TITL III', '1 SEX M',
+    '0 TRLR'].join('\n');
+  const t = new Tree(importGedcom(ged).data);
+  assert.strictEqual(t.displayName('I1'), 'Thomas Edward Hartley');
+  assert.strictEqual(t.person('I1').nick, 'Tom');
+  assert.strictEqual(t.displayName('I2'), 'William Carver III');
+  assert.strictEqual(t.person('I2').title, '');
 });
 
 test('long notes are split and rejoined', () => {
