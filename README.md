@@ -1,6 +1,15 @@
 # FamilyTree
 
-A free, standalone family tree editor for Windows. Your tree is saved as a standard **GEDCOM** (`.ged`) file on your own computer, so it works with other genealogy programs and never gets locked into one app or uploaded anywhere.
+**A free, lightweight family tree editor for Windows.**
+
+FamilyTree does one job and keeps it simple: no account, no subscription, no cloud and no database to set up. Install it, open a tree and start editing. Your tree is saved as a standard **GEDCOM** (`.ged`) file on your own computer, so it works with other genealogy programs and never gets locked into one app or uploaded anywhere.
+
+## Why lightweight?
+
+- **Just one file:** your whole tree is a single `.ged` file you can copy, back up or email
+- **Nothing to sign up for:** no login, no internet connection needed, no ads
+- **Simple to learn:** the views and edit windows you need, without a maze of menus
+- **Quick to start:** opens straight to your tree
 
 ## Download and install
 
