@@ -156,7 +156,10 @@
           h('td', { style: { width: '9%' } }, i === 0 ? [h('div.cap', 'Prefix'), field('prefix', 'Dr, Rev…')] : null),
           ...(n.surnameFirst ? [surname, flip, given] : [given, flip, surname]),
           h('td', { style: { width: '10%' } }, h('div.cap', 'Suffix'), field('suffix', 'Jr, III…')),
-          h('td', { style: { width: '30px', verticalAlign: 'bottom' } }, i === 0 ? null : h('button.iconbtn.del', { type: 'button', title: 'Remove this name', onclick: () => { names.splice(i, 1); drawNames(); } }, '✕'))));
+          h('td', { style: { width: '1%', whiteSpace: 'nowrap', verticalAlign: 'bottom' } }, i === 0 ? null : [
+            h('button.iconbtn', { type: 'button', title: 'Move this name up', disabled: i <= 1, onclick: () => { names.splice(i - 1, 0, names.splice(i, 1)[0]); drawNames(); } }, '▲'),
+            h('button.iconbtn', { type: 'button', title: 'Move this name down', disabled: i >= names.length - 1, onclick: () => { names.splice(i + 1, 0, names.splice(i, 1)[0]); drawNames(); } }, '▼'),
+            h('button.iconbtn.del', { type: 'button', title: 'Remove this name', onclick: () => { names.splice(i, 1); drawNames(); } }, '✕')])));
       });
       namesWrap.append(h('table.edit.names', tb),
         h('button.btn.small', { type: 'button', style: { marginTop: '4px' }, onclick: () => { names.push({ type: 'aka', given: '', surname: '' }); drawNames(); } }, '+ Other name (married, also known as, phonetic, romanized…)'));
@@ -176,7 +179,7 @@
     const notes = notesEditor(src.notes || []);
 
     const el = h('div',
-      h('div.form-sec', h('h4', 'Names'), namesWrap,
+      h('div.form-sec', { 'data-sec': 'names' }, h('h4', 'Names'), namesWrap,
         h('div.form-row', { style: { marginTop: '8px' } },
           h('label.lab', 'Sex'), sexSel,
           h('label.lab', { style: { marginLeft: '12px' } }, 'Nickname'), nick,
@@ -185,9 +188,9 @@
           h('label.lab', { title: 'Your own reference number for this person (GEDCOM REFN)' }, 'ID #'), refn,
           h('label.lab', { style: { marginLeft: '12px', minWidth: 0 } }, 'FamilySearch ID'), fsid,
           h('label.lab', { style: { marginLeft: '12px', minWidth: 0 }, title: 'Separate tags with commas' }, 'Tags'), tags)),
-      h('div.form-sec', h('h4', 'Events'), evs.el),
-      h('div.form-sec', h('h4', 'Notes'), notes.el),
-      h('div.form-sec.minor', h('h4', 'More details'),
+      h('div.form-sec', { 'data-sec': 'events' }, h('h4', 'Events'), evs.el),
+      h('div.form-sec', { 'data-sec': 'notes' }, h('h4', 'Notes'), notes.el),
+      h('div.form-sec.minor', { 'data-sec': 'more' }, h('h4', 'More details'),
         h('div.form-row', h('label.lab', 'Physical description'), descr),
         h('div.form-row',
           h('label.lab', { title: 'A title of nobility or office (GEDCOM TITL). Put Dr, Rev and so on in the name prefix.' }, 'Title'), title,

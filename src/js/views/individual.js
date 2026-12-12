@@ -10,6 +10,10 @@
     const pid = app.current;
     const p = t.person(pid);
     const editing = app._indEdit === pid;
+    // Every panel with editable details has the same small Edit button; it opens the
+    // edit form at that panel's section (the big Edit at the top opens it from the start).
+    const startEdit = (sec) => { app._indEdit = pid; app._indEditSec = sec || null; app.render(); };
+    const editBtn = (sec, label) => h('button.btn.small', { onclick: () => startEdit(sec) }, label || 'Edit');
 
     const n = t.primaryName(p);
     const first = (s) => Array.from((s || '').trim())[0] || '';
@@ -23,7 +27,7 @@
       h('div.muted', [{ M: 'Male', F: 'Female', X: 'Intersex / other' }[p.sex] || 'Sex unknown', t.lifespan(p), 'ID ' + pid].filter(Boolean).join(' · '),
         p.nick ? ' · known as “' + p.nick + '”' : '')),
       h('div.tools', { style: { marginLeft: 'auto' } },
-        editing ? null : h('button.btn.primary', { onclick: () => { app._indEdit = pid; app.render(); } }, 'Edit'),
+        editing ? null : h('button.btn.primary', { onclick: () => startEdit(null) }, 'Edit'),
         h('button.btn', { title: 'More actions', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); FT.UI.personMenu(app, pid, r.left, r.bottom + 4); } }, '⋯'))));
 
     if (editing) {
@@ -39,6 +43,13 @@
         h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '10px' } },
           h('button.btn', { onclick: () => { app._indEdit = null; app.render(); } }, 'Cancel'),
           h('button.btn.primary', { onclick: save }, 'Save changes'))));
+      const sec = app._indEditSec && form.el.querySelector('[data-sec="' + app._indEditSec + '"]');
+      app._indEditSec = null;
+      if (sec) setTimeout(() => {
+        sec.scrollIntoView({ block: 'start' });
+        const f = sec.querySelector('input, textarea, select:not([disabled])');
+        if (f) f.focus({ preventScroll: true });
+      }, 0);
       return;
     }
 
@@ -64,7 +75,7 @@
     };
     evs.forEach(x => { x.k = keyOf(x.e); });
     evs.sort((a, b2) => (a.k === b2.k ? 0 : a.k < b2.k ? -1 : 1) || (a.own === b2.own ? (a.i || 0) - (b2.i || 0) : a.own ? -1 : 1));
-    left.appendChild(h('div.panel', h('h3', 'Events', h('button.btn.small', { onclick: () => { app._indEdit = pid; app.render(); } }, 'Edit')),
+    left.appendChild(h('div.panel', h('h3', 'Events', editBtn('events')),
       evs.length ? h('table.grid', { style: { border: 0 } }, h('tbody', evs.map(({ e, fam }) => h('tr',
         h('td', { style: { whiteSpace: 'nowrap', fontWeight: 500 } }, FT.eventLabel(e)),
         h('td', { style: { whiteSpace: 'nowrap' } }, Dates.display(e.date) || h('span.muted', '—')),
@@ -77,15 +88,25 @@
     // ---- Other names
     const others = p.names.filter(x => x !== n);
     if (others.length || p.nick) {
-      left.appendChild(h('div.panel', h('h3', 'Other names'),
+      left.appendChild(h('div.panel', h('h3', 'Other names', editBtn('names')),
         p.nick ? h('div.rel', h('span.lbl', 'Nickname'), p.nick) : null,
-        others.map(o => h('div.rel', h('span.lbl', FT.NAME_TYPES[o.type] || o.type),
-          FT.formatName(o)))));
+        others.map((o, i) => h('div.rel', h('span.lbl', FT.NAME_TYPES[o.type] || o.type),
+          FT.formatName(o),
+          others.length > 1 ? h('span.name-order',
+            h('button.iconbtn', { title: 'Move this name up', disabled: i === 0, onclick: () => moveName(o, others[i - 1]) }, '▲'),
+            h('button.iconbtn', { title: 'Move this name down', disabled: i === others.length - 1, onclick: () => moveName(o, others[i + 1]) }, '▼')) : null))));
+    }
+    // Swap two of the other names (the main name stays where it is); undoable like any edit
+    function moveName(a, b2) {
+      const names = p.names.slice();
+      const ia = names.indexOf(a), ib = names.indexOf(b2);
+      names[ia] = b2; names[ib] = a;
+      t.updatePerson(pid, { names });
     }
 
     // ---- Less important details (AQ keeps these on its "More" tab)
     if (p.description || p.neverMarried || p.title) {
-      left.appendChild(h('div.panel', h('h3', 'More details'),
+      left.appendChild(h('div.panel', h('h3', 'More details', editBtn('more')),
         p.title ? h('div.rel', h('span.lbl', 'Title'), p.title) : null,
         p.neverMarried ? h('div.rel', h('span.lbl', 'Marital status'), 'Never married') : null,
         p.description ? h('div.rel', h('span.lbl', 'Description'), h('span.notes-text', p.description)) : null));
@@ -99,7 +120,7 @@
         h('div.photo-cap', i === 0 ? h('span.tagpill', { style: { marginLeft: 0 } }, 'main') : null, ' ', ph.rec.title || '')))) : h('div.muted', 'No photos yet.')));
 
     // ---- Notes
-    left.appendChild(h('div.panel', h('h3', 'Notes', h('button.btn.small', { onclick: () => { app._indEdit = pid; app.render(); } }, p.notes.length ? 'Edit' : 'Add')),
+    left.appendChild(h('div.panel', h('h3', 'Notes', editBtn('notes', p.notes.length ? 'Edit' : 'Add')),
       p.notes.length ? p.notes.map(x => h('div.notes-text', { style: { marginBottom: '8px' } }, x)) : h('div.muted', 'No notes.')));
 
     // ---- Parents

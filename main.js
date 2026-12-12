@@ -5,6 +5,8 @@
  * then writes to a temporary file and swaps it in, so a crash can't leave a half-written tree.
  * Photos added to a tree are copied into a "media" folder beside the tree file, and shown through the
  * ftmedia: address, which can only read picture files (never anything else on the computer).
+ * Unsaved changes are copied to a recovery file every minute, so they can be restored after a crash or power cut.
+ * Problems are written to a log file (Help > Show log file).
  * The program never connects to the internet.
  */
 'use strict';
@@ -64,7 +66,7 @@ function loadSettings() {
   try { return JSON.parse(fs.readFileSync(settingsPath(), 'utf8')); } catch (e) { return { recent: [] }; }
 }
 function saveSettings(s) {
-  try { fs.mkdirSync(path.dirname(settingsPath()), { recursive: true }); fs.writeFileSync(settingsPath(), JSON.stringify(s, null, 2)); } catch (e) { /* not critical */ }
+  try { fs.mkdirSync(path.dirname(settingsPath()), { recursive: true }); writeDurably(settingsPath(), JSON.stringify(s, null, 2)); } catch (e) { /* not critical */ }
 }
 let settings = { recent: [] };
 function rememberFile(file) {
@@ -74,14 +76,43 @@ function rememberFile(file) {
   buildMenu();
 }
 
+// ---------- error log ----------
+const logPath = () => path.join(app.getPath('userData'), 'logs', 'familytree.log');
+function logError(where, msg) {
+  try {
+    const f = logPath();
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    if (fs.existsSync(f) && fs.statSync(f).size > 1e6) fs.renameSync(f, f.replace(/\.log$/, '.old.log')); // keep it small
+    fs.appendFileSync(f, `${new Date().toISOString()} [${where}] ${String(msg).slice(0, 4000)}\n`);
+  } catch (e) { /* nowhere left to report it */ }
+}
+process.on('uncaughtException', (e) => logError('main', (e && e.stack) || e));
+process.on('unhandledRejection', (e) => logError('main', (e && e.stack) || e));
+ipcMain.on('logError', (e, msg) => logError('window', msg));
+function showLog() {
+  const f = logPath();
+  if (fs.existsSync(f)) shell.showItemInFolder(f);
+  else dialog.showMessageBox(win, { title: 'Log file', message: 'No problems have been recorded.', detail: 'If something goes wrong, the details are written to:\n' + f });
+}
+
+// ---------- which files the window may save to ----------
+// Only files that were opened, or chosen in a Save dialog, by this program: the window can't name any other file.
+const allowed = new Set();
+const fileKey = (f) => path.resolve(f).toLowerCase();
+function allow(f) { if (f) allowed.add(fileKey(f)); }
+const isAllowed = (f) => !!f && allowed.has(fileKey(f));
+const TREE_EXT = /\.(ged|gedcom|ftree)$/i;
+
 function fileArg(argv) {
-  return argv.slice(1).find(a => /\.(ged|gedcom|ftree)$/i.test(a) && fs.existsSync(a)) || null;
+  return argv.slice(1).find(a => TREE_EXT.test(a) && fs.existsSync(a)) || null;
 }
 
 // ---------- files ----------
 function readTree(file) {
+  if (!file || !TREE_EXT.test(file)) return { error: 'Not a family tree file: ' + file };
   try {
     const text = fs.readFileSync(file, 'utf8');
+    allow(file);
     rememberFile(file);
     return { path: file, text };
   } catch (e) {
@@ -94,24 +125,68 @@ function stamp() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
+/** Write a file so a power cut can't leave it empty or half-written: write a temporary copy,
+ * make Windows put it physically on the disk, then swap it in. */
+function writeDurably(file, data) {
+  const tmp = file + '.saving';
+  const fd = fs.openSync(tmp, 'w');
+  try { fs.writeSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  fs.renameSync(tmp, file);
+}
+
+/** Copy file into dir as "<name> <date time>.ged", keeping only the newest KEEP_BACKUPS copies. Returns the copy's path. */
+function keepCopy(file, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const base = path.basename(file, path.extname(file));
+  const copy = path.join(dir, `${base} ${stamp()}${path.extname(file)}`);
+  fs.copyFileSync(file, copy);
+  const mine = fs.readdirSync(dir).filter(f => f.startsWith(base + ' ') && f.endsWith(path.extname(file))).sort();
+  for (const old of mine.slice(0, Math.max(0, mine.length - KEEP_BACKUPS))) {
+    try { fs.unlinkSync(path.join(dir, old)); } catch (e) { /* ignore */ }
+  }
+  return copy;
+}
+
+/** Save: back up the previous version beside the file, write the new one safely, then (if chosen)
+ * put a copy in the second backup folder, e.g. on OneDrive or a USB drive. */
 function writeWithBackup(file, text) {
-  let backup = null;
-  if (fs.existsSync(file)) {
-    const dir = path.join(path.dirname(file), 'ftree-backups');
-    fs.mkdirSync(dir, { recursive: true });
-    const base = path.basename(file, path.extname(file));
-    backup = path.join(dir, `${base} ${stamp()}${path.extname(file)}`);
-    fs.copyFileSync(file, backup);
-    // keep the newest backups only
-    const mine = fs.readdirSync(dir).filter(f => f.startsWith(base + ' ') && f.endsWith(path.extname(file))).sort();
-    for (const old of mine.slice(0, Math.max(0, mine.length - KEEP_BACKUPS))) {
-      try { fs.unlinkSync(path.join(dir, old)); } catch (e) { /* ignore */ }
+  const backup = fs.existsSync(file) ? keepCopy(file, path.join(path.dirname(file), 'ftree-backups')) : null;
+  writeDurably(file, text);
+  let backupWarning = null;
+  if (settings.backupDir) {
+    try { keepCopy(file, settings.backupDir); } catch (e) {
+      logError('backup', e.message);
+      backupWarning = 'Saved, but the copy to your second backup folder failed: ' + e.message;
     }
   }
-  const tmp = file + '.saving';
-  fs.writeFileSync(tmp, text, 'utf8');
-  fs.renameSync(tmp, file);
-  return backup;
+  return { backup, backupWarning };
+}
+
+async function chooseBackupDir() {
+  const now = settings.backupDir;
+  const r = await dialog.showMessageBox(win, { title: 'Second backup folder', type: 'question',
+    message: now ? 'Every save is also copied to:\n' + now : 'Every save can also be copied to a second folder.',
+    detail: 'Choose a folder on another drive, a USB stick or a cloud folder such as OneDrive, so your tree survives if this computer\'s disk fails.',
+    buttons: now ? ['Choose another folder…', 'Turn off', 'Cancel'] : ['Choose folder…', 'Cancel'], cancelId: now ? 2 : 1, defaultId: 0 });
+  if (r.response === 0) {
+    const d = await dialog.showOpenDialog(win, { title: 'Second backup folder', defaultPath: now || app.getPath('documents'), properties: ['openDirectory', 'createDirectory'] });
+    if (d.canceled || !d.filePaths.length) return;
+    settings.backupDir = d.filePaths[0];
+  } else if (now && r.response === 1) delete settings.backupDir;
+  else return;
+  saveSettings(settings);
+  buildMenu();
+}
+
+// ---------- recovery of unsaved changes ----------
+const recoveryDir = () => path.join(app.getPath('userData'), 'recovery');
+const recoveryFiles = () => ({ tree: path.join(recoveryDir(), 'unsaved.ged'), info: path.join(recoveryDir(), 'unsaved.json') });
+function clearRecovery() {
+  for (const f of Object.values(recoveryFiles())) try { fs.unlinkSync(f); } catch (e) { /* not there */ }
+}
+function readRecoveryInfo() {
+  const r = recoveryFiles();
+  try { return fs.existsSync(r.tree) ? JSON.parse(fs.readFileSync(r.info, 'utf8')) : null; } catch (e) { return null; }
 }
 
 const OPEN_FILTER = [{ name: 'Family tree (GEDCOM or .ftree)', extensions: ['ged', 'gedcom', 'ftree'] }, { name: 'All files', extensions: ['*'] }];
@@ -133,16 +208,18 @@ ipcMain.handle('openDialog', async () => {
 });
 ipcMain.handle('openPath', (e, file) => readTree(file));
 ipcMain.handle('save', (e, file, text) => {
+  if (!isAllowed(file)) throw new Error('This file was not opened here. Use "Save as…" to choose where to save it.');
   checkTree(text);
-  const backup = writeWithBackup(file, text);
+  const r = writeWithBackup(file, text);
   rememberFile(file);
-  return { path: file, backup };
+  return { path: file, ...r };
 });
 ipcMain.handle('saveAsDialog', async (e, name, text) => {
   const r = await dialog.showSaveDialog(win, { title: 'Save family tree', defaultPath: path.join(defaultDir(), name), filters: TREE_FILTER });
   if (r.canceled) return null;
   checkTree(text);
-  const backup = writeWithBackup(r.filePath, text);
+  const saved = writeWithBackup(r.filePath, text);
+  allow(r.filePath);
   // Saved into another folder: bring the photos along, so "media/..." still finds them
   try {
     const from = treeFile && path.join(path.dirname(treeFile), 'media'), to = path.join(path.dirname(r.filePath), 'media');
@@ -153,7 +230,7 @@ ipcMain.handle('saveAsDialog', async (e, name, text) => {
   } catch (err) { /* the tree is saved; photos can be found again with "Find file…" */ }
   treeFile = r.filePath;
   rememberFile(r.filePath);
-  return { path: r.filePath, backup };
+  return { path: r.filePath, ...saved };
 });
 ipcMain.handle('importDialog', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Import GEDCOM', defaultPath: defaultDir(), filters: GED_FILTER, properties: ['openFile'] });
@@ -181,9 +258,10 @@ ipcMain.handle('printToPDF', async (e, name) => {
   shell.openPath(r.filePath);
   return { path: r.filePath };
 });
-ipcMain.on('setTreePath', (e, p) => { treeFile = p || null; });
+ipcMain.on('setTreePath', (e, p) => { treeFile = isAllowed(p) ? p : null; });
 ipcMain.handle('addPhotos', async (e, base, many) => {
   if (!base) return { error: 'Save the tree first.' };
+  if (!isAllowed(base)) return { error: 'Save the tree first (use "Save as…").' };
   const r = await dialog.showOpenDialog(win, { title: many ? 'Add photos' : 'Choose the photo file', defaultPath: app.getPath('pictures'),
     filters: [{ name: 'Pictures', extensions: PICTURES }], properties: many ? ['openFile', 'multiSelections'] : ['openFile'] });
   if (r.canceled || !r.filePaths.length) return null;
@@ -194,9 +272,30 @@ ipcMain.handle('openPhoto', (e, base, fp) => {
   if (!p || !fs.existsSync(p)) return 'The photo file was not found' + (p ? ': ' + p : '.');
   return shell.openPath(p);
 });
+ipcMain.on('saveRecovery', (e, text, info) => {
+  try {
+    checkTree(text);
+    const r = recoveryFiles();
+    fs.mkdirSync(recoveryDir(), { recursive: true });
+    writeDurably(r.tree, text);
+    writeDurably(r.info, JSON.stringify({ path: treeFile, title: (info && info.title) || '', newName: (info && info.newName) || null, time: Date.now() }));
+  } catch (err) { logError('recovery', err.message); }
+});
+ipcMain.on('clearRecovery', () => clearRecovery());
+ipcMain.handle('getRecovery', () => readRecoveryInfo());
+ipcMain.handle('restoreRecovery', () => {
+  const info = readRecoveryInfo();
+  if (!info) return null;
+  try {
+    const text = fs.readFileSync(recoveryFiles().tree, 'utf8');
+    const p = info.path && fs.existsSync(path.dirname(info.path)) ? info.path : null;
+    allow(p);
+    return { text, path: p, newName: info.newName };
+  } catch (err) { logError('recovery', err.message); return { error: 'The unsaved changes could not be read: ' + err.message }; }
+});
 ipcMain.on('setTitle', (e, t) => { if (win) win.setTitle(t); });
 ipcMain.on('setDirty', (e, d) => { dirty = !!d; if (win) win.setDocumentEdited(dirty); });
-ipcMain.on('closeNow', () => { allowClose = true; if (win) win.close(); });
+ipcMain.on('closeNow', () => { allowClose = true; clearRecovery(); if (win) win.close(); });
 
 // ---------- menus ----------
 function send(cmd, arg) { if (win) win.webContents.send('menu', cmd, arg); }
@@ -212,6 +311,7 @@ function buildMenu() {
       { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
       { label: 'Save as…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('saveAs') },
       { label: 'Show backups folder', click: () => { if (settings.lastFile) shell.openPath(path.join(path.dirname(settings.lastFile), 'ftree-backups')); } },
+      { label: settings.backupDir ? 'Second backup folder (on)…' : 'Second backup folder…', click: () => chooseBackupDir() },
       { type: 'separator' },
       { label: 'Export (choose GEDCOM version)…', click: () => send('exportGedcom') },
       { type: 'separator' },
@@ -254,7 +354,7 @@ function buildMenu() {
       { role: 'togglefullscreen' },
       ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }, { role: 'reload' }]),
     ] },
-    { label: '&Help', submenu: [{ label: 'About FamilyTree', click: () => send('about') }] },
+    { label: '&Help', submenu: [{ label: 'Show log file', click: () => showLog() }, { type: 'separator' }, { label: 'About FamilyTree', click: () => send('about') }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -284,6 +384,8 @@ function createWindow() {
   // Stay offline and inside the program: no navigation or pop-up windows
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('render-process-gone', (e, d) => logError('window', 'The window stopped: ' + d.reason + ' (exit code ' + d.exitCode + ')'));
+  win.webContents.on('unresponsive', () => logError('window', 'The window stopped responding'));
 
   win.on('close', (e) => {
     settings.maximized = win.isMaximized();
@@ -292,7 +394,7 @@ function createWindow() {
     if (dirty && !allowClose) {
       e.preventDefault();
       win.webContents.send('close-request');
-    }
+    } else clearRecovery(); // closing with nothing unsaved
   });
   win.on('closed', () => { win = null; });
 }

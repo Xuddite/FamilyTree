@@ -1,7 +1,7 @@
 /* preload.js — the only bridge between the screens and the computer.
  * The page gets these few functions and nothing else (no general file or system access). */
 'use strict';
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('ftNative', {
   openDialog: () => ipcRenderer.invoke('openDialog'),
@@ -19,6 +19,12 @@ contextBridge.exposeInMainWorld('ftNative', {
   openPhoto: (base, file) => ipcRenderer.invoke('openPhoto', base, file),
   setDirty: (d) => ipcRenderer.send('setDirty', d),
   closeNow: () => ipcRenderer.send('closeNow'),
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file) || null; } catch (e) { return null; } },
+  logError: (msg) => ipcRenderer.send('logError', String(msg)),
+  saveRecovery: (text, info) => ipcRenderer.send('saveRecovery', text, info),
+  clearRecovery: () => ipcRenderer.send('clearRecovery'),
+  getRecovery: () => ipcRenderer.invoke('getRecovery'),
+  restoreRecovery: () => ipcRenderer.invoke('restoreRecovery'),
   onMenu: (cb) => ipcRenderer.on('menu', (e, cmd, arg) => cb(cmd, arg)),
   onCloseRequest: (cb) => ipcRenderer.on('close-request', () => cb()),
 });

@@ -120,7 +120,26 @@
     setTitle(t) { document.title = t; if (native) native.setTitle(t); },
     setDirty(d) { if (native) native.setDirty(d); },
     async printToPDF(name) { if (native) return native.printToPDF(name); root.print(); return null; },
+
+    /** The full path of a file dragged onto the window (null outside the Windows program). */
+    pathForFile(file) { return native ? native.pathForFile(file) : null; },
+    logError(msg) { if (native) native.logError(msg); },
+
+    // ---------- recovery of unsaved changes (see main.js) ----------
+    saveRecovery(text, info) { if (native) native.saveRecovery(text, info); },
+    clearRecovery() { if (native) native.clearRecovery(); },
+    async recovery() { return native ? native.getRecovery() : null; },
+    async restoreRecovery() { return native ? native.restoreRecovery() : null; },
   };
+
+  // Anything that goes wrong in the window is also written to the log file (Help > Show log file)
+  if (native) {
+    const describe = (x) => (x && x.stack) || (x && typeof x === 'object' ? (() => { try { return JSON.stringify(x); } catch (e) { return String(x); } })() : String(x));
+    const origError = console.error.bind(console);
+    console.error = (...args) => { origError(...args); native.logError(args.map(describe).join(' ')); };
+    root.addEventListener('error', (e) => native.logError(describe(e.error || e.message)));
+    root.addEventListener('unhandledrejection', (e) => native.logError('Unhandled: ' + describe(e.reason)));
+  }
 
   FT.Storage = Storage;
 })(window);

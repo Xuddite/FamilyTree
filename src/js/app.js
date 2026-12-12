@@ -32,13 +32,57 @@
       try { this.viewState = JSON.parse(localStorage.getItem('ft.viewState') || '{}'); } catch (e) { this.viewState = {}; }
       const lastView = localStorage.getItem('ft.view');
       if (VIEW_ORDER.includes(lastView)) this.view = lastView;
-      let opened = false;
-      try {
+      let opened = await this.offerRecovery();
+      setInterval(() => this.writeRecovery(), 60000);
+      if (!opened) try {
         const s = await Storage.startup();
         if (s && s.text) { this.load(s.text, s.path); opened = true; }
         else if (s && s.error) toast(s.error, true);
       } catch (e) { toast('Could not reopen the last file: ' + e.message, true); }
       if (!opened) this.render();
+    },
+
+    // ---------- recovery of unsaved changes ----------
+    /** Every minute while there are unsaved changes, keep a copy the program can restore after a crash or power cut. */
+    writeRecovery() {
+      const t = this.tree;
+      if (!Storage.isNative) return;
+      if (t && t.dirty) {
+        if (this._recoveredSeq === this._changeSeq) return; // nothing new since the last copy
+        try { Storage.saveRecovery(FT.Gedcom7.exportGedcom7(t), { title: t.meta.title, newName: this.newName }); }
+        catch (e) { console.error('Could not keep a recovery copy:', e); return; }
+        this._recoveredSeq = this._changeSeq;
+        this._hasRecovery = true;
+      } else if (this._hasRecovery) {
+        Storage.clearRecovery();
+        this._hasRecovery = false;
+        this._recoveredSeq = null;
+      }
+    },
+
+    /** At start-up: if the program closed without saving last time, offer to bring those changes back. */
+    async offerRecovery() {
+      const info = await Storage.recovery();
+      if (!info) return false;
+      const when = new Date(info.time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+      const r = await choose('Restore unsaved changes?',
+        `FamilyTree closed without saving your latest changes to "${info.title || 'your tree'}" (last copied ${when}).\n\nRestore them? You can then look them over and save.`,
+        [{ key: 'discard', label: 'Throw them away', danger: true }, { key: 'restore', label: 'Restore', primary: true }]);
+      if (r === 'discard') { Storage.clearRecovery(); return false; }
+      if (r !== 'restore') return false; // closed without choosing: leave the copy alone for now
+      const rec = await Storage.restoreRecovery();
+      if (!rec || rec.error || !rec.text || !this.load(rec.text, rec.path)) {
+        toast((rec && rec.error) || 'The unsaved changes could not be restored. They are still kept in the recovery folder.', true);
+        return false;
+      }
+      this.newName = rec.path ? null : (rec.newName || null);
+      this.tree.dirty = true;
+      Storage.setDirty(true);
+      this._hasRecovery = true;
+      this._recoveredSeq = this._changeSeq;
+      this.render();
+      toast('Unsaved changes restored. Save to keep them.');
+      return true;
     },
 
     buildChrome() {
@@ -147,9 +191,15 @@
         e.preventDefault();
         const f = e.dataTransfer.files[0];
         if (!f) return;
-        const text = await f.text();
         if (!(await this.confirmDiscard())) return;
-        this.load(text, f.path || f.name);
+        // In the Windows program, open it from disk so Save writes back to that file
+        const full = Storage.pathForFile(f);
+        if (full) {
+          const r = await Storage.openPath(full);
+          if (r && r.text) this.load(r.text, r.path); else if (r && r.error) toast(r.error, true);
+          return;
+        }
+        this.load(await f.text(), Storage.isNative ? null : f.name);
       });
     },
 
@@ -163,7 +213,7 @@
       const base = Storage.baseName(path || '').replace(/\.[^.]+$/, '');
       let r;
       try { r = FT.Gedcom7.readTreeFile(text, { title: base.replace(/_+/g, ' ') || 'Family Tree' }); }
-      catch (e) { toast('Could not open: ' + e.message, true); return false; }
+      catch (e) { console.error('Could not open ' + (path || '') + ':', e); toast('Could not open: ' + e.message, true); return false; }
       const tree = new FT.Tree(r.data);
       if (r.kind === 'ged7') { this.setTree(tree, path); this.newName = null; return true; }
       tree.dirty = true;
@@ -188,7 +238,9 @@
       this.path = path || null;
       Storage.setTreePath(this.path);
       this.unsub = tree.onChange((kind) => this.onTreeChange(kind));
+      this._changeSeq = (this._changeSeq || 0) + 1;
       this.history = []; this.histPos = -1; this.famChoice = {};
+      this.recentPeople = this.loadRecentPeople();
       // The program always starts on the primary individual
       const start = tree.meta.homePerson && tree.person(tree.meta.homePerson) ? tree.meta.homePerson : tree.personIds()[0];
       this.current = null;
@@ -196,6 +248,7 @@
     },
 
     onTreeChange() {
+      this._changeSeq = (this._changeSeq || 0) + 1;
       if (this.current && !this.tree.person(this.current)) this.current = this.tree.meta.homePerson || this.tree.personIds()[0] || null;
       Storage.setDirty(this.tree.dirty);
       this.render();
@@ -210,7 +263,7 @@
     async save(asNew) {
       if (!this.tree) return false;
       const errs = this.tree.checkLinks();
-      if (errs.length) console.warn('Link problems before save:', errs);
+      if (errs.length) { console.warn('Link problems before save:', errs); Storage.logError('Link problems before save: ' + errs.slice(0, 20).join('; ')); }
       try {
         const text = FT.Gedcom7.exportGedcom7(this.tree);
         const r = asNew ? await Storage.saveAs(text, this.suggestedName()) : await Storage.save(this.path, text, this.suggestedName());
@@ -220,10 +273,13 @@
         this.newName = null;
         this.tree.markSaved();
         Storage.setDirty(false);
-        toast('Saved' + (r.backup ? ' (previous version kept in ftree-backups)' : ''));
+        this.writeRecovery(); // nothing unsaved now: the recovery copy is no longer needed
+        if (r.backupWarning) toast(r.backupWarning, true);
+        else toast('Saved' + (r.backup ? ' (previous version kept in ftree-backups)' : ''));
         this.render();
         return true;
       } catch (e) {
+        console.error('Could not save:', e);
         toast('Could not save: ' + e.message, true);
         return false;
       }
@@ -309,11 +365,14 @@
         sel.addEventListener('change', showHint);
         showHint();
         const priv = h('input', { type: 'checkbox' });
+        const living = h('input', { type: 'checkbox', checked: true });
         const d = FT.UI.dialog({
           title: 'Export GEDCOM', narrow: true, onClose: (r) => resolve(r || null),
-          buttons: [{ label: 'Cancel' }, { label: 'Export…', primary: true, action: (close) => close({ version: sel.value, excludePrivate: priv.checked }) }],
+          buttons: [{ label: 'Cancel' }, { label: 'Export…', primary: true, action: (close) => close({ version: sel.value, excludePrivate: priv.checked, hideLiving: living.checked }) }],
         });
         d.body.append(h('label.lab', { style: { display: 'block', marginBottom: '4px' } }, 'GEDCOM version'), sel, hint,
+          h('label', { style: { display: 'block', marginBottom: '6px' } }, living, ' Hide details of living people'),
+          h('p.muted', { style: { margin: '0 0 10px 22px', fontSize: '.85em' } }, 'They are shown as "Living" with their surname, so families still connect. Living means no death recorded and born in the last 100 years (or no dates at all).'),
           h('label', priv, ' Leave out people marked private'));
         setTimeout(() => sel.focus(), 0);
       });
@@ -329,9 +388,34 @@
         if (this.history.length > 300) this.history.shift();
         this.histPos = this.history.length - 1;
         this.current = pid;
+        this.noteRecent(pid);
       }
       this.render();
       this.el.main.scrollTop = 0;
+    },
+
+    // ---------- recently viewed people (remembered per tree file between sessions) ----------
+    recentKey() { return this.path || this.newName || (this.tree && this.tree.meta.title) || ''; },
+    loadRecentPeople() {
+      try {
+        const all = JSON.parse(localStorage.getItem('ft.recentPeople') || '{}');
+        const list = all[this.recentKey()];
+        return Array.isArray(list) ? list.slice(0, 20) : [];
+      } catch (e) { return []; }
+    },
+    noteRecent(pid) {
+      if (!pid) return;
+      this.recentPeople = [pid].concat((this.recentPeople || []).filter(x => x !== pid)).slice(0, 20);
+      const key = this.recentKey();
+      if (!key) return;
+      try {
+        const all = JSON.parse(localStorage.getItem('ft.recentPeople') || '{}');
+        delete all[key];
+        all[key] = this.recentPeople;
+        const keys = Object.keys(all);
+        for (const k of keys.slice(0, Math.max(0, keys.length - 20))) delete all[k]; // keep the 20 most recent trees
+        localStorage.setItem('ft.recentPeople', JSON.stringify(all));
+      } catch (e) { /* storage full or unavailable: the list just won't be remembered */ }
     },
 
     setView(v) {
@@ -380,8 +464,9 @@
           if (!r) return;
           const stem = this.suggestedName().replace(/\.(ged|gedcom|ftree)$/i, '').replace(/ \(GEDCOM 7\)$/, '');
           const name = stem + (r.version === '7' ? '' : r.version === 'aq' ? ' (Ancestral Quest)' : ' (GEDCOM 5.5.1)') + '.ged';
-          const text = r.version === '7' ? FT.Gedcom7.exportGedcom7(t, { excludePrivate: r.excludePrivate })
-            : FT.Gedcom.exportGedcom(t, { excludePrivate: r.excludePrivate, aqCompat: r.version === 'aq', filename: name,
+          const src = r.hideLiving ? t.privatizedCopy() : t;
+          const text = r.version === '7' ? FT.Gedcom7.exportGedcom7(src, { excludePrivate: r.excludePrivate })
+            : FT.Gedcom.exportGedcom(src, { excludePrivate: r.excludePrivate, aqCompat: r.version === 'aq', filename: name,
               baseDir: this.path && /[\\/]/.test(this.path) ? this.path.replace(/[\\/][^\\/]*$/, '') : '' }); // photos get full paths
           const res = await Storage.exportText(name, text, 'ged');
           if (res) toast('Exported ' + Storage.baseName(res.path));
@@ -396,8 +481,8 @@
         case 'undo': if (t && t.canUndo()) { const l = t.undoLabel(); t.undo(); toast('Undone: ' + l); } break;
         case 'redo': if (t && t.canRedo()) { const l = t.redoLabel(); t.redo(); toast('Redone: ' + l); } break;
         case 'home': if (t && t.meta.homePerson) this.go(t.meta.homePerson); break;
-        case 'back': if (this.histPos > 0) { this.histPos--; this.current = this.history[this.histPos]; this.render(); } break;
-        case 'forward': if (this.histPos < this.history.length - 1) { this.histPos++; this.current = this.history[this.histPos]; this.render(); } break;
+        case 'back': if (this.histPos > 0) { this.histPos--; this.current = this.history[this.histPos]; this.noteRecent(this.current); this.render(); } break;
+        case 'forward': if (this.histPos < this.history.length - 1) { this.histPos++; this.current = this.history[this.histPos]; this.noteRecent(this.current); this.render(); } break;
         case 'addPerson': this.addPerson(); break;
         case 'editPerson': if (this.current) this.editPerson(this.current); break;
         case 'setHome': if (this.current) this.setHome(this.current); break;
@@ -605,11 +690,7 @@
       if (t) {
         if (!t.data.bookmarks.length) this.el.bookmarks.appendChild(h('div.empty', 'Right-click a name and choose Bookmark.'));
         for (const id of t.data.bookmarks) if (t.person(id)) this.el.bookmarks.appendChild(h('span.bm', { onclick: () => this.go(id), title: t.displayName(id) + ' ' + t.lifespan(id) }, t.displayName(id)));
-        const seen = [];
-        for (let i = this.history.length - 1; i >= 0 && seen.length < 8; i--) {
-          const id = this.history[i];
-          if (id !== this.current && !seen.includes(id) && t.person(id)) seen.push(id);
-        }
+        const seen = (this.recentPeople || []).filter(id => id !== this.current && t.person(id)).slice(0, 8);
         for (const id of seen) this.el.recentPeople.appendChild(h('span.bm', { onclick: () => this.go(id), title: t.lifespan(id) }, t.displayName(id)));
       }
 

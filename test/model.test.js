@@ -175,3 +175,43 @@ test('half-siblings: children of a parent with another partner', () => {
   assert.strictEqual(hs[0].parent.id, mum);
   assert.strictEqual(t.halfSiblings(half)[0].person.id, kid);
 });
+
+test('undo history is capped by memory as well as by steps', () => {
+  const { t, kid } = sample();
+  const saved = Tree.UNDO_MAX_CHARS;
+  try {
+    Tree.UNDO_MAX_CHARS = JSON.stringify(t.data).length * 3.5; // room for about 3 copies
+    for (let i = 0; i < 10; i++) t.updatePerson(kid, { nick: 'n' + i });
+    assert.ok(t.undoStack.length >= 1 && t.undoStack.length <= 3, 'kept ' + t.undoStack.length);
+    t.undo();
+    assert.strictEqual(t.person(kid).nick, 'n8');
+  } finally { Tree.UNDO_MAX_CHARS = saved; }
+});
+
+test('living people are worked out from dates and relatives', () => {
+  const { t, dad, mum, kid } = sample(); // kid born 1900, parents have no dates
+  assert.strictEqual(t.isLiving(kid, 2026), false);
+  assert.strictEqual(t.isLiving(dad, 2026), false, 'a parent of someone born in 1900 is not living');
+  const young = t.addPerson({ names: [{ type: 'birth', given: 'Zoe', surname: 'Smith' }], events: [{ type: 'BIRT', date: '12 MAR 1990', place: 'Leeds' }] });
+  const nodates = t.addPerson({ names: [{ type: 'birth', given: 'Unknown', surname: 'Brown' }] });
+  const died = t.addPerson({ names: [{ type: 'birth', given: 'Gone', surname: 'Brown' }], events: [{ type: 'BIRT', date: '1990' }, { type: 'DEAT', date: '2020' }] });
+  assert.strictEqual(t.isLiving(young, 2026), true);
+  assert.strictEqual(t.isLiving(nodates, 2026), true, 'no dates counts as living, to be safe');
+  assert.strictEqual(t.isLiving(died, 2026), false);
+  assert.strictEqual(t.isLiving(mum, 2026), false);
+});
+
+test('a privatized copy hides living people but keeps the family links', () => {
+  const { t, kid } = sample();
+  const zoe = t.addPerson({ names: [{ type: 'birth', given: 'Zoe', surname: 'Smith' }], events: [{ type: 'BIRT', date: '1990', place: 'Leeds' }], notes: ['secret'] });
+  const fam = t.addFamily(kid, null);
+  t.addChild(fam, zoe);
+  const copy = t.privatizedCopy(2026);
+  assert.strictEqual(copy.displayName(zoe), 'Living Smith');
+  assert.deepStrictEqual(copy.person(zoe).events, []);
+  assert.deepStrictEqual(copy.person(zoe).notes, []);
+  assert.strictEqual(copy.primaryParents(zoe).father ? copy.primaryParents(zoe).father.id : copy.primaryParents(zoe).mother.id, kid);
+  assert.strictEqual(copy.displayName(kid), 'Ann Smith', 'people who have died are unchanged');
+  assert.strictEqual(t.displayName(zoe), 'Zoe Smith', 'the real tree is not changed');
+  assert.deepStrictEqual(copy.checkLinks(), []);
+});

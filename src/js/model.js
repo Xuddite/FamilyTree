@@ -299,11 +299,18 @@
       }
       if (JSON.stringify(this.data) === before) return result; // nothing changed
       this.undoStack.push({ label, snap: before, id: ++this._seq });
-      if (this.undoStack.length > 200) this.undoStack.shift();
+      this._trimUndo();
       this.redoStack = [];
       this.data.meta.modified = nowStamp();
       this._emit('change');
       return result;
+    }
+    /** Keep at most UNDO_STEPS steps, and drop the oldest once they take more than UNDO_MAX_CHARS of memory
+     * (each step is a full copy of the tree, so a very large tree keeps fewer steps). The newest step is always kept. */
+    _trimUndo() {
+      while (this.undoStack.length > Tree.UNDO_STEPS) this.undoStack.shift();
+      let total = this.undoStack.reduce((n, s) => n + s.snap.length, 0);
+      while (this.undoStack.length > 1 && total > Tree.UNDO_MAX_CHARS) total -= this.undoStack.shift().snap.length;
     }
     canUndo() { return this.undoStack.length > 0; }
     canRedo() { return this.redoStack.length > 0; }
@@ -321,6 +328,7 @@
       const s = this.redoStack.pop();
       if (!s) return false;
       this.undoStack.push({ label: s.label, snap: JSON.stringify(this.data), id: s.id });
+      this._trimUndo();
       this.data = JSON.parse(s.snap);
       this._emit('redo');
       return true;
@@ -668,7 +676,59 @@
       try { d = JSON.parse(text); } catch (e) { throw new Error('The file is damaged or is not a .ftree file (' + e.message + ')'); }
       return new Tree(d);
     }
+
+    // ---------- sharing ----------
+    /** A best guess at someone's birth year: their own birth, or worked out from their events or relatives. null if no clue. */
+    estimatedBirthYear(p) {
+      if (typeof p === 'string') p = this.person(p);
+      if (!p) return null;
+      const y = (e) => (e && e.date ? Dates.year(e.date) : null) || null;
+      const own = y(this.birth(p));
+      if (own) return own;
+      const guesses = [];
+      for (const e of p.events) { const v = y(e); if (v) guesses.push(v - 15); }           // anything they did, at 15 or older
+      for (const sf of this.spouseFamilies(p.id)) {
+        for (const e of sf.family.events) { const v = y(e); if (v) guesses.push(v - 20); } // married at 20 or older
+        for (const c of this.children(sf.fam)) { const v = y(this.birth(c)); if (v) guesses.push(v - 20); }
+        const sb = sf.spouse && y(this.birth(sf.spouse)); if (sb) guesses.push(sb);
+      }
+      if (guesses.length) return Math.min(...guesses);
+      for (const pf of this.parentFamilies(p.id)) for (const par of [pf.father, pf.mother]) {
+        const v = par && y(this.birth(par)); if (v) guesses.push(v + 20);
+      }
+      return guesses.length ? Math.max(...guesses) : null;
+    }
+
+    /** Might this person still be alive? No death or burial recorded, and born (or probably born) in the last 100 years.
+     * Someone with no dates at all counts as living, to be safe. */
+    isLiving(p, nowYear) {
+      if (typeof p === 'string') p = this.person(p);
+      if (!p || this.death(p)) return false;
+      const b = this.estimatedBirthYear(p);
+      return b == null || b > (nowYear || new Date().getFullYear()) - 100;
+    }
+
+    /** A copy of the tree for sharing: living people keep only "Living" + surname, sex and family links;
+     * marriages involving them lose their dates, places, notes and photos. The original tree is not changed. */
+    privatizedCopy(nowYear) {
+      const data = JSON.parse(JSON.stringify(this.data));
+      const living = new Set(this.personIds().filter(id => this.isLiving(id, nowYear)));
+      for (const id of living) {
+        const p = data.people[id];
+        data.people[id] = Object.assign(blankPerson(id), { uid: p.uid, sex: p.sex, famc: p.famc, fams: p.fams,
+          names: [{ type: 'birth', given: 'Living', surname: this.primaryName(p).surname || '', prefix: '', suffix: '' }], changed: '' });
+      }
+      for (const f of Object.values(data.families)) {
+        if (living.has(f.husband) || living.has(f.wife)) Object.assign(f, { events: [], notes: [], media: [], extra: [] });
+      }
+      data.bookmarks = (data.bookmarks || []).filter(id => !living.has(id));
+      const copy = new Tree(data);
+      copy._pruneMedia();
+      return copy;
+    }
   }
+  Tree.UNDO_STEPS = 200;
+  Tree.UNDO_MAX_CHARS = 100e6; // roughly 100–200 MB of memory
 
   function clean(obj) {
     // Drop empty optional values so the file stays tidy
