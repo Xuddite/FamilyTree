@@ -1,6 +1,6 @@
 /* model.js — the family tree in memory, with every change undoable.
  *
- * Data shape (this is exactly what goes into the .ftree file):
+ * Data shape (the tree as it is held in memory; files are saved as GEDCOM 7 by gedcom7.js):
  *   people[id]   = { id, uid, sex, names:[{type,given,surname,prefix,suffix,surnameFirst}], nick, title,
  *                    events:[{type,date,place,value,cause,note, datePhrase,dateExtra,placeExtra}], notes:[text],
  *                    description, neverMarried, refn, fsid, tags:[text],
@@ -17,9 +17,6 @@
 (function (root) {
   'use strict';
   const Dates = (typeof module !== 'undefined' && module.exports) ? require('./dates.js') : root.FT.Dates;
-
-  const FORMAT = 'ftree';
-  const VERSION = 1;
 
   const EVENT_LABELS = {
     BIRT: 'Birth', CHR: 'Christening', BAPM: 'Baptism', DEAT: 'Death', BURI: 'Burial', CREM: 'Cremation',
@@ -72,25 +69,6 @@
     p.famc.forEach((fc, i) => { if (i === 0) fc.primary = true; else delete fc.primary; });
   }
 
-  /** Fields that older versions left in a person's raw "extra" lines: move them into their own fields. */
-  function liftLegacyExtra(p) {
-    if (!p.extra || !p.extra.length) return;
-    const keep = [];
-    for (let i = 0; i < p.extra.length; i++) {
-      const line = p.extra[i];
-      const single = !(p.extra[i + 1] && !/^0 /.test(p.extra[i + 1]));
-      const m = /^0 (_FSFTID|REFN|DSCR|_STAT) (.+)$/.exec(line);
-      if (m && single) {
-        if (m[1] === '_FSFTID' && !p.fsid) { p.fsid = m[2].trim(); continue; }
-        if (m[1] === 'REFN' && !p.refn) { p.refn = m[2].trim(); continue; }
-        if (m[1] === 'DSCR' && !p.description) { p.description = m[2]; continue; }
-        if (m[1] === '_STAT' && /^never married$/i.test(m[2].trim())) { p.neverMarried = true; continue; }
-      }
-      keep.push(line);
-    }
-    p.extra = keep;
-  }
-
   // ---------- relationship names ----------
   const ORDINAL_WORDS = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
   function ordinal(n) {
@@ -138,22 +116,18 @@
     }
 
     static emptyData(title) {
-      return { format: FORMAT, version: VERSION,
-        meta: { title: title || 'Family Tree', homePerson: null, created: nowStamp(), modified: nowStamp() },
+      return { meta: { title: title || 'Family Tree', homePerson: null, created: nowStamp(), modified: nowStamp() },
         people: {}, families: {}, sources: {}, repositories: {}, media: {}, places: {}, todos: [], bookmarks: [] };
     }
 
-    /** Fill in any missing fields so older or hand-edited files still load. */
+    /** Fill in any missing fields so every person and family has the full set. */
     static normalizeData(d) {
       if (!d || typeof d !== 'object') throw new Error('Not a family tree file');
-      if (d.format && d.format !== FORMAT) throw new Error('This is not a .ftree family tree file');
-      if (d.version && d.version > VERSION) throw new Error('This file was made by a newer version of the program');
       const out = Object.assign(Tree.emptyData(), d);
       out.meta = Object.assign(Tree.emptyData().meta, d.meta || {});
       for (const id of Object.keys(out.people)) {
         out.people[id] = Object.assign(blankPerson(id), out.people[id], { id });
         if (!out.people[id].names.length) out.people[id].names = blankPerson(id).names;
-        liftLegacyExtra(out.people[id]);
         orderParents(out.people[id]);
       }
       for (const id of Object.keys(out.families)) {
@@ -863,28 +837,20 @@
       return errs;
     }
 
-    /** The file contents: readable JSON with a fixed key order so saves are easy to compare. */
-    serialize() {
+    /** A tidy copy of the whole tree (fixed key order, empty fields left out), for comparing two trees. */
+    snapshot() {
       const d = this.data;
       const people = {};
       for (const id of this.personIds()) people[id] = orderPerson(d.people[id]);
       const families = {};
       for (const id of this.familyIds()) families[id] = orderFamily(d.families[id]);
-      const out = {
-        format: FORMAT, version: VERSION,
+      return {
         meta: d.meta,
         people, families,
         sources: d.sources, repositories: d.repositories,
         media: Object.fromEntries(Object.keys(d.media).sort(byIdNum).map(id => [id, orderMedia(d.media[id])])),
         places: d.places, todos: d.todos, bookmarks: d.bookmarks,
       };
-      return JSON.stringify(out, null, 1) + '\n';
-    }
-
-    static parse(text) {
-      let d;
-      try { d = JSON.parse(text); } catch (e) { throw new Error('The file is damaged or is not a .ftree file (' + e.message + ')'); }
-      return new Tree(d);
     }
 
     // ---------- sharing ----------
@@ -941,7 +907,7 @@
   Tree.UNDO_MAX_CHARS = 100e6; // roughly 100–200 MB of memory
 
   function clean(obj) {
-    // Drop empty optional values so the file stays tidy
+    // Drop empty optional values so snapshots stay tidy
     const out = {};
     for (const [k, v] of Object.entries(obj)) {
       if (v === undefined || v === null || v === '' || v === false) continue;

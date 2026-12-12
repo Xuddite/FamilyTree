@@ -1,7 +1,7 @@
 /* main.js — the Windows program around the screens in src/.
  * Handles the window, the menus, and reading/writing files on disk.
- * Trees are saved as GEDCOM 7 (.ged). Older .ftree files and other GEDCOM files can be opened.
- * Every save first copies the previous version into an "ftree-backups" folder beside the file,
+ * Trees are saved as GEDCOM 7 (.ged). Other GEDCOM files can be opened too.
+ * Every save first copies the previous version into a "FamilyTree backups" folder beside the file,
  * then writes to a temporary file and swaps it in, so a crash can't leave a half-written tree.
  * Photos added to a tree are copied into a "media" folder beside the tree file, and shown through the
  * ftmedia: address, which can only read picture files (never anything else on the computer).
@@ -58,7 +58,7 @@ const KEEP_BACKUPS = 100; // per tree file
 let win = null;
 let dirty = false;
 let allowClose = false;
-let pendingOpen = null; // file passed on the command line (double-clicked .ged or .ftree)
+let pendingOpen = null; // file passed on the command line (a double-clicked .ged)
 
 // ---------- settings (recent files, window size) ----------
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
@@ -101,7 +101,8 @@ const allowed = new Set();
 const fileKey = (f) => path.resolve(f).toLowerCase();
 function allow(f) { if (f) allowed.add(fileKey(f)); }
 const isAllowed = (f) => !!f && allowed.has(fileKey(f));
-const TREE_EXT = /\.(ged|gedcom|ftree)$/i;
+const TREE_EXT = /\.(ged|gedcom)$/i;
+const BACKUP_FOLDER = 'FamilyTree backups'; // made beside the tree file
 
 function fileArg(argv) {
   return argv.slice(1).find(a => TREE_EXT.test(a) && fs.existsSync(a)) || null;
@@ -150,7 +151,7 @@ function keepCopy(file, dir) {
 /** Save: back up the previous version beside the file, write the new one safely, then (if chosen)
  * put a copy in the second backup folder, e.g. on OneDrive or a USB drive. */
 function writeWithBackup(file, text) {
-  const backup = fs.existsSync(file) ? keepCopy(file, path.join(path.dirname(file), 'ftree-backups')) : null;
+  const backup = fs.existsSync(file) ? keepCopy(file, path.join(path.dirname(file), BACKUP_FOLDER)) : null;
   writeDurably(file, text);
   let backupWarning = null;
   if (settings.backupDir) {
@@ -189,7 +190,7 @@ function readRecoveryInfo() {
   try { return fs.existsSync(r.tree) ? JSON.parse(fs.readFileSync(r.info, 'utf8')) : null; } catch (e) { return null; }
 }
 
-const OPEN_FILTER = [{ name: 'Family tree (GEDCOM or .ftree)', extensions: ['ged', 'gedcom', 'ftree'] }, { name: 'All files', extensions: ['*'] }];
+const OPEN_FILTER = [{ name: 'Family tree (GEDCOM)', extensions: ['ged', 'gedcom'] }, { name: 'All files', extensions: ['*'] }];
 const TREE_FILTER = [{ name: 'GEDCOM 7 family tree', extensions: ['ged'] }];
 const GED_FILTER = [{ name: 'GEDCOM', extensions: ['ged', 'gedcom'] }];
 
@@ -310,7 +311,7 @@ function buildMenu() {
       { type: 'separator' },
       { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
       { label: 'Save as…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('saveAs') },
-      { label: 'Show backups folder', click: () => { if (settings.lastFile) shell.openPath(path.join(path.dirname(settings.lastFile), 'ftree-backups')); } },
+      { label: 'Show backups folder', click: () => { if (settings.lastFile) shell.openPath(path.join(path.dirname(settings.lastFile), BACKUP_FOLDER)); } },
       { label: settings.backupDir ? 'Second backup folder (on)…' : 'Second backup folder…', click: () => chooseBackupDir() },
       { type: 'separator' },
       { label: 'Export (choose GEDCOM version)…', click: () => send('exportGedcom') },

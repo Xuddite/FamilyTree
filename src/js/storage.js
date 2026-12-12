@@ -1,5 +1,5 @@
 /* storage.js — opening and saving files.
- * Trees are saved as GEDCOM 7 (.ged); older .ftree files can still be opened.
+ * Trees are saved as GEDCOM 7 (.ged); older GEDCOM files can be opened too.
  * In the Windows program this goes through window.ftNative (see preload.js), which reads and
  * writes files directly and makes a backup copy on every save.
  * Opened as a plain web page (for testing) it falls back to the browser's file pickers/downloads.
@@ -40,13 +40,13 @@
       if (native) return native.openDialog();
       if (root.showOpenFilePicker) {
         try {
-          const [hdl] = await root.showOpenFilePicker({ types: [{ description: 'Family tree', accept: { 'text/plain': ['.ged', '.gedcom', '.ftree'] } }] });
+          const [hdl] = await root.showOpenFilePicker({ types: [{ description: 'Family tree', accept: { 'text/plain': ['.ged', '.gedcom'] } }] });
           browserHandle = hdl;
           const f = await hdl.getFile();
           return { path: f.name, name: f.name, text: await f.text() };
         } catch (e) { if (e.name === 'AbortError') return null; }
       }
-      return pickFileBrowser('.ged,.gedcom,.ftree');
+      return pickFileBrowser('.ged,.gedcom');
     },
 
     async openPath(path) { return native ? native.openPath(path) : null; },

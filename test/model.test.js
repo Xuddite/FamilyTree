@@ -51,18 +51,16 @@ test('children insert in birth order and can be reordered', () => {
   assert.deepStrictEqual(t.family(fam).children, [kid, older]);
 });
 
-test('serialize and parse give the same tree', () => {
+test('a copy made from a snapshot is the same tree', () => {
   const { t } = sample();
-  const text = t.serialize();
-  const t2 = Tree.parse(text);
-  assert.strictEqual(t2.serialize(), text);
-  assert.match(text, /"format": "ftree"/);
+  const t2 = new Tree(JSON.parse(JSON.stringify(t.snapshot())));
+  assert.deepStrictEqual(t2.snapshot(), t.snapshot());
 });
 
 test('primary individual can be changed', () => {
   const { t, kid } = sample();
   t.setHome(kid);
-  assert.strictEqual(Tree.parse(t.serialize()).meta.homePerson, kid);
+  assert.strictEqual(t.snapshot().meta.homePerson, kid);
 });
 
 test('undoing back to the saved state clears unsaved changes', () => {
@@ -112,7 +110,7 @@ test('surname-first names display surname first, with no space in CJK script', (
   // sorting and the surname column are unchanged
   assert.deepStrictEqual(t.sortName(t.person(id)), { surname: 'Lam', given: 'Mei-ling' });
   // the flag is saved, and left out of the file for ordinary names
-  const saved = JSON.parse(t.serialize()).people[id].names;
+  const saved = t.snapshot().people[id].names;
   assert.strictEqual(saved[0].surnameFirst, true);
   assert.ok(!('surnameFirst' in saved[2]));
 });
@@ -122,7 +120,7 @@ test('new person fields are saved and can be edited', () => {
   const id = t.addPerson({ names: [{ type: 'birth', given: 'A', surname: 'B' }] });
   t.updatePerson(id, { description: 'Tall', neverMarried: true, refn: '42', fsid: 'LRPW-WQQ', tags: ['Emigrants'],
     events: [{ type: 'DEAT', date: '2000', cause: 'Fever' }] });
-  const back = new Tree(JSON.parse(t.serialize()));
+  const back = new Tree(t.snapshot());
   const p = back.person(id);
   assert.deepStrictEqual([p.description, p.neverMarried, p.refn, p.fsid, p.tags, p.events[0].cause], ['Tall', true, '42', 'LRPW-WQQ', ['Emigrants'], 'Fever']);
 });
@@ -148,7 +146,7 @@ test('photos: add, share, main photo, remove, undo', () => {
   t.undo();
   assert.ok(t.data.media[m2]);
   // saved and loaded again
-  const back = new Tree(JSON.parse(t.serialize()));
+  const back = new Tree(t.snapshot());
   assert.deepStrictEqual(back.photos(back.person(a)).map(x => x.rec.title), ['One']);
 });
 

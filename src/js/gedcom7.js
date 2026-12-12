@@ -607,12 +607,11 @@
     return { data, report };
   }
 
-  /** Open any family tree file: GEDCOM 7 (our own format), an older GEDCOM (e.g. from Ancestral Quest),
-   * or an old .ftree file. Returns { data, report, kind: 'ged7' | 'gedcom' | 'ftree' }. */
+  /** Open any family tree file: GEDCOM 7 (our own format) or an older GEDCOM (e.g. from Ancestral Quest).
+   * Returns { data, report, kind: 'ged7' | 'gedcom' }. */
   function readTreeFile(text, opts) {
     const t = text.replace(/^﻿/, '');
-    if (/^\s*\{/.test(t)) return { data: M.Tree.normalizeData(JSON.parse(t)), report: null, kind: 'ftree' };
-    if (!/^0 HEAD\b/.test(t)) throw new Error('This is not a family tree file (GEDCOM or .ftree).');
+    if (!/^0 HEAD\b/.test(t)) throw new Error('This is not a family tree file (GEDCOM).');
     const v = gedcomVersion(t);
     if (/^7\./.test(v)) return Object.assign(importGedcom7(t, opts), { kind: 'ged7' });
     const r = G.importGedcom(t, opts);

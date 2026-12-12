@@ -206,7 +206,7 @@
     // ---------- loading & saving ----------
     /**
      * Open any family tree file. A GEDCOM 7 file (this program's own format) is edited in place.
-     * Anything older (a .ftree file, or GEDCOM 5.5.1 from Ancestral Quest) is opened as a new,
+     * An older GEDCOM (e.g. 5.5.1 from Ancestral Quest) is opened as a new,
      * unsaved tree: Save then writes a GEDCOM 7 copy and the original file is left as it was.
      */
     load(text, path) {
@@ -221,13 +221,12 @@
       this.newName = (base || 'Family Tree') + (r.kind === 'gedcom' ? ' (GEDCOM 7)' : '') + '.ged';
       Storage.setDirty(true);
       const rep = r.report;
-      const skipped = rep ? Object.entries(rep.skipped).map(([k, v]) => `${v} ${k}`).join(', ') : '';
-      const what = r.kind === 'ftree' ? 'an older FamilyTree (.ftree) file'
-        : `a GEDCOM ${rep.version} file${rep.source ? ' from ' + rep.source : ''}`;
+      const skipped = Object.entries(rep.skipped).map(([k, v]) => `${v} ${k}`).join(', ');
+      const what = `a GEDCOM ${rep.version} file${rep.source ? ' from ' + rep.source : ''}`;
       FT.UI.confirm('Opened an older file',
         `This is ${what}. It has ${tree.count} ${tree.count === 1 ? 'person' : 'people'}.` +
         (skipped ? `\nNot carried over: ${skipped}.` : '') +
-        (rep && rep.warnings.length ? `\n${rep.warnings.length} link problem(s) were repaired.` : '') +
+        (rep.warnings.length ? `\n${rep.warnings.length} link problem(s) were repaired.` : '') +
         `\n\nWhen you save, it will be saved as a new GEDCOM 7 file ("${this.newName}"). The file you opened is not changed.`, 'OK');
       return true;
     },
@@ -275,7 +274,7 @@
         Storage.setDirty(false);
         this.writeRecovery(); // nothing unsaved now: the recovery copy is no longer needed
         if (r.backupWarning) toast(r.backupWarning, true);
-        else toast('Saved' + (r.backup ? ' (previous version kept in ftree-backups)' : ''));
+        else toast('Saved' + (r.backup ? ' (previous version kept in "FamilyTree backups")' : ''));
         this.render();
         return true;
       } catch (e) {
@@ -462,7 +461,7 @@
           if (!t) return;
           const r = await this.exportDialog();
           if (!r) return;
-          const stem = this.suggestedName().replace(/\.(ged|gedcom|ftree)$/i, '').replace(/ \(GEDCOM 7\)$/, '');
+          const stem = this.suggestedName().replace(/\.(ged|gedcom)$/i, '').replace(/ \(GEDCOM 7\)$/, '');
           const name = stem + (r.version === '7' ? '' : r.version === 'aq' ? ' (Ancestral Quest)' : ' (GEDCOM 5.5.1)') + '.ged';
           const src = r.hideLiving ? t.privatizedCopy() : t;
           const text = r.version === '7' ? FT.Gedcom7.exportGedcom7(src, { excludePrivate: r.excludePrivate })
@@ -719,12 +718,12 @@
       const recent = await Storage.recent();
       main.appendChild(h('div.empty-state',
         h('div.big', 'Welcome to FamilyTree'),
-        h('p', 'Open your family tree: a GEDCOM file (.ged) from FamilyTree or another program, or an older .ftree file.'),
+        h('p', 'Open your family tree: a GEDCOM file (.ged) from FamilyTree or another program.'),
         h('p', h('button.btn.primary', { onclick: () => this.command('open') }, 'Open a tree…'), ' ',
           h('button.btn', { onclick: () => this.command('new') }, 'Start a new tree')),
         recent && recent.length ? h('div', { style: { marginTop: '24px' } }, h('div.muted', 'Recent files'),
           recent.map(p => h('div', h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.command('openPath', p); } }, p)))) : null,
-        Storage.isNative ? null : h('p.muted', { style: { marginTop: '30px' } }, 'Tip: you can also drag a .ged or .ftree file onto this window.')));
+        Storage.isNative ? null : h('p.muted', { style: { marginTop: '30px' } }, 'Tip: you can also drag a .ged file onto this window.')));
     },
   };
 

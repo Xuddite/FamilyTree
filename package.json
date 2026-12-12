@@ -2,7 +2,7 @@
   "name": "familytree",
   "productName": "FamilyTree",
   "version": "1.0.0",
-  "description": "A standalone family tree editor that saves to .ftree files",
+  "description": "A standalone family tree editor that saves to GEDCOM (.ged) files",
   "main": "main.js",
   "private": true,
   "scripts": {
@@ -25,13 +25,6 @@
         "ext": "ged",
         "name": "GEDCOM Family Tree",
         "description": "Family tree (GEDCOM)",
-        "role": "Editor",
-        "icon": "assets/icon.ico"
-      },
-      {
-        "ext": "ftree",
-        "name": "Family Tree File",
-        "description": "Family tree",
         "role": "Editor",
         "icon": "assets/icon.ico"
       }

@@ -1,7 +1,7 @@
 /* GEDCOM 7: the program's own file format.
  * Every file written here is checked against the rules of the FamilySearch GEDCOM 7.0 specification,
  * and must read back into exactly the same tree.
- * Set FT_TREE to a .ftree or .ged file to also round-trip a real tree (skipped when it isn't set). */
+ * Set FT_TREE to a .ged file to also round-trip a real tree (skipped when it isn't set). */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -74,7 +74,7 @@ function check7(text) {
 
 /** Field-by-field differences between two trees (as saved), ignoring nothing. */
 function differences(t1, t2) {
-  const a = JSON.parse(t1.serialize()), b = JSON.parse(t2.serialize());
+  const a = t1.snapshot(), b = t2.snapshot();
   const out = [];
   const cmp = (x, y, path) => {
     if (JSON.stringify(x) === JSON.stringify(y)) return;
@@ -127,7 +127,7 @@ function everything() {
   p.famc = [{ fam: f1, pedi: 'step' }, { fam: f2, pedi: 'adopted', primary: true }];
   t.data.meta.homePerson = lily;
   t.data.bookmarks = [dad, kid];
-  return { t: new Tree(JSON.parse(t.serialize())), lily, dad, x, kid };
+  return { t: new Tree(JSON.parse(JSON.stringify(t.snapshot()))), lily, dad, x, kid };
 }
 
 test('a tree with every feature is valid GEDCOM 7 and reads back unchanged', () => {
@@ -202,9 +202,8 @@ test('reads a GEDCOM 7 file written by another program', () => {
   }
 });
 
-test('opens older files: .ftree and GEDCOM 5.5.1', () => {
+test('opens older files: GEDCOM 5.5.1', () => {
   const { t } = everything();
-  assert.strictEqual(readTreeFile(t.serialize()).kind, 'ftree');
   const g551 = ['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '1 CHAR UTF-8', '0 @I1@ INDI', '1 NAME Adam /A/', '1 _FSFTID LRPW-WQQ', '0 TRLR'].join('\n');
   const r = readTreeFile(g551);
   assert.strictEqual(r.kind, 'gedcom');
@@ -212,12 +211,6 @@ test('opens older files: .ftree and GEDCOM 5.5.1', () => {
   assert.strictEqual(r.data.people.I1.fsid, 'LRPW-WQQ');
   assert.strictEqual(gedcomVersion(exportGedcom7(t)), '7.0');
   assert.throws(() => readTreeFile('hello'), /not a family tree file/);
-});
-
-test('an old .ftree with a FamilySearch ID left in its extra lines gets the proper field', () => {
-  const t = new Tree({ people: { I1: { id: 'I1', names: [{ type: 'birth', given: 'A', surname: 'B' }], extra: ['0 _FSFTID LRPW-WQQ', '0 _OTHER x'] } } });
-  assert.strictEqual(t.person('I1').fsid, 'LRPW-WQQ');
-  assert.deepStrictEqual(t.person('I1').extra, ['0 _OTHER x']);
 });
 
 test('Ancestral Quest contact details become a valid GEDCOM 7 residence', () => {

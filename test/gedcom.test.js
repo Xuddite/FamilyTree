@@ -61,12 +61,10 @@ test('imports the AQ file', { skip: !have && 'AQ export not found' }, () => {
   assert.deepStrictEqual(report.warnings, []);
 });
 
-test('GEDCOM -> ftree -> GEDCOM keeps everything, photos included', { skip: !have && 'AQ export not found' }, () => {
+test('GEDCOM -> tree -> GEDCOM keeps everything, photos included', { skip: !have && 'AQ export not found' }, () => {
   const original = fs.readFileSync(GED, 'utf8');
   const { data } = importGedcom(original);
-  const t = new Tree(data);
-  // through the .ftree file format too
-  const t2 = Tree.parse(t.serialize());
+  const t2 = new Tree(data);
   const exported = exportGedcom(t2);
 
   const a = summarize(original), b = summarize(exported);
@@ -89,7 +87,7 @@ test('GEDCOM -> ftree -> GEDCOM keeps everything, photos included', { skip: !hav
   const again = new Tree(importGedcom(exported).data);
   // (Ancestral Quest's format has no photo ID numbers, so photos are matched by their file)
   const canon = (tree) => {
-    const d = JSON.parse(tree.serialize());
+    const d = tree.snapshot();
     const fileOf = (id) => d.media[id].file;
     for (const o of [...Object.values(d.people), ...Object.values(d.families)]) for (const l of o.media || []) l.id = fileOf(l.id);
     d.media = Object.fromEntries(Object.values(d.media).map(m => [m.file, Object.assign(m, { id: m.file })]).sort());
@@ -170,6 +168,6 @@ test('the fields from AQ\'s Edit Individual window are read and written the way 
   }
   // and back again unchanged
   const again = new Tree(importGedcom(out).data);
-  assert.deepStrictEqual(JSON.parse(again.serialize()).people.I670, Object.assign(JSON.parse(t.serialize()).people.I670, { changed: JSON.parse(again.serialize()).people.I670.changed }));
+  assert.deepStrictEqual(again.snapshot().people.I670, Object.assign(t.snapshot().people.I670, { changed: again.snapshot().people.I670.changed }));
 });
 function FT_name(n) { return require('../src/js/model.js').formatName(n); }

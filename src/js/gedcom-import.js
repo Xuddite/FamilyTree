@@ -1,5 +1,5 @@
 /* gedcom-import.js — read a GEDCOM file (as written by Ancestral Quest, PAF and most other
- * genealogy programs) into the .ftree data shape.
+ * genealogy programs) into the program's tree data (see model.js).
  * Photos (OBJE, inline as Ancestral Quest writes them or as records) become media records.
  * Unknown lines are kept in `extra` so they are written back out on export.
  */
@@ -124,7 +124,7 @@
   }
 
   /**
-   * Import GEDCOM text. Returns { data, report } where data is .ftree data
+   * Import GEDCOM text. Returns { data, report } where data is tree data
    * and report lists counts and anything that was skipped.
    */
   function importGedcom(text, opts) {
