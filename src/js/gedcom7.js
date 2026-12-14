@@ -14,7 +14,7 @@
  *   main parents     listed first among the FAMC lines (GEDCOM 7: the first is the preferred one)
  *   photos           OBJE records (FILE "media/x.jpg" beside the tree file, FORM image/jpeg, TITL caption),
  *                    linked from people with OBJE pointers; a person's first photo is their main photo
- *   dates            GEDCOM 7 dates; anything GEDCOM 7 can't express ("1692/93", "27 AUG", free text)
+ *   dates            GEDCOM 7 dates; anything GEDCOM 7 can't express ("1680/81", "27 AUG", free text)
  *                    keeps its original wording in a PHRASE
  *   events GEDCOM 7 doesn't have for that record (e.g. Military service, a family's Separation)
  *                    EVEN with TYPE set to the event's name

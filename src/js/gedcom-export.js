@@ -3,7 +3,7 @@
  *  - name suffix goes on the NAME line ("William /Carver/ III"), because AQ drops NSFX on import
  *  - a surname-first name keeps the usual "Mei-ling /Lam/" NAME line for AQ, marked with "2 _NAMEORDER SURNAME_FIRST";
  *    without aqCompat it is written the standard GEDCOM way, "/Lam/ Mei-ling" with GIVN and SURN
- *  - dual dates are written "21 MAR 1692/93"
+ *  - dual dates are written "11 FEB 1680/81"
  *  - with several marriages in one family, the main (first) marriage is written last, because AQ keeps only the last
  *  - photos are written inline under the person (FORM, FILE with a full Windows path, TITL, _PRIM Y for the main one);
  *    without aqCompat they are OBJE records. opts.baseDir turns "media/x.jpg" into a full path.

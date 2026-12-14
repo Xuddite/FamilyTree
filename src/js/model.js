@@ -168,7 +168,7 @@
     birth(p) { return this.event(p, 'BIRT') || this.event(p, 'CHR') || this.event(p, 'BAPM'); }
     death(p) { return this.event(p, 'DEAT') || this.event(p, 'BURI') || this.event(p, 'CREM'); }
 
-    /** "1856–1920", "b. 1956", "" */
+    /** "1856–1920", "b. 1947", "" */
     lifespan(p) {
       if (typeof p === 'string') p = this.person(p);
       const b = this.birth(p), d = this.death(p);

@@ -6,7 +6,7 @@
   const { h } = FT.UI;
   const Dates = FT.Dates;
 
-  /** "2 Jan 1956 · New Westminster, BC" as elements */
+  /** "17 Sep 1947 · Elmsworth, ON" as elements */
   function eventText(ev) {
     if (!ev) return null;
     const parts = [];

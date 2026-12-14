@@ -95,7 +95,7 @@ function roundTrip(t) {
 /** A small tree using every feature the program has. */
 function everything() {
   const t = new Tree(Tree.emptyData('Test tree'));
-  const lily = t.addPerson({ sex: 'F', nick: 'Lily', refn: '27', fsid: 'ABCD-123', tags: ['Hong Kong', 'To research'],
+  const lily = t.addPerson({ sex: 'F', nick: 'Lily', refn: '27', fsid: 'ABCD-123', tags: ['Elmsworth', 'To research'],
     description: 'Short\nblack hair', private: true,
     names: [
       { type: 'birth', given: 'Mei-ling', surname: 'Lam', surnameFirst: true },
@@ -104,7 +104,7 @@ function everything() {
       { type: 'phonetic', given: 'May-ling', surname: 'Lahm' },
       { type: 'married', given: 'Lily', surname: 'Whitmore' }],
     events: [
-      { type: 'BIRT', date: '21 MAR 1692/93', place: 'Hong Kong', note: '@home\nsecond line' },
+      { type: 'BIRT', date: '11 FEB 1680/81', place: 'Elmsworth', note: '@home\nsecond line' },
       { type: 'CHR', date: '27 AUG' },
       { type: 'MILI', date: 'ABT 1715', value: 'Army' },
       { type: 'DIV', date: '1720' },
@@ -118,7 +118,7 @@ function everything() {
   const dad = t.addPerson({ sex: 'M', names: [{ type: 'birth', prefix: 'Dr', given: 'Henry James', surname: 'Whitmore', suffix: 'Jr' }], neverMarried: false, title: 'Duke of York' });
   const x = t.addPerson({ sex: 'X', names: [{ type: 'birth', given: 'Sam', surname: '' }], neverMarried: true });
   const f1 = t.addFamily(dad, lily);
-  t.data.families[f1].events = [{ type: 'MARR', date: '23 DEC 2005', place: 'Calgary' }, { type: 'SEP', date: '2010' }, { type: 'MARR' }];
+  t.data.families[f1].events = [{ type: 'MARR', date: '14 JUN 1975', place: 'Elmsworth' }, { type: 'SEP', date: '2010' }, { type: 'MARR' }];
   const kid = t.addPerson({ sex: 'M', names: [{ type: 'birth', given: 'Kid', surname: 'Whitmore' }] });
   t.addChild(f1, kid);
   const f2 = t.addFamily(x, null);
@@ -152,7 +152,7 @@ test('GEDCOM 7 writes these the standard way', () => {
   has('1 EXID ABCD-123\n2 TYPE https://www.familysearch.org/tree/person/');
   has('1 REFN 27');
   has('1 DSCR Short\n2 CONT black hair');
-  has('1 BIRT\n2 DATE 21 MAR 1693\n3 PHRASE 21 MAR 1692/93');
+  has('1 BIRT\n2 DATE 11 FEB 1681\n3 PHRASE 11 FEB 1680/81');
   has('2 NOTE @@home\n3 CONT second line');
   has('1 CHR\n2 DATE\n3 PHRASE 27 AUG');
   has('1 EVEN Army\n2 TYPE Military service');
@@ -161,7 +161,7 @@ test('GEDCOM 7 writes these the standard way', () => {
   has('1 CREM\n2 TYPE Ashes scattered at sea');
   has('1 EVEN\n2 TYPE Separation');
   has('1 MARR Y');
-  has('1 _TAG Hong Kong');
+  has('1 _TAG Elmsworth');
   has('1 _TITLE Test tree');
   // the main (adopted) parents come first, the step-parents are PEDI OTHER
   assert.match(text, /1 FAMC @F2@\r\n2 PEDI ADOPTED\r\n1 FAMC @F1@\r\n2 PEDI OTHER\r\n3 PHRASE step/);
@@ -215,9 +215,9 @@ test('opens older files: GEDCOM 5.5.1', () => {
 
 test('Ancestral Quest contact details become a valid GEDCOM 7 residence', () => {
   const t = new Tree({ people: { I1: { id: 'I1', names: [{ type: 'birth', given: 'A', surname: 'B' }],
-    extra: ['0 ADDR', '1 _NAME Test', '1 ADR1 4-123 Test Street', '1 CITY Burnaby', '1 STAE BC', '1 POST V3C 3R4', '1 CTRY Canada', '0 PHON +1-234-567-8900', '0 _EMAIL a@b.c', '0 _URL x.y'] } } });
+    extra: ['0 ADDR', '1 _NAME Test', '1 ADR1 4-123 Test Street', '1 CITY Elmsworth', '1 STAE ON', '1 POST X0X 0X0', '1 CTRY Canada', '0 PHON +1-234-567-8900', '0 _EMAIL a@b.c', '0 _URL x.y'] } } });
   const text = exportGedcom7(t);
-  assert.ok(text.includes(['1 RESI', '2 ADDR Test', '3 CONT 4-123 Test Street', '3 CONT Burnaby, BC V3C 3R4', '3 CONT Canada'].join('\r\n')));
+  assert.ok(text.includes(['1 RESI', '2 ADDR Test', '3 CONT 4-123 Test Street', '3 CONT Elmsworth, ON X0X 0X0', '3 CONT Canada'].join('\r\n')));
   assert.ok(text.includes('2 PHON +1-234-567-8900\r\n2 EMAIL a@b.c\r\n2 WWW x.y'));
   assert.deepStrictEqual(check7(text), []);
 });

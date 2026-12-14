@@ -16,7 +16,7 @@
 
   /** A date box that tidies what you type and shows how it was understood. */
   function dateInput(value) {
-    const inp = h('input.f', { type: 'text', value: Dates.display(value || ''), placeholder: 'e.g. 2 Jan 1956, abt 1850' });
+    const inp = h('input.f', { type: 'text', value: Dates.display(value || ''), placeholder: 'e.g. 17 Sep 1947, abt 1850' });
     const hint = h('div.hint');
     const update = () => {
       const v = inp.value.trim();

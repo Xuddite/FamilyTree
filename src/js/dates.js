@@ -1,7 +1,7 @@
 /* dates.js — genealogy dates stored as GEDCOM-style text.
  * Parses, normalises, formats and compares dates such as
- *   "2 JAN 1956", "ABT 1850", "BEF MAR 1900", "BET 1850 AND 1860",
- *   "21 MAR 1692/93" (Old Style / New Style dual year), "14 MAY" (no year),
+ *   "17 SEP 1947", "ABT 1850", "BEF MAR 1900", "BET 1850 AND 1860",
+ *   "11 FEB 1680/81" (Old Style / New Style dual year), "14 MAY" (no year),
  *   and free text like "NOT MARRIED" (kept as-is, never sorted as a date).
  * Works in the browser (window.FT.Dates) and in Node (require).
  */
@@ -44,7 +44,7 @@
     let day = null, month = null, year = null, dual = null;
     const t = tokens.slice();
     if (!t.length) return null;
-    // year (possibly dual "1692/93" or "1692/1693")
+    // year (possibly dual "1680/81" or "1680/1681")
     const last = t[t.length - 1];
     let m = /^(\d{1,4})(?:\/(\d{1,4}))?$/.exec(last);
     if (m) {
@@ -53,7 +53,7 @@
       if (m[2]) {
         let y2 = parseInt(m[2], 10);
         if (m[2].length < m[1].length) {
-          // "1692/93" -> 1693; "1699/00" -> 1700
+          // "1680/81" -> 1681; "1699/00" -> 1700
           const base = Math.floor(year / Math.pow(10, m[2].length)) * Math.pow(10, m[2].length);
           y2 = base + y2;
           if (y2 < year) y2 += Math.pow(10, m[2].length);
@@ -80,7 +80,7 @@
     return s.toUpperCase()
       .replace(/(\d)(ST|ND|RD|TH)\b/g, '$1')
       .replace(/[.,]/g, ' ')
-      .replace(/\b(\d{1,2})\/\1\b/g, '$1') // AQ export quirk "21/21 MAR 1692/1693"
+      .replace(/\b(\d{1,2})\/\1\b/g, '$1') // AQ export quirk "11/11 FEB 1680/1681"
       .trim().split(/\s+/).filter(Boolean);
   }
 
@@ -106,7 +106,7 @@
 
     // Interpreted / phrase dates in brackets are free text
     let toks = tokenize(raw);
-    // "Jan 2 1956" -> "2 JAN 1956"
+    // "Sep 17 1947" -> "17 SEP 1947"
     if (toks.length === 3 && MONTH_WORDS[toks[0]] !== undefined && /^\d{1,2}$/.test(toks[1]) && /^\d{3,4}/.test(toks[2])) {
       toks = [toks[1], toks[0], toks[2]];
     }
@@ -207,7 +207,7 @@
       let y = String(d.year);
       if (d.dual) {
         const ds = String(d.dual);
-        // "1692/93" style: last two digits of the New Style year
+        // "1680/81" style: last two digits of the New Style year
         y += '/' + ds.slice(-2);
       }
       parts.push(y);
@@ -242,7 +242,7 @@
     return (p.qual ? p.qual + ' ' : '') + simpleToGed(p.d1);
   }
 
-  /** Human-friendly display: "2 Jan 1956", "abt 1850", "bet 1850 and 1860". */
+  /** Human-friendly display: "17 Sep 1947", "abt 1850", "bet 1850 and 1860". */
   function display(input) {
     const p = parse(input);
     if (p.kind === 'empty') return '';
@@ -307,7 +307,7 @@
   }
 
   // ---------- GEDCOM 7 ----------
-  // GEDCOM 7 dates must have a year, have no "1692/93" dual years and no free text. Anything else
+  // GEDCOM 7 dates must have a year, have no "1680/81" dual years and no free text. Anything else
   // is written as a DATE the standard accepts (possibly empty) plus a PHRASE holding the original.
   const CALENDARS = ['GREGORIAN', 'JULIAN', 'FRENCH_R', 'HEBREW'];
   const G7_ONE = '(?:(?:GREGORIAN|JULIAN|FRENCH_R|HEBREW|_[A-Z0-9_]+) )?(?:(?:\\d+ )?[A-Z0-9_]+ )?\\d+(?: BCE| _[A-Z0-9_]+)?';
@@ -338,7 +338,7 @@
     const ds = [p.d1, p.d2].filter(Boolean);
     if (p.kind !== 'text' && p.valid && ds.length && ds.every(d => d.year != null)) {
       if (ds.some(d => d.dual)) {
-        // "21 MAR 1692/93" -> DATE 21 MAR 1693 (the New Style year), PHRASE keeps how it was written
+        // "11 FEB 1680/81" -> DATE 11 FEB 1681 (the New Style year), PHRASE keeps how it was written
         const ns = (d) => simpleToGed(Object.assign({}, d, { year: d.dual, dual: null }));
         let date;
         if (p.kind === 'range') date = 'BET ' + ns(p.d1) + ' AND ' + ns(p.d2);
