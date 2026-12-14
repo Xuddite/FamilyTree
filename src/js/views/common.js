@@ -21,7 +21,8 @@
     return parts;
   }
 
-  const MAIN_TYPES = [['BIRT', 'Born'], ['CHR', 'Christened'], ['BAPM', 'Baptised'], ['DEAT', 'Died'], ['BURI', 'Buried'], ['CREM', 'Cremated']];
+  // Labels come from FT.eventLabel so every screen names events the same way (Birth, Marriage, Separation...).
+  const MAIN_TYPES = ['BIRT', 'CHR', 'BAPM', 'DEAT', 'BURI', 'CREM'].map(type => [type, FT.eventLabel({ type })]);
 
   /** Small table of birth/christening/death/burial. */
   function vitalTable(app, p, all) {

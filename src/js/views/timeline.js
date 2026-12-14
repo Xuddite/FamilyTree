@@ -110,13 +110,12 @@
       const bar = svg('rect', { class: cls, x: x1, y: yy + 5, width: x2 - x1, height: 14, rx: 4, opacity: r.self ? 1 : 0.8,
         'fill-opacity': r.endKind === 'known' || r.endKind === 'living' ? 1 : 0.35, style: 'cursor:pointer', onclick: () => app.go(r.p.id) });
       bar.appendChild(svg('title', {}, name + ': ' + (Dates.display(r.b.date) || r.by) + ' – ' +
-        (r.endKind === 'living' ? 'living?' : r.d && r.d.date ? Dates.display(r.d.date) : 'death date unknown')));
+        (r.endKind === 'living' ? 'no death recorded' : r.d && r.d.date ? Dates.display(r.d.date) : 'death date unknown')));
       s.appendChild(bar);
-      if (r.endKind === 'living') s.appendChild(svg('text', { class: 'agetxt', x: x2 + 4, y: yy + 16 }, 'living?'));
       if (r.endKind === 'unknown' || r.endKind === 'dead-unknown') s.appendChild(svg('text', { class: 'agetxt', x: x2 + 4, y: yy + 16 }, '?'));
       if (st.ages && r.dy && r.endKind === 'known' && x2 - x1 > 26) {
         const a = Dates.ageBetween(r.b.date, r.d.date);
-        if (a) s.appendChild(svg('text', { x: x1 + 5, y: yy + 16, fill: '#fff', 'font-size': 10 }, (a.approx ? '~' : '') + a.years));
+        if (a) s.appendChild(svg('text', { x: x2 - 5, y: yy + 16, fill: '#fff', 'font-size': 10, 'text-anchor': 'end' }, (a.approx ? '~' : '') + a.years));
       }
 
       // Warnings for this person's dates
@@ -129,7 +128,7 @@
       // Children: mark the parent's age at the birth
       if (r.group === 'Children' && st.ages && meSpan.b) {
         const a = Dates.ageBetween(meSpan.b.date, r.b.date);
-        if (a && a.years >= 0) s.appendChild(svg('text', { class: 'agetxt', x: x1 - 4, y: yy + 16, 'text-anchor': 'end' }, 'you ' + (a.approx ? '~' : '') + a.years));
+        if (a && a.years >= 0) s.appendChild(svg('text', { class: 'agetxt', x: x1 - 4, y: yy + 16, 'text-anchor': 'end' }, (a.approx ? '~' : '') + a.years, svg('title', {}, t.displayName(me) + ' was ' + (a.approx ? 'about ' : '') + a.years + ' at this birth')));
       }
 
       // The selected person's own events

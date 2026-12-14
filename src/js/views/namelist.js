@@ -318,7 +318,7 @@
       h('label', { title: 'Match names that sound alike (Smith/Smyth)' }, h('input', { type: 'checkbox', checked: f.soundex, onchange: (e) => { f.soundex = e.target.checked; save(); } }), ' Sounds like'),
       h('span.muted', '·'),
       h('select', { onchange: (e) => { f.yearOf = e.target.value; save(); } },
-        [['birth', 'Born'], ['marr', 'Married'], ['death', 'Died'], ['any', 'Any event']].map(([v, l]) => h('option', { value: v, selected: f.yearOf === v }, l))),
+        [['birth', 'Birth'], ['marr', 'Marriage'], ['death', 'Death'], ['any', 'Any event']].map(([v, l]) => h('option', { value: v, selected: f.yearOf === v }, l))),
       yr('from', 'from'), h('span.muted', '–'), yr('to', 'to'),
       h('span.muted', '·'),
       placeIn,

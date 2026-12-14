@@ -99,7 +99,6 @@
         onmouseenter: () => showCard(box, p, n > 1 ? via[childN] : null, x, y + BH),
         onmouseleave: hideCard,
         onclick: () => app.go(p.id),
-        ondblclick: () => app.go(p.id, 'family'),
         oncontextmenu: (e) => { e.preventDefault(); FT.UI.personMenu(app, p.id, e.clientX, e.clientY); },
       },
       h('div.n', lbl ? h('span.tagpill.ped-tag', { title: FT.V.pediLabel(via[childN].pedi) + ' parent of ' + t.displayName(slots[childN]) }, lbl) : null,
@@ -109,7 +108,6 @@
       npf > 1 && !last ? h('button.ped-switch', {
         title: 'Has ' + npf + ' sets of parents. Showing: ' + parentsName(t, shownParents(p)) + '. Click to switch.',
         onclick: (e) => { e.stopPropagation(); cycleParents(p); },
-        ondblclick: (e) => e.stopPropagation(),
       }, '⇄ ' + (t.parentFamilies(p.id).findIndex(pf => pf.fam === shownParents(p).fam) + 1) + '/' + npf) : null);
       box.appendChild(b);
     }
@@ -183,7 +181,6 @@
     if (!rows.length) rows.push(h('div.muted', 'No birth, marriage or death details recorded'));
     const pfs = t.parentFamilies(p.id);
     if (pfs.length > 1) add('Parents', pfs.map(x => parentsName(t, x)).join('; '));
-    rows.push(h('div.hint', 'Click to centre · double-click for family'));
     return rows;
   }
 

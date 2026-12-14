@@ -133,6 +133,11 @@ table.facts td .place { color: var(--muted); }
 }
 .marriage-bar .lbl { color: var(--muted); }
 .marriage-bar .div { color: var(--warn); }
+.fam-notes {
+  margin: -4px 0 12px; padding: 8px 14px; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid #c39a2b; border-radius: 10px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.fam-notes .lbl { color: var(--muted); }
 .spouse-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
 .spouse-tabs .btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 

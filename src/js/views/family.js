@@ -43,12 +43,18 @@
       const marr = t.events(fam, 'MARR');
       const others = fam.events.filter(e => e.type !== 'MARR');
       el.appendChild(h('div.marriage-bar',
-        marr.length ? marr.map(m => h('span', h('span.lbl', 'Married '), FT.V.eventText(m)))
+        marr.length ? marr.map(m => h('span', h('span.lbl', FT.eventLabel(m) + ' '), FT.V.eventText(m)))
           : fam.notMarried ? h('span', h('span.lbl', 'Not married'))
           : h('span.muted', 'No marriage details'),
         others.map(e => h('span' + (e.type === 'DIV' ? '.div' : ''), h('span.lbl', FT.eventLabel(e) + ' '), FT.V.eventText(e))),
-        fam.notes.length ? h('span.muted', { title: fam.notes.join('\n\n') }, '📝 note') : null,
         h('span', { style: { marginLeft: 'auto' } }, h('button.btn.small', { onclick: () => app.editFamily(fid) }, 'Edit family…'))));
+      // Notes on the family and on its events, shown in full rather than hidden in a tooltip
+      const evNotes = fam.events.filter(e => e.note).map(e => ({ label: FT.eventLabel(e), text: e.note }));
+      if (fam.notes.length || evNotes.length) {
+        el.appendChild(h('div.fam-notes',
+          fam.notes.map(x => h('div.notes-text', x)),
+          evNotes.map(x => h('div.notes-text', h('span.lbl', x.label + ' note: '), x.text))));
+      }
     }
 
     // Children
@@ -75,7 +81,7 @@
           h('button.iconbtn', { title: 'Move up', disabled: i === 0, onclick: () => t.moveChild(fid, c.id, -1) }, '▲'),
           h('button.iconbtn', { title: 'Move down', disabled: i === kids.length - 1, onclick: () => t.moveChild(fid, c.id, 1) }, '▼')));
     });
-    el.appendChild(h('table.grid', h('thead', h('tr', h('th', '#'), h('th', 'Name'), h('th', 'Born'), h('th', 'Died'), h('th', 'Family'), h('th', ''))), h('tbody', rows)));
+    el.appendChild(h('table.grid', h('thead', h('tr', h('th', '#'), h('th', 'Name'), h('th', 'Birth'), h('th', 'Death'), h('th', 'Family'), h('th', ''))), h('tbody', rows)));
   }
 
   function card(app, person, fam, role, currentId) {
