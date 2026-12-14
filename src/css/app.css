@@ -355,9 +355,22 @@ div.photo-missing { display: flex; }
 .rel-result p { margin: 10px 0 0; }
 .rel-steps { margin: 6px 0 0; padding-left: 1.4em; }
 .rel-chart h3 { margin-top: 0; }
+/* The tree is a grid of two equal columns, so the column centres sit at 25% and 75% and the
+   couple's marriage line sits exactly in the middle, above the fork. */
+.rel-tree { display: grid; grid-template-columns: 1fr; width: max-content; max-width: 100%; margin: 0 auto; }
+.rel-tree.two { grid-template-columns: 1fr 1fr; }
+.rel-tree > .rel-top, .rel-tree > .rel-drop, .rel-tree > .rel-fork { grid-column: 1 / -1; }
 .rel-top { display: flex; gap: 10px; justify-content: center; }
-.rel-cols { display: flex; gap: 40px; justify-content: center; }
-.rel-col { display: flex; flex-direction: column; align-items: center; min-width: 230px; }
+.rel-top.couple { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0; align-items: stretch; }
+.rel-top.couple > .rel-box:first-child { justify-self: end; }
+.rel-top.couple > .rel-box:last-child { justify-self: start; }
+.rel-wed { position: relative; width: 44px; display: flex; align-items: center; justify-content: center; }
+.rel-wed::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px solid #b9b3a8; }
+.rel-wed::after { content: ''; position: absolute; left: calc(50% - 1px); top: 50%; bottom: 0; border-left: 2px solid #b9b3a8; }
+.rel-wed span { position: relative; z-index: 1; background: var(--panel); color: var(--muted); font-size: .9em; line-height: 1; padding: 0 3px; }
+.rel-drop { justify-self: center; }
+.rel-fork { margin: 0 25%; border-top: 2px solid #b9b3a8; }
+.rel-col { display: flex; flex-direction: column; align-items: center; min-width: 230px; padding: 0 20px; }
 .rel-box {
   background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--unk);
   border-radius: 7px; padding: 5px 10px; min-width: 210px; max-width: 280px;

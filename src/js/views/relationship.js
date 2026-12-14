@@ -127,7 +127,12 @@
 
     const wrap = h('div.panel.rel-chart');
     wrap.appendChild(h('h3', 'How they connect'));
-    wrap.appendChild(h('div.rel-top', top.map(p => box(p, top.length === 1 && (p.id === leftEnd || p.id === app.current)))));
+    const topBoxes = top.map(p => box(p, top.length === 1 && (p.id === leftEnd || p.id === app.current)));
+    // A couple at the top is drawn as one family unit: a marriage line between the two, from whose
+    // middle a single line drops and then forks to both lines of descent.
+    const topRow = topBoxes.length === 2
+      ? h('div.rel-top.couple', topBoxes[0], h('div.rel-wed', { title: 'A couple: the parents of both lines' }, h('span', '⚭')), topBoxes[1])
+      : h('div.rel-top', topBoxes);
     const leftCol = col(left, (i) => i === 0 ? r.up[r.up.length - 1] : left[i - 1]);
     const rightCol = col(right, (i) => i === 0 ? r.down[0] : right[i - 1]);
     if (inlaw) {
@@ -135,7 +140,13 @@
       if (inlaw.side === 'a') leftCol.append(m, box(t.person(aId), true));
       else rightCol.append(m, box(t.person(app.current), true));
     }
-    wrap.appendChild(h('div.rel-cols', leftCol, rightCol));
+    const cols = [leftCol, rightCol].filter(c => c.childElementCount);
+    // With two lines, a short drop meets a bar joining the two columns' centres; each column's own
+    // first link then carries on down. With one line, that column's first link is the drop.
+    wrap.appendChild(h('div.rel-tree' + (cols.length === 2 ? '.two' : ''),
+      topRow,
+      cols.length === 2 ? [h('div.rel-link.rel-drop'), h('div.rel-fork')] : null,
+      cols));
     return wrap;
   }
 
