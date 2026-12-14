@@ -5,7 +5,7 @@
  *   names            NAME written as spoken ("Mei-ling /Lam/", or "/Lam/ Mei-ling" for surname-first),
  *                    with NPFX/GIVN/SURN/NSFX pieces where the payload alone would be ambiguous;
  *                    TYPE AKA / MARRIED; phonetic and romanized names are TYPE OTHER + PHRASE
- *   nickname         NICK under the first NAME
+ *   nicknames        NICK under the first NAME (one line each)
  *   private          RESN CONFIDENTIAL
  *   never married    NO MARR (on the person)
  *   couple not married  NO MARR (on the family: they had children together but did not marry)
@@ -101,7 +101,7 @@
     return [(n.prefix || '').trim(), core, (n.suffix || '').trim()].filter(Boolean).join(' ');
   }
 
-  function nameLines(n, isMain, nick, known) {
+  function nameLines(n, isMain, nicks, known) {
     const out = [...lines(1, 'NAME', namePayload(n))];
     const keptType = (n.extra || []).some(l => /^0 TYPE\b/.test(l));
     if (!keptType && !isMain) {
@@ -115,7 +115,7 @@
       if (n.surname) out.push(...lines(2, 'SURN', n.surname.trim()));
     }
     if (n.suffix) out.push(...lines(2, 'NSFX', n.suffix.trim()));
-    if (nick) out.push(...lines(2, 'NICK', nick));
+    for (const k of nicks || []) out.push(...lines(2, 'NICK', k));
     out.push(...rawLines(n.extra, 2, known));
     return out;
   }
@@ -217,7 +217,7 @@
       if (p.private) out.push('1 RESN CONFIDENTIAL');
       const names = p.names.length ? p.names : M.blankPerson(p.id).names;
       const main = names.find(n => n.type === 'birth') || names[0];
-      out.push(...nameLines(main, true, p.nick, known));
+      out.push(...nameLines(main, true, p.nicks, known));
       for (const n of names) if (n !== main) out.push(...nameLines(n, false, null, known));
       if (['M', 'F', 'X'].includes(p.sex)) out.push(`1 SEX ${p.sex}`);
       if (p.title) out.push(...lines(1, 'TITL', p.title));
@@ -431,7 +431,8 @@
             rec.type = type || 'aka';
             for (const s of c.children) {
               if (s === typ || ['NPFX', 'GIVN', 'SURN', 'NSFX'].includes(s.tag)) continue;
-              if (s.tag === 'NICK' && !p.nick && !s.children.length) { p.nick = s.value; continue; }
+              // Nicknames from any of the names are kept together, as the person's nicknames
+              if (s.tag === 'NICK' && s.value.trim() && !s.children.length) { if (!p.nicks.includes(s.value)) p.nicks.push(s.value); continue; }
               extra.push(...keep(s, c.level + 1));
             }
             if (extra.length) rec.extra = extra;

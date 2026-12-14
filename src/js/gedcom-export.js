@@ -137,7 +137,7 @@
       out.push(`1 NAME ${nameValue(main, opts.aqCompat)}`);
       out.push(...nameOrderLines(main, opts.aqCompat, 2));
       if (main.prefix) out.push(`2 NPFX ${main.prefix}`);
-      if (p.nick) out.push(`2 NICK ${p.nick}`);
+      for (const k of p.nicks || []) out.push(`2 NICK ${k}`);
       const sounds = names.filter(n => n !== main && (n.type === 'phonetic' || n.type === 'romanized'));
       const plain = (n) => n.surnameFirst ? M.formatName(Object.assign({}, n, { prefix: '' })) : [n.given, n.surname, n.suffix].filter(Boolean).join(' ');
       // Other names, in their own order. Phonetic and romanized forms always go under the main name;

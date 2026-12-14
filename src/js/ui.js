@@ -195,9 +195,9 @@
 
   function fold(s) { return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
 
-  /** Search text for a person: all names, nickname, ID. */
+  /** Search text for a person: all names, nicknames, ID. */
   function searchText(tree, p) {
-    const parts = [p.id, p.nick, p.title];
+    const parts = [p.id, ...(p.nicks || []), p.title];
     for (const n of p.names) parts.push(n.prefix, n.given, n.surname, n.suffix);
     return fold(parts.filter(Boolean).join(' '));
   }

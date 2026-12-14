@@ -127,7 +127,7 @@
     surnameSdx: C('Names', 'Soundex (surname)', 'text', (t, p) => soundex(t.primaryName(p).surname)),
     given: C('Names', 'Given names', 'text', (t, p) => t.primaryName(p).given),
     givenSdx: C('Names', 'Soundex (given)', 'text', (t, p) => soundex((t.primaryName(p).given || '').split(/\s+/)[0])),
-    nick: C('Names', 'Nickname', 'text', (t, p) => p.nick),
+    nick: C('Names', 'Nicknames', 'text', (t, p) => (p.nicks || []).join(', ')),
     prefix: C('Names', 'Title (before name)', 'text', (t, p) => t.primaryName(p).prefix),
     suffix: C('Names', 'Title (after name)', 'text', (t, p) => t.primaryName(p).suffix),
     title: C('Names', 'Title (nobility etc.)', 'text', (t, p) => p.title),
@@ -242,7 +242,7 @@
           const codes = p.names.flatMap(n => [n.surname, ...(n.given || '').split(/\s+/)]).map(soundex);
           if (!sx.every(c => codes.includes(c))) return false;
         } else {
-          const txt = FT.UI.fold([p.id, p.nick, ...p.names.flatMap(n => [n.prefix, n.given, n.surname, n.suffix])].filter(Boolean).join(' '));
+          const txt = FT.UI.fold([p.id, ...(p.nicks || []), ...p.names.flatMap(n => [n.prefix, n.given, n.surname, n.suffix])].filter(Boolean).join(' '));
           if (!words.every(w => txt.includes(w))) return false;
         }
       }

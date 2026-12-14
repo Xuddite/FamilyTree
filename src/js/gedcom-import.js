@@ -211,8 +211,8 @@
             if (!n.given && childVal(c, 'GIVN')) rec.given = childVal(c, 'GIVN');
             if (!n.surname && childVal(c, 'SURN') && !/\//.test(c.value)) rec.surname = childVal(c, 'SURN');
             p.names.push(rec);
-            const nick = childVal(c, 'NICK');
-            if (nick && !p.nick) p.nick = nick;
+            // Every nickname, from any of the names, is kept as one of the person's nicknames
+            for (const s of c.children) if (s.tag === 'NICK' && s.value.trim() && !p.nicks.includes(s.value.trim())) p.nicks.push(s.value.trim());
             for (const s of c.children) {
               if (s.tag === '_AKA') p.names.push(Object.assign({ type: 'aka' }, splitName(s.value), { prefix: '' }));
               else if (s.tag === '_MARNM') p.names.push(Object.assign({ type: 'married' }, splitName(s.value), { prefix: '' }));

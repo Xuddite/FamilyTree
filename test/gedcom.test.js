@@ -92,14 +92,17 @@ test('GEDCOM -> tree -> GEDCOM keeps everything, photos included', { skip: !have
   assert.strictEqual(canon(again), canon(t2));
 });
 
-test('AQ names: nickname read, and a suffix written as NSFX plus TITL is not kept as a title', () => {
+test('AQ names: every nickname read, and a suffix written as NSFX plus TITL is not kept as a title', () => {
   const ged = ['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '1 CHAR UTF-8',
-    '0 @I1@ INDI', '1 NAME Thomas Edward /Hartley/', '2 GIVN Thomas Edward', '2 SURN Hartley', '2 NICK Tom', '1 SEX M',
+    '0 @I1@ INDI', '1 NAME Thomas Edward /Hartley/', '2 GIVN Thomas Edward', '2 SURN Hartley', '2 NICK Tom', '2 NICK Ted', '1 SEX M',
     '0 @I2@ INDI', '1 NAME William /Carver/', '2 GIVN William', '2 SURN Carver', '2 NSFX III', '1 TITL III', '1 SEX M',
     '0 TRLR'].join('\n');
   const t = new Tree(importGedcom(ged).data);
   assert.strictEqual(t.displayName('I1'), 'Thomas Edward Hartley');
-  assert.strictEqual(t.person('I1').nick, 'Tom');
+  assert.deepStrictEqual(t.person('I1').nicks, ['Tom', 'Ted']);
+  // and both are written back
+  const back = new Tree(importGedcom(exportGedcom(t)).data);
+  assert.deepStrictEqual(back.person('I1').nicks, ['Tom', 'Ted']);
   assert.strictEqual(t.displayName('I2'), 'William Carver III');
   assert.strictEqual(t.person('I2').title, '');
 });

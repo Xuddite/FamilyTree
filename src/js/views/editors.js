@@ -166,7 +166,7 @@
     };
     drawNames();
 
-    const nick = h('input.f', { type: 'text', value: src.nick || '', placeholder: 'e.g. Tom' });
+    const nick = h('input.f', { type: 'text', value: (src.nicks || []).join(', '), placeholder: 'e.g. Tom, Tommy' });
     const title = h('input.f', { type: 'text', value: src.title || '', placeholder: 'e.g. Duke of York' });
     const refn = h('input.f', { type: 'text', value: src.refn || '', style: { width: '9em' } });
     const fsid = h('input.f', { type: 'text', value: src.fsid || '', placeholder: 'e.g. LRPW-WQQ', style: { width: '9em' } });
@@ -182,7 +182,7 @@
       h('div.form-sec', { 'data-sec': 'names' }, h('h4', 'Names'), namesWrap,
         h('div.form-row', { style: { marginTop: '8px' } },
           h('label.lab', 'Sex'), sexSel,
-          h('label.lab', { style: { marginLeft: '12px' } }, 'Nickname'), nick,
+          h('label.lab', { style: { marginLeft: '12px' }, title: 'Separate nicknames with commas' }, 'Nicknames'), nick,
           h('label', { style: { marginLeft: '12px' }, title: 'Private people can be left out when exporting' }, priv, ' Private')),
         h('div.form-row',
           h('label.lab', { title: 'Your own reference number for this person (GEDCOM REFN)' }, 'ID #'), refn,
@@ -202,7 +202,7 @@
       getFields: () => ({
         names: names.map(n => ({ type: n.type, given: (n.given || '').trim(), surname: (n.surname || '').trim(), prefix: (n.prefix || '').trim(), suffix: (n.suffix || '').trim(), surnameFirst: !!n.surnameFirst, extra: n.extra }))
           .filter((n, i) => i === 0 || n.given || n.surname),
-        sex: sexSel.value, nick: nick.value.trim(), title: title.value.trim(), private: priv.checked,
+        sex: sexSel.value, nicks: [...new Set(nick.value.split(',').map(x => x.trim()).filter(Boolean))], title: title.value.trim(), private: priv.checked,
         refn: refn.value.trim(), fsid: fsid.value.trim(), description: descr.value.trim(), neverMarried: never.checked,
         tags: [...new Set(tags.value.split(',').map(x => x.trim()).filter(Boolean))],
         events: evs.get(), notes: notes.get(),

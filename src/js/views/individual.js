@@ -25,7 +25,7 @@
       h('div', h('h1', t.displayName(p), t.meta.homePerson === pid ? h('span.home-star', { title: 'Primary individual' }, ' ★') : null,
         p.private ? h('span.tagpill', 'private') : null),
       h('div.muted', [{ M: 'Male', F: 'Female', X: 'Intersex / other' }[p.sex] || 'Sex unknown', t.lifespan(p), 'ID ' + pid].filter(Boolean).join(' · '),
-        p.nick ? ' · known as “' + p.nick + '”' : ''),
+        (p.nicks || []).length ? ' · known as ' + p.nicks.map(x => '“' + x + '”').join(', ') : ''),
         relLine(app, pid)),
       h('div.tools', { style: { marginLeft: 'auto' } },
         editing ? null : h('button.btn.primary', { onclick: () => startEdit(null) }, 'Edit'),
@@ -88,9 +88,9 @@
 
     // ---- Other names
     const others = p.names.filter(x => x !== n);
-    if (others.length || p.nick) {
+    if (others.length || (p.nicks || []).length) {
       left.appendChild(h('div.panel.other-names', h('h3', 'Other names', editBtn('names')),
-        p.nick ? h('div.rel', h('span.lbl', 'Nickname'), p.nick) : null,
+        (p.nicks || []).length ? h('div.rel', h('span.lbl', p.nicks.length > 1 ? 'Nicknames' : 'Nickname'), p.nicks.join(', ')) : null,
         others.map(o => h('div.rel', h('span.lbl', FT.NAME_TYPES[o.type] || o.type), FT.formatName(o)))));
     }
 

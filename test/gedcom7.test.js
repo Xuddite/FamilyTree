@@ -95,7 +95,7 @@ function roundTrip(t) {
 /** A small tree using every feature the program has. */
 function everything() {
   const t = new Tree(Tree.emptyData('Test tree'));
-  const lily = t.addPerson({ sex: 'F', nick: 'Lily', refn: '27', fsid: 'ABCD-123', tags: ['Elmsworth', 'To research'],
+  const lily = t.addPerson({ sex: 'F', nicks: ['Lily', 'Mei'], refn: '27', fsid: 'ABCD-123', tags: ['Elmsworth', 'To research'],
     description: 'Short\nblack hair', private: true,
     names: [
       { type: 'birth', given: 'Mei-ling', surname: 'Lam', surnameFirst: true },
@@ -141,7 +141,7 @@ test('GEDCOM 7 writes these the standard way', () => {
   const { t } = everything();
   const text = exportGedcom7(t);
   const has = (s) => assert.ok(text.includes(s.replace(/\n/g, '\r\n')), 'expected:\n' + s);
-  has('1 NAME /Lam/ Mei-ling\n2 GIVN Mei-ling\n2 SURN Lam\n2 NICK Lily');
+  has('1 NAME /Lam/ Mei-ling\n2 GIVN Mei-ling\n2 SURN Lam\n2 NICK Lily\n2 NICK Mei');
   has('1 NAME /林/美玲\n2 TYPE AKA');
   has('1 NAME Lily /Whitmore/\n2 TYPE MARRIED');
   has('2 TYPE OTHER\n3 PHRASE Romanized');

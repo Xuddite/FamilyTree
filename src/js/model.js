@@ -1,7 +1,7 @@
 /* model.js — the family tree in memory, with every change undoable.
  *
  * Data shape (the tree as it is held in memory; files are saved as GEDCOM 7 by gedcom7.js):
- *   people[id]   = { id, uid, sex, names:[{type,given,surname,prefix,suffix,surnameFirst}], nick, title,
+ *   people[id]   = { id, uid, sex, names:[{type,given,surname,prefix,suffix,surnameFirst}], nicks:[text], title,
  *                    events:[{type,date,place,value,cause,note, datePhrase,dateExtra,placeExtra}], notes:[text],
  *                    description, neverMarried, refn, fsid, tags:[text],
  *                    famc:[{fam,pedi,primary}], fams:[famId], private, extra:[gedcom lines], changed }
@@ -45,7 +45,7 @@
 
   function blankPerson(id) {
     return { id, uid: '', sex: 'U', names: [{ type: 'birth', given: '', surname: '', prefix: '', suffix: '' }],
-      nick: '', title: '', events: [], notes: [], famc: [], fams: [], media: [], private: false, extra: [], changed: nowStamp() };
+      nicks: [], title: '', events: [], notes: [], famc: [], fams: [], media: [], private: false, extra: [], changed: nowStamp() };
   }
   function blankFamily(id) {
     return { id, uid: '', husband: null, wife: null, children: [], events: [], notes: [], media: [], extra: [], changed: nowStamp() };
@@ -128,6 +128,12 @@
       for (const id of Object.keys(out.people)) {
         out.people[id] = Object.assign(blankPerson(id), out.people[id], { id });
         if (!out.people[id].names.length) out.people[id].names = blankPerson(id).names;
+        // Older data held one nickname as "nick"; it is now a list
+        if ('nick' in out.people[id]) {
+          const old = out.people[id].nick;
+          if (old && !out.people[id].nicks.includes(old)) out.people[id].nicks.unshift(old);
+          delete out.people[id].nick;
+        }
         orderParents(out.people[id]);
       }
       for (const id of Object.keys(out.families)) {
@@ -614,7 +620,7 @@
       return this.change('Edit ' + this.displayName(pid), () => {
         const p = this.person(pid);
         if (!p) throw new Error('No such person');
-        for (const k of ['names', 'sex', 'nick', 'title', 'events', 'notes', 'private', 'living', 'description', 'neverMarried', 'refn', 'fsid', 'tags']) {
+        for (const k of ['names', 'sex', 'nicks', 'title', 'events', 'notes', 'private', 'living', 'description', 'neverMarried', 'refn', 'fsid', 'tags']) {
           if (k in fields) p[k] = JSON.parse(JSON.stringify(fields[k]));
         }
         this.touch(p);
@@ -921,7 +927,7 @@
     return clean({
       id: p.id, uid: p.uid, sex: p.sex,
       names: p.names.map(n => clean({ type: n.type, prefix: n.prefix, given: n.given, surname: n.surname, suffix: n.suffix, surnameFirst: n.surnameFirst, extra: n.extra })),
-      nick: p.nick, title: p.title,
+      nicks: p.nicks, title: p.title,
       events: p.events.map(orderEvent), notes: p.notes, media: (p.media || []).map(orderLink),
       description: p.description, neverMarried: p.neverMarried, refn: p.refn, fsid: p.fsid,
       famc: p.famc.map(fc => clean({ fam: fc.fam, pedi: fc.pedi, primary: fc.primary })),

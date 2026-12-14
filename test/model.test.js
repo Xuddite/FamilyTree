@@ -67,7 +67,7 @@ test('undoing back to the saved state clears unsaved changes', () => {
   const { t, kid } = sample();
   t.markSaved();
   assert.strictEqual(t.dirty, false);
-  t.updatePerson(kid, { nick: 'Annie' });
+  t.updatePerson(kid, { nicks: ['Annie'] });
   assert.strictEqual(t.dirty, true);
   t.undo();
   assert.strictEqual(t.dirty, false);
@@ -240,10 +240,10 @@ test('undo history is capped by memory as well as by steps', () => {
   const saved = Tree.UNDO_MAX_CHARS;
   try {
     Tree.UNDO_MAX_CHARS = JSON.stringify(t.data).length * 3.5; // room for about 3 copies
-    for (let i = 0; i < 10; i++) t.updatePerson(kid, { nick: 'n' + i });
+    for (let i = 0; i < 10; i++) t.updatePerson(kid, { nicks: ['n' + i] });
     assert.ok(t.undoStack.length >= 1 && t.undoStack.length <= 3, 'kept ' + t.undoStack.length);
     t.undo();
-    assert.strictEqual(t.person(kid).nick, 'n8');
+    assert.deepStrictEqual(t.person(kid).nicks, ['n8']);
   } finally { Tree.UNDO_MAX_CHARS = saved; }
 });
 
@@ -356,4 +356,13 @@ test('relationship: half relations, and a step-parent by marriage alone', () => 
   const solo = t.addFamily(null, mum);
   const a = P('A'), b = P('B'); t.addChild(solo, a); t.addChild(solo, b);
   assert.strictEqual(t.relationship(a, b).term, 'sister');
+});
+
+test('a person can have several nicknames, and an old single nickname is kept', () => {
+  const { t, kid } = sample();
+  t.updatePerson(kid, { nicks: ['Annie', 'Nan'] });
+  assert.deepStrictEqual(t.person(kid).nicks, ['Annie', 'Nan']);
+  const old = Tree.normalizeData({ people: { I9: { id: 'I9', names: [{ type: 'birth', given: 'Tom' }], nick: 'Tommy' } } });
+  assert.deepStrictEqual(old.people.I9.nicks, ['Tommy']);
+  assert.ok(!('nick' in old.people.I9));
 });
