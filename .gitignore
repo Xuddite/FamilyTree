@@ -2,5 +2,18 @@ node_modules/
 dist/
 .dev/
 
+# Family tree data: never commit real names, dates or places
+*.ged
+FamilyTree backups/
+
+# Logs and caches
+npm-debug.log*
+__pycache__/
+
+# Operating system files
+Thumbs.db
+desktop.ini
+.DS_Store
+
 # Personal Claude Code settings
 .claude/settings.local.json
