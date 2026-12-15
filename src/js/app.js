@@ -155,7 +155,7 @@
         h('span.sub', [this.tree.lifespan(p), p.id].filter(Boolean).join(' · ')))));
         this.el.findWrap.appendChild(dd);
       };
-      const pick = (id) => { inp.value = ''; close(); inp.blur(); this.go(id); };
+      const pick = (id) => { inp.value = ''; close(); inp.blur(); this.jumpTo(id); };
       inp.addEventListener('input', () => { active = 0; show(); });
       inp.addEventListener('blur', () => setTimeout(close, 100));
       inp.addEventListener('keydown', (e) => {
@@ -393,6 +393,23 @@
       this.el.main.scrollTop = 0;
     },
 
+    /** Go to someone chosen from outside the view (search, side bar, Home) and make sure they can be seen. */
+    jumpTo(pid) { this.go(pid); this.revealCurrent(); },
+
+    /** Every other view is drawn around the current person; the Name List has to be scrolled to them. */
+    revealCurrent() { if (this.view === 'namelist') FT.Views.namelist.reveal(this); },
+
+    /** Back (-1) or forward (1) through the people visited. */
+    step(by) {
+      const pid = this.history[this.histPos + by];
+      if (!pid) return;
+      this.histPos += by;
+      this.current = pid;
+      this.noteRecent(pid);
+      this.render();
+      this.revealCurrent();
+    },
+
     // ---------- recently viewed people (remembered per tree file between sessions) ----------
     recentKey() { return this.path || this.newName || (this.tree && this.tree.meta.title) || ''; },
     loadRecentPeople() {
@@ -479,9 +496,9 @@
         }
         case 'undo': if (t && t.canUndo()) { const l = t.undoLabel(); t.undo(); toast('Undone: ' + l); } break;
         case 'redo': if (t && t.canRedo()) { const l = t.redoLabel(); t.redo(); toast('Redone: ' + l); } break;
-        case 'home': if (t && t.meta.homePerson) this.go(t.meta.homePerson); break;
-        case 'back': if (this.histPos > 0) { this.histPos--; this.current = this.history[this.histPos]; this.noteRecent(this.current); this.render(); } break;
-        case 'forward': if (this.histPos < this.history.length - 1) { this.histPos++; this.current = this.history[this.histPos]; this.noteRecent(this.current); this.render(); } break;
+        case 'home': if (t && t.meta.homePerson) this.jumpTo(t.meta.homePerson); break;
+        case 'back': this.step(-1); break;
+        case 'forward': this.step(1); break;
         case 'addPerson': this.addPerson(); break;
         case 'editPerson': if (this.current) this.editPerson(this.current); break;
         case 'setHome': if (this.current) this.setHome(this.current); break;
@@ -688,9 +705,9 @@
       clear(this.el.recentPeople);
       if (t) {
         if (!t.data.bookmarks.length) this.el.bookmarks.appendChild(h('div.empty', 'Right-click a name and choose Bookmark.'));
-        for (const id of t.data.bookmarks) if (t.person(id)) this.el.bookmarks.appendChild(h('span.bm', { onclick: () => this.go(id), title: t.displayName(id) + ' ' + t.lifespan(id) }, t.displayName(id)));
+        for (const id of t.data.bookmarks) if (t.person(id)) this.el.bookmarks.appendChild(h('span.bm', { onclick: () => this.jumpTo(id), title: t.displayName(id) + ' ' + t.lifespan(id) }, t.displayName(id)));
         const seen = (this.recentPeople || []).filter(id => id !== this.current && t.person(id)).slice(0, 8);
-        for (const id of seen) this.el.recentPeople.appendChild(h('span.bm', { onclick: () => this.go(id), title: t.lifespan(id) }, t.displayName(id)));
+        for (const id of seen) this.el.recentPeople.appendChild(h('span.bm', { onclick: () => this.jumpTo(id), title: t.lifespan(id) }, t.displayName(id)));
       }
 
       clear(this.el.status);

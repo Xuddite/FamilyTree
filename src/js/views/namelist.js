@@ -506,5 +506,26 @@
     if (i) { i.focus(); const v = i.value; if (i.type === 'text') i.setSelectionRange(v.length, v.length); }
   }
 
-  FT.Views.namelist = { label: 'Name List', icon: '☰', render };
+  /** Scroll the list to the current person and flash their row. If the filters are hiding them, clear the filters first. */
+  function reveal(app) {
+    if (!app.tree || !app.tree.person(app.current)) return;
+    const find = () => app.el.main.querySelector('.nl-wrap tbody tr.sel');
+    let tr = find();
+    if (!tr) {
+      const st = state(app);
+      st.f = null;
+      state(app); // puts back the empty filters
+      app.saveViewState();
+      app.render();
+      tr = find();
+      if (!tr) return;
+      FT.UI.toast('Filters cleared to show ' + app.tree.displayName(app.tree.person(app.current)));
+    }
+    const wrap = tr.closest('.nl-wrap');
+    const r = tr.getBoundingClientRect(), w = wrap.getBoundingClientRect();
+    wrap.scrollTop += (r.top + r.height / 2) - (w.top + w.height / 2);
+    tr.classList.add('found');
+  }
+
+  FT.Views.namelist = { label: 'Name List', icon: '☰', render, reveal };
 })(window);

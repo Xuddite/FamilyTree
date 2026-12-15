@@ -162,6 +162,8 @@ table.grid .mark { color: var(--muted); font-size: .85em; }
 .nl-wrap thead th .arrow sub { font-size: .7em; }
 .nl-wrap td { white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
 .nl-wrap tbody tr { cursor: default; }
+.nl-wrap tbody tr.found td { animation: nl-found 1.6s ease-out; }
+@keyframes nl-found { 0%, 40% { box-shadow: inset 0 0 0 100px var(--accent); color: #fff; } }
 .nl-wrap table.grid.fixed { table-layout: fixed; }
 .nl-wrap table.grid.fixed th, .nl-wrap table.grid.fixed td { max-width: none; overflow: hidden; text-overflow: ellipsis; }
 .nl-wrap thead th .col-resize { position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: col-resize; z-index: 3; }
