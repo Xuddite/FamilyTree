@@ -6,11 +6,14 @@
   const { h } = FT.UI;
   const Dates = FT.Dates;
 
+  /** An event's date, with its original wording if it has one: '24 Jun 1852 (“midsummer feast”)' */
+  function dateText(ev) { return [Dates.display(ev.date), ev.datePhrase ? '(“' + ev.datePhrase + '”)' : ''].filter(Boolean).join(' '); }
+
   /** "17 Sep 1947 · Elmsworth, ON" as elements */
   function eventText(ev) {
     if (!ev) return null;
     const parts = [];
-    const d = Dates.display(ev.date);
+    const d = dateText(ev);
     if (d) {
       const p = Dates.parse(ev.date);
       parts.push(h('span', { title: p.kind === 'text' ? 'Not a recognised date' : null, class: p.kind === 'text' || !p.valid ? 'muted' : null }, d));
@@ -60,5 +63,5 @@
     return img;
   }
 
-  FT.V = { eventText, vitalTable, pediLabel, ageText, MAIN_TYPES, photoImg };
+  FT.V = { dateText, eventText, vitalTable, pediLabel, ageText, MAIN_TYPES, photoImg };
 })(window);

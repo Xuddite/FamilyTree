@@ -29,7 +29,8 @@ function photoPath(fp, base) {
   if (/^file:/i.test(fp)) { try { p = fileURLToPath(fp); } catch (e) { return null; } }
   else if (/^[a-z][a-z0-9+.-]*:/i.test(fp) || fp.startsWith('/') || fp.startsWith('\\')) return null;
   else {
-    const rel = decodeURIComponent(fp);
+    let rel = fp;
+    try { rel = decodeURIComponent(fp); } catch (e) { /* a "%" that isn't an encoding: use the name as it is */ }
     if (rel.split(/[\\/]/).includes('..') || !base) return null;
     p = path.join(path.dirname(base), rel);
   }

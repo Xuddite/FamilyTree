@@ -11,7 +11,10 @@
 
   const EVENT_TAGS = new Set(['BIRT', 'CHR', 'BAPM', 'DEAT', 'BURI', 'CREM', 'ADOP', 'CONF', 'EMIG', 'IMMI',
     'NATU', 'CENS', 'PROB', 'WILL', 'GRAD', 'RETI', 'EVEN', 'RESI', 'OCCU', 'EDUC', 'RELI', 'MILI', 'FACT',
-    'MARR', 'DIV', 'ENGA', 'MARB', 'MARL', 'ANUL', 'SEP', 'DIVF', 'CHRA', 'BARM', 'BASM', 'BLES', 'FCOM', 'ORDN']);
+    'MARR', 'DIV', 'ENGA', 'MARB', 'MARL', 'ANUL', 'SEP', 'DIVF', 'CHRA', 'BARM', 'BASM', 'BLES', 'FCOM', 'ORDN',
+    'CAST', 'IDNO', 'NATI', 'NCHI', 'NMR', 'PROP', 'SSN', 'MARC', 'MARS']);
+  // Attributes: their value is the fact itself. (For the others a TYPE line is what we show as the event's details.)
+  const ATTR_TAGS = new Set(['CAST', 'EDUC', 'IDNO', 'NATI', 'NCHI', 'NMR', 'OCCU', 'PROP', 'RELI', 'RESI', 'SSN', 'TITL']);
   const SKIP_TAGS = new Set(); // nothing is dropped any more
 
   /** Split text into a tree of {level, xref, tag, value, children}. Joins CONC/CONT. */
@@ -56,6 +59,21 @@
     return out;
   }
 
+  /** Put the text of shared notes where they are used. Notes are kept as plain text on each person, event,
+   * source citation and so on, so nothing is left pointing at a note record. */
+  function inlineNotes(roots) {
+    const notes = new Map();
+    for (const r of roots) if ((r.tag === 'NOTE' || r.tag === 'SNOTE') && r.xref) notes.set(r.xref, r.value);
+    if (!notes.size) return;
+    const walk = (n) => {
+      for (const c of n.children) {
+        if ((c.tag === 'NOTE' || c.tag === 'SNOTE') && notes.has(c.value.trim())) { c.value = notes.get(c.value.trim()); c.tag = 'NOTE'; }
+        walk(c);
+      }
+    };
+    roots.forEach(walk);
+  }
+
   function child(node, tag) { return node.children.find(c => c.tag === tag) || null; }
   function childVal(node, tag) { const c = child(node, tag); return c ? c.value : ''; }
 
@@ -70,7 +88,7 @@
     if (!m) return { given: (v || '').trim(), surname: '', suffix: '' };
     const before = m[1].trim(), surname = m[2].trim(), after = m[3].trim();
     if (!before && after) {
-      givn = (givn || '').trim();
+      givn = (givn || '').trim().replace(/\//g, '-'); // as it is written on the NAME line
       if (givn && (after === givn || after.startsWith(givn + ' '))) return { given: givn, surname, suffix: after.slice(givn.length).trim(), surnameFirst: true };
       if (!givn && !SUFFIX.test(after)) return { given: after, surname, suffix: '', surnameFirst: true };
     }
@@ -102,17 +120,31 @@
 
   function readEvent(node, notesByXref) {
     const ev = { type: node.tag };
-    const date = childVal(node, 'DATE');
-    if (date) ev.date = Dates.normalize(date);
-    const plac = childVal(node, 'PLAC');
-    if (plac) ev.place = plac.trim();
+    const dn = child(node, 'DATE'), pn = child(node, 'PLAC');
+    const under = (n) => n.children.flatMap(c => nodeToLines(c, n.level + 1));
+    if (dn && dn.value) {
+      const d = Dates.from551(dn.value);
+      ev.date = d.date;
+      if (d.phrase) ev.datePhrase = d.phrase;
+      if (dn.children.length) ev.dateExtra = under(dn);
+    }
+    if (pn && pn.value.trim()) {
+      ev.place = pn.value.trim();
+      if (pn.children.length) ev.placeExtra = under(pn); // map coordinates and so on
+    }
     if (node.value && node.value !== 'Y') ev.value = node.value;
-    if (node.tag === 'EVEN' || node.tag === 'FACT') { const t = childVal(node, 'TYPE'); if (t) ev.kind = t; }
+    const type = child(node, 'TYPE');
+    let keepType = false;
+    if (type && type.value) {
+      if (node.tag === 'EVEN' || node.tag === 'FACT') ev.kind = type.value;
+      else if (!ATTR_TAGS.has(node.tag) && !ev.value) ev.value = type.value;
+      else keepType = true;
+    }
     const notes = node.children.filter(c => c.tag === 'NOTE').map(n => noteText(n, notesByXref)).filter(Boolean);
     if (notes.length) ev.note = notes.join('\n');
     const caus = node.children.find(c => c.tag === 'CAUS' && !c.children.length);
     if (caus && caus.value) ev.cause = caus.value;
-    const extra = node.children.filter(c => !['DATE', 'PLAC', 'TYPE', 'NOTE'].includes(c.tag) && c !== caus && !SKIP_TAGS.has(c.tag));
+    const extra = node.children.filter(c => !['DATE', 'PLAC', 'NOTE'].includes(c.tag) && (c.tag !== 'TYPE' || (c === type && keepType)) && c !== caus && !SKIP_TAGS.has(c.tag));
     if (extra.length) ev.extra = extra.flatMap(c => nodeToLines(c, node.level + 1));
     return ev;
   }
@@ -130,6 +162,7 @@
   function importGedcom(text, opts) {
     opts = opts || {};
     const roots = parseLines(text);
+    inlineNotes(roots);
     const data = M.Tree.emptyData(opts.title || 'Family Tree');
     const report = { people: 0, families: 0, notes: 0, skipped: {}, warnings: [], source: '' };
     const skip = (tag) => { report.skipped[tag] = (report.skipped[tag] || 0) + 1; };
@@ -208,6 +241,12 @@
             const nameType = p.names.length === 0 ? 'birth' : (type === 'married' ? 'married' : 'aka');
             const rec = { type: nameType, given: n.given, surname: n.surname, prefix: npfx || '', suffix: n.suffix || nsfx || '' };
             if (n.surnameFirst || /^SURNAME_FIRST$/i.test(childVal(c, '_NAMEORDER'))) rec.surnameFirst = true;
+            // A "/" inside a name can't go on the NAME line (it marks the surname there): GIVN and SURN have the real spelling
+            for (const [k, tag] of [['given', 'GIVN'], ['surname', 'SURN']]) {
+              const v = childVal(c, tag).trim();
+              if (v.includes('/') && v.replace(/\//g, '-') === rec[k]) rec[k] = v;
+            }
+            if (nsfx.includes('/') && nsfx.replace(/\//g, '-') === rec.suffix) rec.suffix = nsfx;
             if (!n.given && childVal(c, 'GIVN')) rec.given = childVal(c, 'GIVN');
             if (!n.surname && childVal(c, 'SURN') && !/\//.test(c.value)) rec.surname = childVal(c, 'SURN');
             p.names.push(rec);
@@ -229,22 +268,34 @@
             }
             break;
           }
-          case 'SEX': p.sex = /^[MF]$/i.test(c.value) ? c.value.toUpperCase() : 'U'; break;
+          case 'SEX': p.sex = /^[MFX]$/i.test(c.value) ? c.value.toUpperCase() : 'U'; break;
           case 'TITL':
             // AQ writes the name suffix twice (NSFX and TITL): only keep TITL if it's different
-            if (!p.names.some(n => n.suffix === c.value)) p.title = c.value;
+            if (p.names.some(n => n.suffix === c.value)) break;
+            if (!p.title && !c.children.length) p.title = c.value; else p.events.push(readEvent(c, notesByXref));
             break;
+          case 'RESN':
+            // The program has one "private" switch; "locked" isn't kept
+            if (/confidential|privacy/i.test(c.value)) p.private = true;
+            else report.warnings.push(`${id}: restriction "${c.value}" was not kept`);
+            break;
+          case '_TAG': p.tags = (p.tags || []).concat(c.value); break;
           case 'FAMS': if (fMap.has(c.value)) p.fams.push(fMap.get(c.value)); else report.warnings.push(`${id}: spouse family ${c.value} not found`); break;
           case 'FAMC': {
             if (!fMap.has(c.value)) { report.warnings.push(`${id}: parent family ${c.value} not found`); break; }
             const fc = { fam: fMap.get(c.value) };
             const pedi = childVal(c, 'PEDI').toLowerCase();
-            if (pedi && pedi !== 'birth') fc.pedi = pedi;
+            if (pedi && !/^(birth|natural|biological)$/.test(pedi)) fc.pedi = pedi;
             if (/^y/i.test(childVal(c, '_PRIMARY'))) fc.primary = true;
             p.famc.push(fc);
             break;
           }
-          case 'NOTE': { const t = noteText(c, notesByXref); if (t) { p.notes.push(t); report.notes++; } break; }
+          case 'NOTE': {
+            const t = noteText(c, notesByXref);
+            if (t) { p.notes.push(t); report.notes++; }
+            for (const s of c.children) if (s.tag === 'SOUR') p.extra.push(...nodeToLines(s, 2)); // a note's source becomes the person's
+            break;
+          }
           case '_UID': if (!p.uid) p.uid = c.value; else p.extra.push(...nodeToLines(c, 1)); break;
           case 'CHAN': break;
           case 'OBJE': { const l = mediaLink(c); if (l) p.media.push(l); else p.extra.push(...nodeToLines(c, 1)); break; }
@@ -364,13 +415,17 @@
       for (const r of otherTop) skip(r.tag + ' record (kept)');
     }
 
+    // The file's copyright, note and submitter
+    const keptHead = head ? head.children.filter(c => ['COPR', 'NOTE', 'SUBM'].includes(c.tag)) : [];
+    if (keptHead.length) data.meta.headExtra = keptHead.flatMap(c => nodeToLines(c, 1));
+
     // Home person: the first individual (normally the file's owner, I1)
     const ids = Object.keys(data.people).sort((a, b) => M.idNum(a) - M.idNum(b));
     data.meta.homePerson = opts.homePerson && data.people[opts.homePerson] ? opts.homePerson : (ids[0] || null);
     return { data, report };
   }
 
-  const api = { importGedcom, parseLines, splitName, nodeToLines, child, childVal, idFromXref, chanToIso, EVENT_TAGS, SKIP_TAGS };
+  const api = { inlineNotes, importGedcom, parseLines, splitName, nodeToLines, child, childVal, idFromXref, chanToIso, EVENT_TAGS, SKIP_TAGS };
   if (isNode) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Gedcom = Object.assign(root.FT.Gedcom || {}, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -34,10 +34,27 @@
     return { inp, hint, el: h('div', inp, hint), get: () => Dates.normalize(inp.value) };
   }
 
+  /** The items typed in a comma-separated box. Items that were there before and have a comma of their own
+   * ("Smith, John's side") are recognised and kept whole. */
+  function splitList(text, before) {
+    const out = [];
+    const whole = (before || []).filter(x => x.includes(',')).sort((a, b) => b.length - a.length);
+    let rest = text;
+    while (rest.trim()) {
+      rest = rest.replace(/^[\s,]+/, '');
+      const w = whole.find(x => rest.startsWith(x) && /^\s*(,|$)/.test(rest.slice(x.length)));
+      const item = w || rest.split(',')[0];
+      out.push(item.trim());
+      rest = rest.slice(item.length);
+    }
+    return [...new Set(out.filter(Boolean))];
+  }
+
   /** Editable list of events. types: list of GEDCOM tags offered. */
   function eventTable(app, events, types) {
     placesList(app);
-    let rows = events.map(e => Object.assign({}, e));
+    const same = (a, b) => Dates.normalize(a || '') === Dates.normalize(b || '');
+    let rows = events.map(e => Object.assign({ was: e }, e));
     const wrap = h('div');
     const draw = () => {
       // keep what's typed before redrawing
@@ -68,7 +85,7 @@
         note.addEventListener('input', () => { r.note = note.value; });
         tb.appendChild(h('tr',
           h('td', sel, kind),
-          h('td', d.el),
+          h('td', d.el, r.datePhrase ? h('div.hint', { title: 'How the date was written originally. It is kept unless you change the date.' }, '“' + r.datePhrase + '”') : null),
           h('td', place),
           h('td', cause, value, note),
           h('td', { style: { whiteSpace: 'nowrap' } },
@@ -92,7 +109,10 @@
         const e = { type: r.type };
         const date = Dates.normalize(r.date || '');
         if (date) e.date = date;
+        // What goes with the date (original wording, time) or place (map position) stays while that date or place does
+        if (r.was && same(r.was.date, r.date)) for (const k of ['datePhrase', 'dateExtra']) if (r.was[k]) e[k] = r.was[k];
         if ((r.place || '').trim()) e.place = r.place.trim();
+        if (r.was && r.was.placeExtra && (r.was.place || '') === (e.place || '')) e.placeExtra = r.was.placeExtra;
         if ((r.value || '').trim()) e.value = r.value.trim();
         if ((r.cause || '').trim()) e.cause = r.cause.trim();
         if ((r.note || '').trim()) e.note = r.note.trim();
@@ -202,9 +222,9 @@
       getFields: () => ({
         names: names.map(n => ({ type: n.type, given: (n.given || '').trim(), surname: (n.surname || '').trim(), prefix: (n.prefix || '').trim(), suffix: (n.suffix || '').trim(), surnameFirst: !!n.surnameFirst, extra: n.extra }))
           .filter((n, i) => i === 0 || n.given || n.surname),
-        sex: sexSel.value, nicks: [...new Set(nick.value.split(',').map(x => x.trim()).filter(Boolean))], title: title.value.trim(), private: priv.checked,
+        sex: sexSel.value, nicks: splitList(nick.value, src.nicks), title: title.value.trim(), private: priv.checked,
         refn: refn.value.trim(), fsid: fsid.value.trim(), description: descr.value.trim(), neverMarried: never.checked,
-        tags: [...new Set(tags.value.split(',').map(x => x.trim()).filter(Boolean))],
+        tags: splitList(tags.value, src.tags),
         events: evs.get(), notes: notes.get(),
       }),
     };
@@ -278,7 +298,7 @@
         clear(kidsWrap);
         if (!kids.length) kidsWrap.appendChild(h('div.muted', 'No children.'));
         kids.forEach((k, i) => {
-          const sel = h('select.f', {}, PEDI.map(([v, l]) => h('option', { value: v, selected: k.pedi === v }, l)));
+          const sel = h('select.f', {}, PEDI.concat(PEDI.some(([v]) => v === k.pedi) ? [] : [[k.pedi, k.pedi.charAt(0).toUpperCase() + k.pedi.slice(1)]]).map(([v, l]) => h('option', { value: v, selected: k.pedi === v }, l)));
           sel.addEventListener('change', () => { k.pedi = sel.value; });
           kidsWrap.appendChild(h('div.form-row',
             h('span', { style: { width: '2em' }, class: 'muted' }, (i + 1) + '.'),

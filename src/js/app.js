@@ -600,10 +600,11 @@
       return cid;
     },
 
-    /** Add a parent into one of the two parent slots. role: 'husband' | 'wife' (the slot, not the sex) */
-    async addParent(pid, role) {
+    /** Add a parent into one of the two parent slots. role: 'husband' | 'wife' (the slot, not the sex).
+     * fid: which of the person's sets of parents, if not the main one. */
+    async addParent(pid, role, fid) {
       const t = this.tree, p = t.person(pid);
-      const pf = t.primaryParents(pid);
+      const pf = t.parentFamilies(pid).find(x => x.fam === fid) || t.primaryParents(pid);
       const sex = t.emptySlotSex(pf && pf.family, role);
       const surname = sex === 'M' ? t.primaryName(p).surname : '';
       const label = t.parentLabel({ sex }).toLowerCase();

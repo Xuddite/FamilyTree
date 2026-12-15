@@ -76,6 +76,28 @@
     return { day, month, year, dual };
   }
 
+  /** Dates the Gregorian forms above don't cover but GEDCOM allows: before the common era ("44 BCE", "ABT 44 BC")
+   * and the Julian calendar ("JULIAN 5 MAR 1700", shown as "5 Mar 1700 (Julian)"). null if it isn't one. */
+  function parseOther(raw) {
+    let s = raw.toUpperCase().replace(/\s+/g, ' ').replace(/ ?\bB\. ?C\.?( ?E\.?)?$| ?\bBCE?$/, ' BCE');
+    const jul = /^(.*) \(JULIAN\)$/.exec(s);
+    if (jul) s = jul[1].replace(/^((?:ABT|EST|CAL|BEF|AFT) )?/, '$1JULIAN ');
+    const m = /^(?:(ABT|EST|CAL|BEF|AFT) )?(JULIAN )?(?:(?:(\d{1,2}) )?([A-Z]+) )?(\d{1,4})( BCE)?$/.exec(s);
+    if (!m || (!m[2] && !m[6])) return null;
+    const month = m[4] ? MONTHS.indexOf(m[4]) + 1 : null, day = m[3] ? +m[3] : null, y = +m[5];
+    if (month === 0 || !y || (day !== null && (day < 1 || day > 31))) return null;
+    const qual = m[1] || '', end = qual === 'AFT';
+    const astro = m[6] ? 1 - y : y; // there is no year 0: 1 BCE is followed by 1 CE
+    let key = dayNumber(astro, month || (end ? 12 : 1), day || (end ? 28 : 1));
+    if (m[2]) key += Math.floor(astro / 100) - Math.floor(astro / 400) - 2; // the Julian calendar runs behind
+    if (end) key += 0.5; else if (qual === 'BEF') key -= 0.5;
+    const shown = [qual ? QUAL_DISPLAY[qual] : '', simpleToDisplay({ day, month, year: y }) + (m[6] ? ' BCE' : ''), m[2] ? '(Julian)' : ''].filter(Boolean).join(' ');
+    return { text: s, shown, qual, year: m[6] ? -y : y, sortKey: key };
+  }
+
+  /** A year as people write it: 1850, or "44 BCE" for -44. */
+  function yearText(y) { return y < 0 ? -y + ' BCE' : String(y); }
+
   function tokenize(s) {
     return s.toUpperCase()
       .replace(/(\d)(ST|ND|RD|TH)\b/g, '$1')
@@ -87,13 +109,16 @@
   /**
    * Parse a stored or typed date.
    * Returns { raw, kind, qual, d1, d2, sortKey, year, valid }
-   *   kind: 'empty' | 'simple' | 'range' | 'period' | 'text'
+   *   kind: 'empty' | 'simple' | 'range' | 'period' | 'text' | 'other' (BCE and Julian dates: see parseOther)
    *   qual: '' | ABT | EST | CAL | BEF | AFT
    */
   function parse(input) {
     const raw = (input == null ? '' : String(input)).trim();
     const out = { raw, kind: 'empty', qual: '', d1: null, d2: null, sortKey: null, year: null, valid: true };
     if (!raw) return out;
+
+    const other = parseOther(raw);
+    if (other) return Object.assign(out, { kind: 'other', qual: other.qual, year: other.year, sortKey: other.sortKey, text: other.text, shown: other.shown });
 
     // ISO yyyy-mm-dd
     let iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
@@ -233,6 +258,7 @@
     const p = parse(input);
     if (p.kind === 'empty') return '';
     if (p.kind === 'text') return p.raw;
+    if (p.kind === 'other') return p.text;
     if (p.kind === 'range') return 'BET ' + simpleToGed(p.d1) + ' AND ' + simpleToGed(p.d2);
     if (p.kind === 'period') {
       if (p.d1 && p.d2) return 'FROM ' + simpleToGed(p.d1) + ' TO ' + simpleToGed(p.d2);
@@ -247,6 +273,7 @@
     const p = parse(input);
     if (p.kind === 'empty') return '';
     if (p.kind === 'text') return p.raw;
+    if (p.kind === 'other') return p.shown;
     if (p.kind === 'range') return 'bet ' + simpleToDisplay(p.d1) + ' and ' + simpleToDisplay(p.d2);
     if (p.kind === 'period') {
       if (p.d1 && p.d2) return 'from ' + simpleToDisplay(p.d1) + ' to ' + simpleToDisplay(p.d2);
@@ -349,7 +376,7 @@
       if (isGed7Date(norm)) return { date: norm, phrase: '' };
     }
     const up = norm.toUpperCase();
-    if (p.kind === 'text' && isGed7Date(up)) return { date: up, phrase: '' }; // e.g. "JULIAN 1700"
+    if ((p.kind === 'text' || p.kind === 'other') && isGed7Date(up)) return { date: up, phrase: '' }; // e.g. "JULIAN 1700"
     return { date: '', phrase: norm };
   }
 
@@ -363,7 +390,29 @@
     return { date: normalize(date), phrase };
   }
 
-  const api = { MONTHS, MONTH_NAMES, parse, normalize, display, compare, sortKey, year, ageBetween, daysBetween, today, dayNumber, toGed7, fromGed7, isGed7Date };
+  // ---------- GEDCOM 5.5.1 ----------
+  // It writes calendars as "@#DJULIAN@ 5 MAR 1700", BCE as "44 B.C.", and a date with its original wording
+  // as "INT 24 JUN 1852 (midsummer)".
+  const CAL_551 = { 'JULIAN': 'JULIAN', 'HEBREW': 'HEBREW', 'FRENCH R': 'FRENCH_R', 'GREGORIAN': '' };
+  /** A GEDCOM 5.5.1 date -> { date, phrase } as we store it. */
+  function from551(s) {
+    s = (s || '').trim();
+    let phrase = '';
+    const int = /^INT (.+?) ?\((.*)\)$/i.exec(s);
+    if (int) { s = int[1]; phrase = int[2].trim(); }
+    s = s.replace(/@#D([A-Z ]+)@ ?/gi, (all, c) => (c.toUpperCase() in CAL_551 ? (CAL_551[c.toUpperCase()] + ' ').trimStart() : all));
+    return { date: normalize(s), phrase };
+  }
+  /** Our stored date as GEDCOM 5.5.1 text. */
+  function to551(date, phrase) {
+    let s = normalize(date);
+    if (parse(s).kind === 'other' || isGed7Date(s)) {
+      s = s.replace(/\b(JULIAN|HEBREW|FRENCH_R) /g, (all, c) => '@#D' + c.replace('_', ' ') + '@ ').replace(/ BCE\b/g, ' B.C.');
+    }
+    return phrase && s ? 'INT ' + s + ' (' + phrase + ')' : s;
+  }
+
+  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, normalize, display, compare, sortKey, year, ageBetween, daysBetween, today, dayNumber, toGed7, fromGed7, isGed7Date };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Dates = api; }
 })(typeof window !== 'undefined' ? window : globalThis);

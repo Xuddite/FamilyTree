@@ -16,6 +16,9 @@
 
   const MAX = 200; // split long values with CONC well under GEDCOM's 255-character limit
 
+  /** GEDCOM doubles an "@" that starts a value, so it isn't taken for a link to a record */
+  const escAt = (s) => (s.startsWith('@') ? '@' + s : s);
+
   function textLines(level, tag, text, xref) {
     const out = [];
     const paras = String(text == null ? '' : text).split('\n');
@@ -30,9 +33,9 @@
         }
         rest = rest.slice(chunk.length);
         let line;
-        if (i === 0 && first) line = `${level} ${xref ? xref + ' ' : ''}${tag}${chunk !== '' ? ' ' + chunk : ''}`;
-        else if (first) line = `${level + 1} CONT${chunk !== '' ? ' ' + chunk : ''}`;
-        else line = `${level + 1} CONC ${chunk}`;
+        if (i === 0 && first) line = `${level} ${xref ? xref + ' ' : ''}${tag}${chunk !== '' ? ' ' + escAt(chunk) : ''}`;
+        else if (first) line = `${level + 1} CONT${chunk !== '' ? ' ' + escAt(chunk) : ''}`;
+        else line = `${level + 1} CONC ${escAt(chunk)}`;
         out.push(line);
         first = false;
       } while (rest.length > 0);
@@ -43,9 +46,10 @@
   /** Re-level stored raw lines (they were saved relative to level 0/1/2 depending on where they came from). */
   function relevel(lines, fromLevel, toLevel) {
     return (lines || []).map(l => {
-      const m = /^(\d+) (.*)$/.exec(l);
+      const m = /^(\d+) ((?:@[^@ ]+@ )?\S+)(?: (.*))?$/.exec(l);
       if (!m) return null;
-      return `${parseInt(m[1], 10) - fromLevel + toLevel} ${m[2]}`;
+      const v = m[3] || '';
+      return `${parseInt(m[1], 10) - fromLevel + toLevel} ${m[2]}${v ? ' ' + (/^@[^@ ]+@$/.test(v) ? v : escAt(v)) : ''}`;
     }).filter(Boolean);
   }
 
@@ -55,38 +59,59 @@
     return { date: `${parseInt(m[3], 10)} ${Dates.MONTHS[parseInt(m[2], 10) - 1]} ${m[1]}`, time: `${m[4]}:${m[5]}:${m[6]}` };
   }
 
-  function eventLines(ev) {
+  // Attributes: what they are about goes on the line itself. Other events say it with a TYPE line.
+  const ATTRS = new Set(['CAST', 'EDUC', 'IDNO', 'NATI', 'NCHI', 'NMR', 'OCCU', 'PROP', 'RELI', 'RESI', 'SSN', 'TITL', 'EVEN', 'FACT']);
+
+  function eventLines(ev, aqCompat) {
     const out = [];
     const hasDetail = ev.date || ev.place || ev.cause || ev.note || (ev.extra && ev.extra.length);
     let value = ev.value || '';
     // AQ writes "1 DIV Y" but a bare "1 MARR" / "1 DEAT" when there are no details
     if (!value && !hasDetail && ev.type === 'DIV') value = 'Y';
-    out.push(...textLines(1, ev.type, value));
+    const asType = !aqCompat && ev.value && ev.value !== 'Y' && !ATTRS.has(ev.type);
+    out.push(...textLines(1, ev.type, asType ? '' : value));
+    if (asType) out.push(...textLines(2, 'TYPE', ev.value));
     if (ev.kind && (ev.type === 'EVEN' || ev.type === 'FACT')) out.push(`2 TYPE ${ev.kind}`);
-    if (ev.date) out.push(`2 DATE ${Dates.normalize(ev.date)}`);
-    if (ev.place) out.push(...textLines(2, 'PLAC', ev.place));
+    // Ancestral Quest doesn't know "INT date (wording)": it gets the wording as a note
+    if (ev.date) out.push(`2 DATE ${Dates.to551(ev.date, aqCompat ? '' : ev.datePhrase)}`, ...relevel(ev.dateExtra, 0, 3));
+    if (ev.place) out.push(...textLines(2, 'PLAC', ev.place), ...relevel(ev.placeExtra, 0, 3));
     if (ev.cause) out.push(...textLines(2, 'CAUS', ev.cause));
-    if (ev.note) out.push(...textLines(2, 'NOTE', ev.note));
+    const note = [aqCompat && ev.datePhrase ? 'Date: ' + ev.datePhrase : '', ev.note].filter(Boolean).join('\n');
+    if (note) out.push(...textLines(2, 'NOTE', note));
     out.push(...relevel(ev.extra, 0, 2));
     return out;
   }
 
   function nameValue(n, aqCompat) {
-    const given = (n.given || '').trim(), surname = (n.surname || '').trim(), suffix = (n.suffix || '').trim();
+    // "/" only marks the surname here, so one inside a name is written "-" (GIVN and SURN keep it: see nameOrderLines)
+    const [given, surname, suffix] = [n.given, n.surname, n.suffix].map(x => (x || '').trim().replace(/\//g, '-'));
     let v = n.surnameFirst && !aqCompat ? `/${surname}/${given ? ' ' + given : ''}` : `${given ? given + ' ' : ''}/${surname}/`;
     if (suffix) v += ' ' + suffix;
     return v;
   }
   /** Lines under a NAME that say which way round it goes */
   function nameOrderLines(n, aqCompat, lvl) {
-    if (!n.surnameFirst) return [];
-    if (aqCompat) return [`${lvl} _NAMEORDER SURNAME_FIRST`];
-    return [n.given ? `${lvl} GIVN ${n.given.trim()}` : null, n.surname ? `${lvl} SURN ${n.surname.trim()}` : null].filter(Boolean);
+    const slash = /\//.test((n.given || '') + (n.surname || '') + (n.suffix || ''));
+    if (n.surnameFirst && aqCompat && !slash) return [`${lvl} _NAMEORDER SURNAME_FIRST`];
+    if (!n.surnameFirst && !slash) return [];
+    const sfx = (n.suffix || '').trim();
+    return [n.surnameFirst && aqCompat ? `${lvl} _NAMEORDER SURNAME_FIRST` : null, n.given ? `${lvl} GIVN ${n.given.trim()}` : null, n.surname ? `${lvl} SURN ${n.surname.trim()}` : null, sfx.includes('/') ? `${lvl} NSFX ${sfx}` : null].filter(Boolean);
   }
 
   function chanLines(iso) {
     const g = gedDateFromIso(iso);
     return g ? ['1 CHAN', `2 DATE ${g.date}`, `3 TIME ${g.time}`] : [];
+  }
+
+  /** Take out kept lines (an association, say) that point at people who were left out, with everything under them. */
+  function dropLinksTo(lines, ids) {
+    let under = Infinity;
+    return lines.filter(l => {
+      const m = /^(\d+) \S+(?: @([^@ ]+)@)?/.exec(l);
+      if (+m[1] > under) return false;
+      under = m[2] && /^\d+ [^@\s]+ @[^@ ]+@$/.test(l) && ids.has(m[2]) ? +m[1] : Infinity;
+      return under === Infinity;
+    });
   }
 
   /**
@@ -110,6 +135,7 @@
       '1 GEDC', '2 VERS 5.5.1', '2 FORM LINEAGE-LINKED',
       '1 CHAR UTF-8',
     ];
+    if (!opts.aqCompat) out.push(...relevel((d.meta.headExtra || []), 0, 1).filter((l, i, all) => { let j = i; while (!/^1 /.test(all[j])) j--; return /^1 (COPR|NOTE|SUBM)\b/.test(all[j]); }));
 
     const usedMedia = new Set();
     /** A person's or family's photos: inline for Ancestral Quest, else pointers to OBJE records */
@@ -157,11 +183,15 @@
           out.push(`1 NAME ${nameValue(n, false)}`);
           out.push(`2 TYPE ${n.type === 'married' ? 'married' : 'aka'}`);
           out.push(...nameOrderLines(n, false, 2));
+          if (n.prefix) out.push(`2 NPFX ${n.prefix}`);
+          out.push(...relevel((n.extra || []).filter((l, i, all) => !/^0 TYPE\b/.test(l)), 0, 2));
         }
+        if (p.private) out.push('1 RESN confidential');
+        for (const x of p.tags || []) out.push(`1 _TAG ${x}`);
       }
       if (p.title) out.push(`1 TITL ${p.title}`);
-      if (p.sex === 'M' || p.sex === 'F') out.push(`1 SEX ${p.sex}`);
-      for (const ev of p.events) out.push(...eventLines(ev));
+      if (p.sex === 'M' || p.sex === 'F' || (p.sex === 'X' && !opts.aqCompat)) out.push(`1 SEX ${p.sex}`);
+      for (const ev of p.events) out.push(...eventLines(ev, opts.aqCompat));
       if (p.description) out.push(...textLines(1, 'DSCR', p.description));
       if (p.neverMarried) out.push('1 _STAT Never Married');
       if (p.refn) out.push(`1 REFN ${p.refn}`);
@@ -198,7 +228,7 @@
           events = events.filter(e => e.type !== 'MARR').concat(marrs.slice(1), [marrs[0]]);
         }
       }
-      for (const ev of events) out.push(...eventLines(ev));
+      for (const ev of events) out.push(...eventLines(ev, opts.aqCompat));
       // A couple who didn't marry: AQ shows it as a marriage dated NOT MARRIED; otherwise the common _STAT tag
       if (f.notMarried) out.push(...(opts.aqCompat ? ['1 MARR', '2 DATE NOT MARRIED'] : ['1 _STAT NOT MARRIED']));
       for (const n of f.notes) out.push(...textLines(1, 'NOTE', n));
@@ -218,9 +248,9 @@
         out.push(...relevel(m.extra, 0, 1));
       }
     }
-    if (d.meta.gedcomExtra) out.push(...d.meta.gedcomExtra);
+    if (d.meta.gedcomExtra) out.push(...relevel(d.meta.gedcomExtra, 0, 0));
     out.push('0 TRLR');
-    return out.join('\r\n') + '\r\n';
+    return (skip.size ? dropLinksTo(out, skip) : out).join('\r\n') + '\r\n';
   }
 
   const api = { exportGedcom };

@@ -79,7 +79,7 @@
     const step = (y1 - y0) > 200 ? 25 : 10;
     for (let yr = y0; yr <= y1; yr += step) {
       s.appendChild(svg('line', { class: 'gridline', x1: X(yr), x2: X(yr), y1: TOP - 8, y2: H }));
-      s.appendChild(svg('text', { class: 'axis', x: X(yr), y: 16, 'text-anchor': 'middle' }, String(yr)));
+      s.appendChild(svg('text', { class: 'axis', x: X(yr), y: 16, 'text-anchor': 'middle' }, Dates.yearText(yr)));
     }
     if (NOW >= y0 && NOW <= y1) s.appendChild(svg('line', { x1: X(NOW), x2: X(NOW), y1: TOP - 8, y2: H, stroke: '#c39a2b', 'stroke-dasharray': '3 3' }));
 
@@ -99,7 +99,7 @@
       label.appendChild(svg('title', {}, name + (t.lifespan(r.p) ? ' (' + t.lifespan(r.p) + ')' : '')));
       s.appendChild(label);
       if (!r.by) {
-        s.appendChild(svg('text', { class: 'agetxt', x: LABEL + 4, y: yy + 16 }, r.dy ? 'died ' + r.dy + ' (birth unknown)' : 'no dates'));
+        s.appendChild(svg('text', { class: 'agetxt', x: LABEL + 4, y: yy + 16 }, r.dy ? 'died ' + Dates.yearText(r.dy) + ' (birth unknown)' : 'no dates'));
         if (r.dy) marks.push(svg('circle', { class: 'ev', cx: X(r.dy), cy: yy + 12, r: 4 }));
         continue;
       }
@@ -109,7 +109,7 @@
       const cls = 'bar-' + (r.p.sex || 'U') + (r.self ? ' bar-me' : '');
       const bar = svg('rect', { class: cls, x: x1, y: yy + 5, width: x2 - x1, height: 14, rx: 4, opacity: r.self ? 1 : 0.8,
         'fill-opacity': r.endKind === 'known' || r.endKind === 'living' ? 1 : 0.35, style: 'cursor:pointer', onclick: () => app.go(r.p.id) });
-      bar.appendChild(svg('title', {}, name + ': ' + (Dates.display(r.b.date) || r.by) + ' – ' +
+      bar.appendChild(svg('title', {}, name + ': ' + (Dates.display(r.b.date) || Dates.yearText(r.by)) + ' – ' +
         (r.endKind === 'living' ? 'no death recorded' : r.d && r.d.date ? Dates.display(r.d.date) : 'death date unknown')));
       s.appendChild(bar);
       if (r.endKind === 'unknown' || r.endKind === 'dead-unknown') s.appendChild(svg('text', { class: 'agetxt', x: x2 + 4, y: yy + 16 }, '?'));

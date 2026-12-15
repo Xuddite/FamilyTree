@@ -25,6 +25,10 @@
     EDUC: 'Education', GRAD: 'Graduation', RELI: 'Religion', EMIG: 'Emigration', IMMI: 'Immigration',
     NATU: 'Naturalisation', MILI: 'Military service', PROB: 'Probate', WILL: 'Will', RETI: 'Retirement',
     CONF: 'Confirmation', ADOP: 'Adoption', TITL: 'Title', EVEN: 'Event', FACT: 'Fact',
+    // Not offered when adding an event, but files from other programs have them
+    BARM: 'Bar mitzvah', BASM: 'Bas mitzvah', BLES: 'Blessing', CHRA: 'Adult christening', FCOM: 'First communion', ORDN: 'Ordination',
+    CAST: 'Caste', IDNO: 'ID number', NATI: 'Nationality', NCHI: 'Number of children', NMR: 'Number of marriages', PROP: 'Property',
+    SSN: 'Social security number', DSCR: 'Description', MARC: 'Marriage contract', MARS: 'Marriage settlement', DIVF: 'Divorce filed',
   };
   const PERSON_EVENT_TYPES = ['BIRT', 'CHR', 'BAPM', 'DEAT', 'BURI', 'CREM', 'RESI', 'OCCU', 'CENS', 'EDUC',
     'GRAD', 'RELI', 'CONF', 'EMIG', 'IMMI', 'NATU', 'MILI', 'RETI', 'WILL', 'PROB', 'ADOP', 'EVEN', 'FACT'];
@@ -179,9 +183,9 @@
       if (typeof p === 'string') p = this.person(p);
       const b = this.birth(p), d = this.death(p);
       const by = b ? Dates.year(b.date) : null, dy = d ? Dates.year(d.date) : null;
-      if (by && dy) return by + '–' + dy;
-      if (by) return 'b. ' + by;
-      if (dy) return 'd. ' + dy;
+      if (by && dy) return Dates.yearText(by) + '–' + Dates.yearText(dy);
+      if (by) return 'b. ' + Dates.yearText(by);
+      if (dy) return 'd. ' + Dates.yearText(dy);
       if (d) return 'deceased';
       return '';
     }
@@ -294,7 +298,7 @@
         else {
           // Brought in by a foster link on either side (and never a step one)?
           const pedis = [...mine.other.values(), ...theirs.other.values()];
-          kind = pedis.includes('foster') && !pedis.includes('step') ? 'foster' : 'step';
+          kind = pedis.length && !pedis.includes('step') ? 'foster' : 'step';
           // Name the step-parent: the adult in that household who isn't my parent
           const fam = this.family(found.fid);
           const adult = found.by && !mine.parents.has(found.by) ? found.by
@@ -326,7 +330,7 @@
         if (!f) continue;
         const real = Tree.isParentPedi(fc.pedi);
         if (!real && !extended) continue;
-        for (const x of [f.husband, f.wife]) if (x) (real ? blood : other).push({ id: x, link: real ? 'blood' : fc.pedi === 'foster' ? 'foster' : 'step' });
+        for (const x of [f.husband, f.wife]) if (x) (real ? blood : other).push({ id: x, link: real ? 'blood' : fc.pedi === 'step' ? 'step' : 'foster' }); // a guardian is like a foster parent
       }
       if (extended) for (const b of blood) for (const sf of this.spouseFamilies(b.id)) if (sf.spouse) other.push({ id: sf.spouse.id, link: 'marriage', through: b.id });
       return blood.concat(other);
@@ -898,6 +902,7 @@
       for (const id of living) {
         const p = data.people[id];
         data.people[id] = Object.assign(blankPerson(id), { uid: p.uid, sex: p.sex, famc: p.famc, fams: p.fams,
+          private: p.private, // so "leave out private people" still finds them
           names: [{ type: 'birth', given: 'Living', surname: this.primaryName(p).surname || '', prefix: '', suffix: '' }], changed: '' });
       }
       for (const f of Object.values(data.families)) {
@@ -965,6 +970,8 @@
   // ---------- photo files ----------
   const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
     tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic', avif: 'image/avif', pdf: 'application/pdf' };
+  /** Undo %20 and so on; a name that isn't properly encoded ("50% off.jpg") is used as it is. */
+  const decode = (s) => { try { return decodeURIComponent(s); } catch (e) { return s; } };
   const MediaFiles = {
     /** "image/jpeg" for "x.JPG" ('' if unknown) */
     formFor(name) { const m = /\.([a-z0-9]+)$/i.exec(name || ''); return (m && MIME[m[1].toLowerCase()]) || ''; },
@@ -979,7 +986,7 @@
     fromPath(p) {
       p = (p || '').trim();
       if (!p) return '';
-      if (/^[a-z][a-z0-9+.-]+:\/\//i.test(p)) return p; // already a URL
+      if (/^([a-z][a-z0-9+.-]+:\/\/|data:)/i.test(p)) return p; // already a URL
       const enc = (s) => s.split('/').map(seg => encodeURIComponent(seg).replace(/%3A/g, ':')).join('/');
       if (/^[a-z]:[\\/]/i.test(p)) return 'file:///' + enc(p.replace(/\\/g, '/'));
       if (/^\\\\/.test(p)) return 'file:' + enc(p.replace(/\\/g, '/'));
@@ -989,16 +996,16 @@
     toPath(fp, baseDir) {
       fp = fp || '';
       if (/^file:/i.test(fp)) {
-        let s = decodeURIComponent(fp.replace(/^file:/i, ''));
+        let s = decode(fp.replace(/^file:/i, ''));
         if (/^\/\/\/[a-z]:/i.test(s)) s = s.slice(3); else if (/^\/[a-z]:/i.test(s)) s = s.slice(1);
         return s.replace(/\//g, '\\');
       }
       if (/^[a-z][a-z0-9+.-]+:/i.test(fp)) return fp;
-      const rel = decodeURIComponent(fp).replace(/\//g, '\\');
+      const rel = decode(fp).replace(/\//g, '\\');
       return baseDir ? baseDir.replace(/[\\/]+$/, '') + '\\' + rel : rel;
     },
     /** File name part, for showing */
-    name(fp) { return decodeURIComponent((fp || '').split(/[\\/]/).pop() || ''); },
+    name(fp) { return /^data:/i.test(fp || '') ? 'Picture' : decode((fp || '').split(/[\\/]/).pop() || ''); },
   };
 
   // A couple who had children together but never married is marked notMarried on their family

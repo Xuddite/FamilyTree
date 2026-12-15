@@ -90,15 +90,19 @@
     }).filter(Boolean);
   }
 
+  /** In a NAME payload "/" only marks the surname, so a "/" inside a name ("Ann/Anna") is written there as "-".
+   * The name pieces (GIVN, SURN...) keep it exactly as typed, and are what we read back. */
+  const noSlash = (s) => (s || '').trim().replace(/\//g, '-');
+
   /** The NAME payload, written the way the name is spoken. */
   function namePayload(n) {
-    const given = (n.given || '').trim(), surname = (n.surname || '').trim();
+    const given = noSlash(n.given), surname = noSlash(n.surname);
     let core;
     if (n.surnameFirst && given) {
       const tight = M.isCjk(surname.slice(-2)) && M.isCjk(given.slice(0, 2));
       core = `/${surname}/${tight ? '' : ' '}${given}`;
     } else core = `${given ? given + ' ' : ''}/${surname}/`;
-    return [(n.prefix || '').trim(), core, (n.suffix || '').trim()].filter(Boolean).join(' ');
+    return [noSlash(n.prefix), core, noSlash(n.suffix)].filter(Boolean).join(' ');
   }
 
   function nameLines(n, isMain, nicks, known) {
@@ -110,10 +114,9 @@
     }
     // Name pieces, where the payload alone would be ambiguous
     if (n.prefix) out.push(...lines(2, 'NPFX', n.prefix.trim()));
-    if (n.surnameFirst && n.given) {
-      out.push(...lines(2, 'GIVN', n.given.trim()));
-      if (n.surname) out.push(...lines(2, 'SURN', n.surname.trim()));
-    }
+    const pieces = n.surnameFirst && n.given;
+    if (n.given && (pieces || n.given.includes('/'))) out.push(...lines(2, 'GIVN', n.given.trim()));
+    if (n.surname && (pieces || n.surname.includes('/'))) out.push(...lines(2, 'SURN', n.surname.trim()));
     if (n.suffix) out.push(...lines(2, 'NSFX', n.suffix.trim()));
     for (const k of nicks || []) out.push(...lines(2, 'NICK', k));
     out.push(...rawLines(n.extra, 2, known));
@@ -193,9 +196,11 @@
     opts = Object.assign({ excludePrivate: false }, opts || {});
     const d = tree.data;
     const skip = new Set(opts.excludePrivate ? Object.values(d.people).filter(p => p.private).map(p => p.id) : []);
+    // A family with nobody left in it goes too
+    const famIds = tree.familyIds().filter(id => { const f = d.families[id], all = [f.husband, f.wife, ...f.children].filter(Boolean); return !skip.size || !all.length || !all.every(x => skip.has(x)); });
     const known = new Set();
     for (const id of Object.keys(d.people)) if (!skip.has(id)) known.add(ptr(id));
-    for (const id of Object.keys(d.families)) known.add(ptr(id));
+    for (const id of famIds) known.add(ptr(id));
     for (const id of Object.keys(d.media || {})) known.add(ptr(id));
     const mediaLinks = (owner) => (owner.media || []).filter(l => d.media[l.id]).flatMap(l => [`1 OBJE ${ptr(l.id)}`, ...rawLines(l.extra, 2, known)]);
     for (const l of d.meta.gedcomExtra || []) { const m = /^0 (@[^@ ]+@) /.exec(l); if (m) known.add(m[1]); }
@@ -203,6 +208,7 @@
 
     const out = ['0 HEAD', '1 GEDC', '2 VERS 7.0', '1 SCHMA'];
     for (const [tag, name] of Object.entries(EXT)) out.push(`2 TAG ${tag} ${EXT_BASE}${name}`);
+    for (const l of d.meta.schema || []) out.push(`2 TAG ${l}`); // other programs' own tags, so they stay understood
     out.push('1 SOUR FamilyTree', '2 VERS 1.0', '2 NAME FamilyTree');
     const hd = gedDate(d.meta.modified) || gedDate(M.nowStamp());
     out.push(`1 DATE ${hd.date}`, `2 TIME ${hd.time}`);
@@ -210,6 +216,7 @@
     if (d.meta.created) out.push(`1 _CREATED ${d.meta.created}`);
     if (okPerson(d.meta.homePerson)) out.push(`1 _HOME ${ptr(d.meta.homePerson)}`);
     for (const b of d.bookmarks || []) if (okPerson(b)) out.push(`1 _BOOKMARK ${ptr(b)}`);
+    out.push(...rawLines(d.meta.headExtra, 1, known));
 
     for (const p of tree.people()) {
       if (skip.has(p.id)) continue;
@@ -248,7 +255,7 @@
       if (ch) out.push('1 CHAN', `2 DATE ${ch.date}`, `3 TIME ${ch.time}`);
     }
 
-    for (const f of tree.familyIds().map(id => d.families[id])) {
+    for (const f of famIds.map(id => d.families[id])) {
       out.push(`0 ${ptr(f.id)} FAM`);
       for (const ev of f.events) out.push(...eventLines('FAM', ev, known));
       if (f.notMarried) out.push('1 NO MARR');
@@ -266,7 +273,7 @@
     // Photos (only those someone uses, and not only private people when they're left out)
     const used = new Set();
     for (const p of Object.values(d.people)) if (!skip.has(p.id)) for (const l of p.media || []) used.add(l.id);
-    for (const f of Object.values(d.families)) for (const l of f.media || []) used.add(l.id);
+    for (const id of famIds) for (const l of d.families[id].media || []) used.add(l.id);
     for (const id of Object.keys(d.media || {}).sort((a, b) => M.idNum(a) - M.idNum(b))) {
       const m = d.media[id];
       if (!used.has(id)) continue;
@@ -312,16 +319,16 @@
     const piece = (t) => childVal(node, t).trim();
     const npfx = piece('NPFX'), givn = piece('GIVN'), surn = piece('SURN'), nsfx = piece('NSFX');
     let v = node.value.trim();
-    if (npfx && v.startsWith(npfx + ' ')) v = v.slice(npfx.length + 1);
-    if (nsfx && v.endsWith(' ' + nsfx)) v = v.slice(0, -nsfx.length - 1);
+    if (npfx && v.startsWith(noSlash(npfx) + ' ')) v = v.slice(npfx.length + 1);
+    if (nsfx && v.endsWith(' ' + noSlash(nsfx))) v = v.slice(0, -nsfx.length - 1);
     const m = /^(.*?)\/(.*?)\/(.*)$/.exec(v);
     const rec = { given: '', surname: '', prefix: npfx, suffix: nsfx };
     if (!m) { rec.given = givn || v; rec.surname = surn; return rec; }
     const before = m[1].trim(), after = m[3].trim();
-    rec.surname = m[2].trim() || surn;
+    rec.surname = surn && noSlash(surn) === m[2].trim() ? surn : m[2].trim() || surn;
     if (!before && after) {
       // Surname written first: "/Lam/ Mei-ling"
-      if (givn) { rec.given = givn; rec.surnameFirst = true; const rest = after.slice(givn.length).trim(); if (!nsfx && after.startsWith(givn) && rest) rec.suffix = rest; }
+      if (givn) { rec.given = givn; rec.surnameFirst = true; const rest = after.slice(givn.length).trim(); if (!nsfx && after.startsWith(noSlash(givn)) && rest) rec.suffix = rest; }
       else { const s = G.splitName(m[0]); rec.given = s.given; if (s.surnameFirst) rec.surnameFirst = true; else if (!nsfx) rec.suffix = s.suffix; }
     } else {
       rec.given = givn || before;
@@ -333,6 +340,7 @@
   function importGedcom7(text, opts) {
     opts = opts || {};
     const roots = parseLines(text);
+    G.inlineNotes(roots);
     const report = { people: 0, families: 0, notes: 0, skipped: {}, warnings: [], source: '', version: '7.0' };
     const skipped = (what) => { report.skipped[what] = (report.skipped[what] || 0) + 1; };
     const head = roots.find(r => r.tag === 'HEAD') || { children: [] };
@@ -353,6 +361,14 @@
     if (created) data.meta.created = created;
     const hdDate = child(head, 'DATE');
     if (hdDate) { const iso = chanToIso({ children: [{ tag: 'CHAN', children: [hdDate] }] }); if (iso) data.meta.modified = iso; }
+
+    // The rest of the header (copyright, language, note, submitter...) is kept as it is
+    const OWN_HEAD = new Set(['GEDC', 'SCHMA', 'SOUR', 'DATE', 'CHAR', ...Object.values(T)]);
+    const keptHead = head.children.filter(c => !OWN_HEAD.has(c.tag));
+    if (keptHead.length) data.meta.headExtra = keptHead.flatMap(c => nodeToLines(c, 1));
+    const otherTags = (schma ? schma.children.filter(c => c.tag === 'TAG') : []).map(c => c.value.trim())
+      .filter(v => { const [tag, uri] = v.split(/\s+/); return uri && !uri.startsWith(EXT_BASE) && !EXT[tag]; });
+    if (otherTags.length) data.meta.schema = otherTags;
 
     const notesById = new Map();
     for (const r of roots) if ((r.tag === 'SNOTE' || r.tag === 'NOTE') && r.xref) notesById.set(r.xref, r.value);

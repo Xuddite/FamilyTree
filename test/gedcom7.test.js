@@ -1,10 +1,11 @@
 /* GEDCOM 7: the program's own file format.
  * Every file written here is checked against the rules of the FamilySearch GEDCOM 7.0 specification,
  * and must read back into exactly the same tree.
- * Set FT_TREE to a .ged file to also round-trip a real tree (skipped when it isn't set). */
+ * The whole-tree test uses test-tree.ged (400 fictional people); set FT_TREE to a .ged file to use another tree. */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const path = require('node:path');
 const { Tree, formatName } = require('../src/js/model.js');
 const { parseLines } = require('../src/js/gedcom-import.js');
 const { exportGedcom7, readTreeFile, gedcomVersion, EXT } = require('../src/js/gedcom7.js');
@@ -260,9 +261,9 @@ test('a couple who did not marry is written NO MARR, and older "not married" mar
   assert.strictEqual(back.family(fid).notMarried, true);
 });
 
-const REAL = process.env.FT_TREE || '';
-test('the real family tree survives GEDCOM 7 unchanged and is valid', { skip: !(REAL && fs.existsSync(REAL)) && 'set FT_TREE to a tree file to run this' }, () => {
-  const r = readTreeFile(fs.readFileSync(REAL, 'utf8'));
+const TREE = process.env.FT_TREE || path.join(__dirname, 'test-tree.ged');
+test('a whole family tree survives GEDCOM 7 unchanged and is valid', () => {
+  const r = readTreeFile(fs.readFileSync(TREE, 'utf8'));
   const t = new Tree(r.data);
   const { text, back } = roundTrip(t);
   assert.deepStrictEqual(check7(text), []);

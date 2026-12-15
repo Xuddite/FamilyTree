@@ -78,8 +78,8 @@
     evs.sort((a, b2) => (a.k === b2.k ? 0 : a.k < b2.k ? -1 : 1) || (a.own === b2.own ? (a.i || 0) - (b2.i || 0) : a.own ? -1 : 1));
     left.appendChild(h('div.panel', h('h3', 'Events', editBtn('events')),
       evs.length ? h('table.grid', { style: { border: 0 } }, h('tbody', evs.map(({ e, fam }) => h('tr',
-        h('td', { style: { whiteSpace: 'nowrap', fontWeight: 500 } }, FT.eventLabel(e)),
-        h('td', { style: { whiteSpace: 'nowrap' } }, Dates.display(e.date) || h('span.muted', '—')),
+        h('td', { style: { fontWeight: 500 } }, FT.eventLabel(e)),
+        h('td', h('span', { style: { whiteSpace: 'nowrap' } }, Dates.display(e.date) || h('span.muted', '—')), e.datePhrase ? h('div.muted', { title: 'How the date was written originally' }, '“' + e.datePhrase + '”') : null),
         h('td', e.value && e.value !== 'Y' ? h('div', e.value) : null, e.place ? h('div', e.place) : null,
           e.cause ? h('div', h('span.muted', 'Cause: '), e.cause) : null,
           fam ? h('div.muted', 'with ', personLink(app, fam.spouse, { years: false, blank: 'unknown spouse' })) : null,

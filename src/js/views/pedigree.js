@@ -86,7 +86,7 @@
       if (!p) {
         const role = n % 2 === 0 ? 'husband' : 'wife';
         const cpf = shownParents(child);
-        box.appendChild(h('div.pbox.blank', { style, title: 'Add this parent', onclick: () => app.addParent(child.id, role) },
+        box.appendChild(h('div.pbox.blank', { style, title: 'Add this parent', onclick: () => app.addParent(child.id, role, cpf && cpf.fam) },
           '+ Add ' + t.parentLabel({ sex: t.emptySlotSex(cpf && cpf.family, role) }).toLowerCase()));
         continue;
       }

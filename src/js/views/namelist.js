@@ -240,7 +240,8 @@
       if (words.length) {
         if (sx) {
           const codes = p.names.flatMap(n => [n.surname, ...(n.given || '').split(/\s+/)]).map(soundex);
-          if (!sx.every(c => codes.includes(c))) return false;
+          // Soundex only knows A-Z: words in other scripts are looked for as typed
+          if (!sx.every((c, i) => c ? codes.includes(c) : fold(p.names.map(n => n.given + ' ' + n.surname).join(' ')).includes(words[i]))) return false;
         } else {
           const txt = FT.UI.fold([p.id, ...(p.nicks || []), ...p.names.flatMap(n => [n.prefix, n.given, n.surname, n.suffix])].filter(Boolean).join(' '));
           if (!words.every(w => txt.includes(w))) return false;
@@ -323,7 +324,7 @@
       h('span.muted', '·'),
       placeIn,
       h('select', { onchange: (e) => { f.sex = e.target.value; save(); } },
-        [['', 'Both sexes'], ['M', 'Male'], ['F', 'Female'], ['U', 'Unknown']].map(([v, l]) => h('option', { value: v, selected: f.sex === v }, l))),
+        [['', 'Any sex'], ['M', 'Male'], ['F', 'Female'], ['X', 'Intersex / other'], ['U', 'Unknown']].map(([v, l]) => h('option', { value: v, selected: f.sex === v }, l))),
       (f.text || f.from || f.to || f.place || f.sex || f.letter) ? h('button.btn.small', { onclick: () => { st.f = null; state(app); save(); } }, 'Clear filters') : null));
 
     // ---- table

@@ -17,9 +17,9 @@
       h('button.btn.small', { onclick: () => { collapsed.clear(); app.render(); } }, 'Expand all'));
     el.appendChild(h('div.view-head', h('h1', 'Descendants of ', t.displayName(pid)), tools));
 
-    function node(p, gen, via) {
-      count++;
+    function node(p, gen, via, pedi) {
       const loop = seen.has(p.id);
+      if (!loop) count++;
       seen.add(p.id);
       const fams = t.spouseFamilies(p.id);
       const hasKids = fams.some(sf => sf.family.children.length);
@@ -31,13 +31,14 @@
         canGo ? h('button.tog', { title: isCollapsed ? 'Show children' : 'Hide children', onclick: () => { isCollapsed ? collapsed.delete(key) : collapsed.add(key); app.render(); } }, isCollapsed ? '▶' : '▼') : h('span.tog', ''),
         h('span.gen', String(gen)),
         personLink(app, p),
+        pedi ? h('span.tagpill', pedi) : null,
         loop ? h('span.tagpill.warn', 'appears more than once') : null,
         !canGo && hasKids && !loop ? h('span.muted', ' … more') : null));
       for (const sf of fams) {
-        li.appendChild(h('div.sp', sf.family.notMarried && !t.event(sf.family, 'MARR') ? 'with ' : 'm. ', personLink(app, sf.spouse, { blank: 'unknown spouse' }), marriageYear(t, sf.family)));
+        li.appendChild(h('div.sp', !t.event(sf.family, 'MARR') && (sf.family.notMarried || !sf.spouse) ? 'with ' : 'm. ', personLink(app, sf.spouse, { blank: 'unknown spouse' }), marriageYear(t, sf.family)));
         if (canGo && !isCollapsed && sf.family.children.length) {
           const ul = h('ul');
-          for (const c of t.children(sf.fam)) ul.appendChild(node(c, gen + 1, key));
+          for (const c of t.children(sf.fam)) ul.appendChild(node(c, gen + 1, key, FT.V.pediLabel(t.childPedi(c.id, sf.fam))));
           li.appendChild(ul);
         }
       }

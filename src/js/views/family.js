@@ -70,13 +70,16 @@
       const b = t.birth(c), d = t.death(c);
       const sp = t.spouseFamilies(c.id);
       const grand = sp.reduce((n, sf) => n + sf.family.children.length, 0);
+      // A family record with no spouse, or a couple marked not married, isn't a marriage
+      const wed = sp.filter(sf => !sf.family.notMarried && (sf.spouse || t.event(sf.family, 'MARR'))).length;
+      const famText = [wed ? (wed === 1 ? 'married' : 'married ×' + wed) : sp.some(sf => sf.spouse) ? 'partner' : '', grand ? grand + ' child' + (grand > 1 ? 'ren' : '') : ''];
       const pedi = FT.V.pediLabel(t.childPedi(c.id, fid));
       return h('tr', { ondblclick: () => app.go(c.id) },
         h('td.num', String(i + 1)),
         h('td', personLink(app, c, { years: false }), pedi ? h('span.tagpill', pedi) : null),
         h('td', b ? FT.V.eventText(b) : h('span.muted', '—')),
         h('td', d ? FT.V.eventText(d) : ''),
-        h('td.mark', sp.length ? (sp.length === 1 ? 'married' : 'married ×' + sp.length) : '', grand ? ' · ' + grand + ' child' + (grand > 1 ? 'ren' : '') : ''),
+        h('td.mark', famText.filter(Boolean).join(' · ')),
         h('td', { style: { whiteSpace: 'nowrap', textAlign: 'right' } },
           h('button.iconbtn', { title: 'Move up', disabled: i === 0, onclick: () => t.moveChild(fid, c.id, -1) }, '▲'),
           h('button.iconbtn', { title: 'Move down', disabled: i === kids.length - 1, onclick: () => t.moveChild(fid, c.id, 1) }, '▼')));
@@ -101,7 +104,9 @@
     const pf = t.primaryParents(person.id);
     const isCur = person.id === currentId;
     // Only worth pointing at the other spouse when switching would show something different.
-    const otherMarriages = isCur ? 0 : t.spouseFamilies(person.id).filter(sf => !fam || sf.fam !== fam.id).length;
+    // Someone married twice to the same person has no "other" spouse.
+    const here = fam && (fam.husband === person.id ? fam.wife : fam.husband);
+    const otherMarriages = isCur ? 0 : new Set(t.spouseFamilies(person.id).filter(sf => sf.spouse && sf.spouse.id !== here && !sf.family.notMarried).map(sf => sf.spouse.id)).size;
     const pedi = pf ? FT.V.pediLabel(pf.pedi) : '';
     const missing = pf && (!pf.father ? 'husband' : !pf.mother ? 'wife' : null);
     const photo = t.mainPhoto(person);
