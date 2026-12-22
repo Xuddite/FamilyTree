@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.2.0 (2026-12-22)
+
+### Name List
+- New standard columns: ID, name, sex, one main event (birth if known, otherwise christening, marriage, death or burial) with its date and place, and age at death. More people have something to show, and it fits the window.
+- If you have used the Name List before, it keeps the columns you have. For the new ones, choose Columns… and then Reset to default.
+- With the standard columns (old or new), the list fits the window and the ID is no longer cut off. If you have chosen, moved or resized columns, your layout stays exactly as you set it.
+- When the list is wider than the window, choosing someone no longer jumps back to the left-hand side.
+- One up-and-down scroll bar instead of two.
+- Marriages start with the spouse's name, then the date and place, so you can always see who. This also applies to the exported CSV list.
+- People with no name are shown as "(no name)" instead of a comma.
+
+### Pedigree
+- The chart fills the window. Boxes show birth and death places when there is room for them.
+- On a full-size 1920 × 1080 window, 5 and 6 generations now fit without scrolling.
+
+### Other screens
+- **Family:** on wide windows, parents are shown beside the dates. The second "add child" button is gone; use "+ Add child" beside the list of children.
+- **Descendants:** the year of a marriage now comes straight after "m.", so it can't be mistaken for something else.
+- **Timeline:** events are labelled under the selected person's bar, and the chart no longer runs on past today.
+- **Relationship:** no longer compares the primary individual with themselves. It asks who to compare with and suggests people you looked at recently.
+- **Event notes** are written in a box as wide as the form instead of a narrow one.
+
+### Easier to read, and to use from the keyboard
+- Darker grey text, larger ♂ and ♀ signs, and menu icons that no longer fade when selected.
+- The "Recent" list in the side bar is laid out properly again (it had lost its layout in 1.1.0).
+- Tab now reaches people in the Pedigree, Name List, Timeline and side bar, and Enter opens them. The arrow keys move around the Pedigree, the Name List and menus.
+- Tab stays inside an open window, and closing it takes you back to where you were.
+
 ## 1.1.0 (2026-12-22)
 
 ### Fixed: ways your work could be lost

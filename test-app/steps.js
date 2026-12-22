@@ -163,4 +163,165 @@ module.exports = {
     assert.match(await t.js(`document.querySelector('.toast').textContent`), /^Not a family tree file/);
     assert.ok(await t.js(`FT.app.tree.count > 1`));
   },
+
+  async 'the Name List fits the window'(t) {
+    await ready(t);
+    t.win.setContentSize(1904, 967);
+    await t.until(`innerWidth === 1904`);
+    // A new user gets these; the widest list anyone has without changing anything is the standard one up to 1.1.0
+    await t.js(`FT.app.go('I1', 'namelist'); 0`);
+    const cols = `[FT.app.viewState.namelist.cols.join(' '), [...document.querySelectorAll('.nl-wrap th')].filter(x => x.scrollWidth > x.clientWidth).length, document.querySelector('.nl-wrap').scrollWidth - document.querySelector('.nl-wrap').clientWidth]`;
+    assert.deepStrictEqual(await t.js(cols), ['id name sex bmdLabel bmdDate bmdPlace age', 0, 0]);
+    t.win.setContentSize(1280, 720);
+    await t.until(`innerWidth === 1280`);
+    await t.js(`FT.app.render()`);
+    assert.deepStrictEqual(await t.js(cols), ['id name sex bmdLabel bmdDate bmdPlace age', 0, 0]);
+    t.win.setContentSize(1904, 967);
+    await t.until(`innerWidth === 1904`);
+    await t.js(`FT.app.viewState.namelist.cols = ['name', 'sex', 'birthDate', 'birthPlace', 'deathDate', 'deathPlace', 'marriages', 'id']; FT.app.render()`);
+    const m = await t.js(`(() => {
+      const main = document.querySelector('#main'), wrap = document.querySelector('.nl-wrap'), cut = (x) => x.scrollWidth > x.clientWidth;
+      const col = (name) => [...wrap.querySelectorAll('thead th')].findIndex(x => x.textContent.startsWith(name));
+      const cells = (name) => [...wrap.querySelectorAll('tbody tr')].map(r => r.cells[col(name)]);
+      return { page: main.scrollHeight - main.clientHeight, sideways: wrap.scrollWidth - wrap.clientWidth,
+        ids: cells('ID').filter(cut).length, dates: cells('Birth date').filter(cut).filter(c => c.textContent.length < 13).length,
+        comma: cells('Name').filter(c => /^[^\\p{L}(]*,/u.test(c.textContent)).length, noName: cells('Name').some(c => c.textContent.includes('(no name)')),
+        married: wrap.querySelector('tr.sel').cells[col('Marriages')].textContent };
+    })()`);
+    assert.deepStrictEqual(m, { page: 0, sideways: 0, ids: 0, dates: 0, comma: 0, noName: true, married: 'Silas Whitmore, 1986, Port Sable, Westmark, Fictland' });
+  },
+
+  async 'the Name List with your own columns'(t) {
+    await ready(t);
+    t.win.setContentSize(1904, 967);
+    await t.until(`innerWidth === 1904`);
+    const cols = ['id', 'name', 'birthDate', 'birthPlace', 'chrPlace', 'deathDate', 'deathPlace', 'burialPlace', 'father', 'mother', 'marriages', 'spouse', 'tags'];
+    const widths = `[...document.querySelectorAll('.nl-wrap thead th')].map(x => Math.round(x.getBoundingClientRect().width))`;
+    const across = `document.querySelector('.nl-wrap').scrollLeft`;
+    await t.js(`FT.app.viewState.namelist = { marrCols: true, cols: ${JSON.stringify(cols)} }; FT.app.go('I1', 'namelist'); 0`);
+
+    // Not squeezed to fit: a column is as wide as what is in it (up to 320), and the list scrolls sideways
+    const natural = await t.js(widths);
+    assert.strictEqual(natural[10], 320, String(natural));
+    assert.ok(natural.reduce((a, b) => a + b, 0) > 2400 && natural.every((w, i) => i === 0 || w >= 90), String(natural));
+    assert.deepStrictEqual(await t.js(`FT.app.viewState.namelist.cols`), cols);
+
+    // Choosing someone keeps the place, sideways too
+    await t.js(`document.querySelector('.nl-wrap').scrollLeft = 500`);
+    await t.until(`FT.app._nlScrollX === 500`);
+    await t.js(`document.querySelectorAll('.nl-wrap tbody tr')[3].click()`);
+    assert.strictEqual(await t.js(across), 500);
+    await t.js(`document.querySelector('.nl-wrap tr.sel').focus({ preventScroll: true })`);
+    await t.key('ArrowDown');
+    assert.strictEqual(await t.js(across), 500);
+
+    // Dragging one column changes that one only, and it stays after a redraw
+    await t.js(`{ const grip = document.querySelectorAll('.nl-wrap .col-resize')[3], ev = (type, x) => new MouseEvent(type, { clientX: x, button: 0, bubbles: true });
+      grip.dispatchEvent(ev('mousedown', 100)); document.dispatchEvent(ev('mousemove', 180)); document.dispatchEvent(ev('mouseup', 180)); 0 }`);
+    const dragged = natural.map((w, i) => i === 3 ? w + 80 : w);
+    assert.deepStrictEqual(await t.js(widths), dragged);
+    await t.js(`FT.app.go('I2'); 0`);
+    assert.deepStrictEqual(await t.js(widths), dragged);
+    assert.strictEqual(await t.js(across), 500);
+  },
+
+  async 'the Name List from the keyboard'(t) {
+    await ready(t);
+    await t.js(`FT.app.go('I1', 'namelist'); document.querySelector('.nl-wrap tr.sel').focus(); 0`);
+    t.win.setContentSize(1300, 800); // redraws the list, which must not lose the place
+    await t.until(`innerWidth === 1300`);
+    await t.wait(400);
+    const row = `document.querySelector('.nl-wrap tr.sel').sectionRowIndex`;
+    const at = await t.js(row);
+    await t.key('ArrowDown');
+    await t.key('ArrowDown');
+    assert.deepStrictEqual(await t.js(`[${row}, document.activeElement.matches('tr.sel')]`), [at + 2, true]);
+    await t.key('End');
+    assert.strictEqual(await t.js(row), await t.js(`FT.app.tree.count - 1`));
+    const last = await t.js(`FT.app.current`);
+    await t.key('Enter');
+    assert.deepStrictEqual(await t.js(`[FT.app.current, FT.app.view]`), [last, 'family']);
+
+    // A heading sorts with Enter, and keeps its place
+    await t.js(`FT.app.setView('namelist'); document.querySelectorAll('.nl-wrap th')[1].focus(); 0`);
+    await t.key('Enter');
+    assert.deepStrictEqual(await t.js(`[document.activeElement.getAttribute('aria-sort'), document.activeElement.tagName]`), ['descending', 'TH']);
+  },
+
+  async 'the Pedigree fits the window'(t) {
+    await ready(t);
+    for (const [w, ht, most] of [[1904, 967, 6], [1280, 720, 4]]) {
+      t.win.setContentSize(w, ht);
+      await t.until(`innerWidth === ${w}`);
+      for (const g of [3, 4, 5, 6]) {
+        const m = await t.js(`(() => {
+          FT.app.viewState.pedigree = { gens: ${g} };
+          FT.app.go('I1', 'pedigree'); FT.app.render();
+          const main = document.querySelector('#main'), wrap = document.querySelector('.ped-wrap'), root = document.querySelector('.pbox.root').getBoundingClientRect();
+          return { over: main.scrollHeight - main.clientHeight, sideways: wrap.scrollWidth - wrap.clientWidth, seen: root.bottom < innerHeight,
+            place: document.querySelector('.pbox.root').textContent.includes('Elmsworth') };
+        })()`);
+        const what = JSON.stringify([w, ht, g, m]);
+        if (g <= most) assert.ok(m.over <= 0, what);
+        if (w > 1900) assert.strictEqual(m.sideways, 0, what);
+        assert.ok(m.seen && m.place, what);
+      }
+    }
+  },
+
+  async 'the Pedigree from the keyboard'(t) {
+    await ready(t);
+    await t.js(`FT.app.go('I1', 'pedigree'); document.querySelector('.pbox.root').focus(); 0`);
+    const slot = `+document.activeElement.dataset.slot`;
+    for (const [key, n] of [['ArrowRight', 2], ['ArrowDown', 3], ['ArrowRight', 6], ['ArrowUp', 5], ['ArrowLeft', 2]]) {
+      await t.key(key);
+      assert.strictEqual(await t.js(slot), n, key);
+    }
+    const father = await t.js(`FT.app.tree.parentFamilies('I1')[0].father.id`);
+    await t.key('Enter');
+    assert.deepStrictEqual(await t.js(`[FT.app.current, ${slot}]`), [father, 1]);
+  },
+
+  async 'menus and windows from the keyboard'(t) {
+    await ready(t);
+    await t.js(`FT.app.go('I1', 'family'); document.querySelector('.card .plink, .card a, .card button').focus(); window.was = document.activeElement; FT.UI.personMenu(FT.app, 'I1', 200, 200); 0`);
+    await t.key('ArrowDown');
+    assert.ok(await t.js(`document.activeElement.matches('.dropdown .item')`), 'the arrow keys move in the menu');
+    await t.key('Escape');
+    assert.deepStrictEqual(await t.js(`[!!document.querySelector('.dropdown'), document.activeElement === was]`), [false, true]);
+
+    // Tab stays inside a window, and closing it goes back
+    await t.js(`FT.UI.confirm('Sure?', 'A question'); 0`);
+    const inside = `!!document.activeElement.closest('.dialog')`;
+    assert.ok(await t.js(inside));
+    const buttons = `[...document.querySelectorAll('.dialog button')]`;
+    await t.js(`${buttons}.pop().focus()`);
+    await t.key('Tab');
+    assert.ok(await t.js(`document.activeElement === ${buttons}[0]`), 'Tab goes round to the first button');
+    await t.key('Escape');
+    assert.ok(await t.js(`document.activeElement === was`));
+  },
+
+  async 'a note on an event'(t) {
+    await ready(t);
+    await t.js(`FT.app.editPerson('I1'); 0`);
+    await t.js(`[...document.querySelectorAll('.overlay .iconbtn')].find(b => b.title === 'Add a note').click()`);
+    assert.ok(await t.js(`document.activeElement.offsetWidth > 700`), 'there is room to write');
+    await t.type('.overlay tr.note-row textarea', 'Born at home');
+    await t.click('Save');
+    await t.until(`!document.querySelector('.overlay')`);
+    assert.strictEqual(await t.js(`FT.app.tree.birth(FT.app.tree.person('I1')).note`), 'Born at home');
+  },
+
+  async 'the other screens say what things are'(t) {
+    await ready(t);
+    await t.js(`FT.app.go('I1', 'relationship'); 0`);
+    assert.match(await t.js(`document.querySelector('#main').textContent`), /Choose someone to see how Edith Hartley is related/);
+    await t.js(`FT.app.go('I1', 'timeline'); 0`);
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.tl .evtxt')].map(x => x.textContent)`), ['Birth 1962', 'Marriage 1986']);
+    await t.js(`FT.app.go('I1', 'descendants'); 0`);
+    assert.match(await t.js(`document.querySelector('.desc').textContent`), /m\. 1986 \S* ?Silas Whitmore/);
+    await t.js(`FT.app.go('I1', 'family'); 0`);
+    assert.strictEqual(await t.js(`[...document.querySelectorAll('#main button')].filter(b => /child/i.test(b.textContent)).length`), 1);
+  },
 };

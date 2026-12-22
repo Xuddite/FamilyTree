@@ -19,7 +19,6 @@
     el.appendChild(h('div.view-head', h('h1', 'Family of ', t.displayName(p)),
       h('div.tools',
         h('button.btn', { onclick: () => app.addSpouse(pid) }, '+ Spouse'),
-        h('button.btn', { onclick: () => fam ? app.addChildToFamily(fid) : app.addChildTo(pid) }, '+ Child'),
         h('button.btn', { onclick: () => app.addParents(pid) }, '+ Parents'))));
 
     if (fams.length > 1) {
@@ -115,7 +114,7 @@
       !isCur && otherMarriages ? h('div.switch-hint', 'Also married to ' + otherMarriages + ' other' + (otherMarriages > 1 ? 's' : '') + ' — click name to see') : null,
       h('div.name', personLink(app, person, { years: false, sex: false })),
       h('div.years', [t.lifespan(person), person.id].filter(Boolean).join(' · ')),
-      FT.V.vitalTable(app, person, true),
+      h('div.card-cols', FT.V.vitalTable(app, person, true),
       h('div.parents',
         pf ? [
           h('div', h('span.muted', (pf.father ? t.parentLabel(pf.father) : 'Father') + ': '), personLink(app, pf.father, { blank: 'unknown' }), pedi ? h('span.tagpill', pedi) : null),
@@ -123,7 +122,7 @@
           missing ? h('button.btn.small', { onclick: () => app.addParent(person.id, missing) }, '+ Add ' + t.parentLabel({ sex: t.emptySlotSex(pf.family, missing) }).toLowerCase()) : null,
           pf.added.map(a => h('div', h('span.muted', FT.V.addedParentLabel(app, a) + ': '), personLink(app, a.parent))),
           sets.length > 1 ? h('div.muted', '+ ' + (sets.length - 1) + ' other set(s) of parents (see Individual)') : null,
-        ] : h('div.muted', 'Parents not recorded ', h('button.btn.small', { onclick: () => app.addParents(person.id) }, '+ Add parents'))),
+        ] : h('div.muted', 'Parents not recorded ', h('button.btn.small', { onclick: () => app.addParents(person.id) }, '+ Add parents')))),
       h('div.card-tools',
         h('button.btn.small', { onclick: () => app.editPerson(person.id) }, 'Edit…'),
         h('button.btn.small', { title: 'More actions', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); FT.UI.personMenu(app, person.id, r.left, r.bottom + 4); } }, '⋯')));

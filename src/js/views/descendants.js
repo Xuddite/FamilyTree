@@ -37,7 +37,7 @@
         loop ? h('span.tagpill.warn', 'appears more than once') : null,
         !canGo && hasKids && !loop ? h('span.muted', ' … more') : null));
       for (const sf of fams) {
-        li.appendChild(h('div.sp', !t.event(sf.family, 'MARR') && (sf.family.notMarried || !sf.spouse) ? 'with ' : 'm. ', personLink(app, sf.spouse, { blank: sf.family.children.length && !t.event(sf.family, 'MARR') ? 'unknown other parent' : 'unknown spouse' }), marriageYear(t, sf.family)));
+        li.appendChild(h('div.sp', !t.event(sf.family, 'MARR') && (sf.family.notMarried || !sf.spouse) ? 'with ' : 'm. ' + marriageYear(t, sf.family), personLink(app, sf.spouse, { blank: sf.family.children.length && !t.event(sf.family, 'MARR') ? 'unknown other parent' : 'unknown spouse' }), marriageEnd(t, sf.family)));
         if (canGo && !isCollapsed && kidsOf(sf).length) {
           const ul = h('ul');
           for (const c of kidsOf(sf)) ul.appendChild(node(c, gen + 1, key, FT.V.childTags(app, c, sf.fam, [p.id])));
@@ -53,11 +53,12 @@
   }
 
   function marriageYear(t, f) {
-    const m = t.event(f, 'MARR');
-    const y = m ? FT.Dates.year(m.date) : null;
-    const div = t.event(f, 'DIV');
-    const notMarried = f.notMarried && !m;
-    return h('span.years', (y ? ' (' + y + ')' : '') + (notMarried ? ' — not married' : '') + (div ? ' — divorced' : ''));
+    const m = t.event(f, 'MARR'), y = m ? FT.Dates.year(m.date) : null;
+    return y ? FT.Dates.yearText(y) + ' ' : '';
+  }
+
+  function marriageEnd(t, f) {
+    return h('span.years', (f.notMarried && !t.event(f, 'MARR') ? ' — not married' : '') + (t.event(f, 'DIV') ? ' — divorced' : ''));
   }
 
   FT.Views.descendants = { label: 'Descendants', icon: '⤵', render };

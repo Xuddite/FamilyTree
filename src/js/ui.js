@@ -42,6 +42,12 @@
   }
   function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
 
+  /** Attributes that make any element work like a button: with the mouse, and with Tab and Enter or Space. */
+  function act(fn) {
+    return { tabindex: '0', role: 'button', onclick: fn,
+      onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); fn(e); } } };
+  }
+
   const SEX_MARK = { M: '♂', F: '♀', U: '' };
 
   /** A clickable name: click goes to the person, right-click opens the person menu. */
@@ -72,13 +78,22 @@
   /** items: [{label, sub, action, danger, disabled} | '-'] */
   function menu(items, x, y) {
     closeMenu();
-    const m = h('div.dropdown', { style: { position: 'fixed', left: x + 'px', top: y + 'px', minWidth: '220px' } });
+    const opener = document.activeElement;
+    const move = (e) => {
+      const list = [...m.querySelectorAll('.item:not([aria-disabled])')], i = list.indexOf(document.activeElement);
+      const to = { ArrowDown: list[i + 1] || list[0], ArrowUp: list[i - 1] || list[list.length - 1], Home: list[0], End: list[list.length - 1] }[e.key];
+      if (to) { e.preventDefault(); to.focus(); }
+      else if (e.key === 'Tab') { e.preventDefault(); closeMenu(); }
+      else if (e.key === 'Escape' && opener && opener.isConnected) opener.focus();
+    };
+    const m = h('div.dropdown', { role: 'menu', tabindex: '-1', onkeydown: move, style: { position: 'fixed', left: x + 'px', top: y + 'px', minWidth: '220px' } });
     for (const it of items) {
       if (it === '-') { m.appendChild(h('div.sep')); continue; }
       if (!it) continue;
       m.appendChild(h('div.item' + (it.danger ? '.danger' : ''), {
         style: it.disabled ? { opacity: .4, pointerEvents: 'none' } : null,
-        onclick: () => { closeMenu(); it.action(); },
+        ...(it.disabled ? { 'aria-disabled': 'true' } : act(() => { closeMenu(); it.action(); })),
+        role: 'menuitem', tabindex: '-1',
       }, h('span', it.label), it.sub ? h('span.sub', it.sub) : null));
     }
     document.body.appendChild(m);
@@ -86,6 +101,7 @@
     if (r.right > innerWidth) m.style.left = Math.max(4, innerWidth - r.width - 6) + 'px';
     if (r.bottom > innerHeight) m.style.top = Math.max(4, innerHeight - r.height - 6) + 'px';
     openMenu = m;
+    m.focus({ preventScroll: true });
     return m;
   }
 
@@ -120,6 +136,7 @@
   /** Open a modal. Returns {el, body, close}. opts: {title, narrow, buttons:[{label, primary, danger, left, action(close)}], onClose} */
   function dialog(opts) {
     closeMenu();
+    const opener = document.activeElement;
     const body = h('div.body');
     const footer = h('footer');
     let closed = false;
@@ -127,6 +144,7 @@
       if (closed) return;
       closed = true;
       ov.remove();
+      if (opener && opener.isConnected && (document.activeElement === document.body || !document.activeElement)) opener.focus({ preventScroll: true });
       document.removeEventListener('keydown', onKey, true);
       if (opts.onClose) opts.onClose(result);
     };
@@ -136,7 +154,7 @@
       }, b.label);
       footer.appendChild(btn);
     }
-    const dlg = h('div.dialog' + (opts.narrow ? '.narrow' : ''), { role: 'dialog' },
+    const dlg = h('div.dialog' + (opts.narrow ? '.narrow' : ''), { role: 'dialog', 'aria-modal': 'true', 'aria-label': opts.title || null, tabindex: '-1' },
       h('header', h('span', opts.title || ''), h('button.x', { title: 'Close', onclick: () => opts.cancel ? opts.cancel(close) : close() }, '×')),
       body, (opts.buttons && opts.buttons.length) ? footer : null);
     const ov = h('div.overlay', dlg);
@@ -146,9 +164,16 @@
         e.stopPropagation(); opts.cancel ? opts.cancel(close) : close();
       }
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && opts.onEnter) { e.preventDefault(); opts.onEnter(close); }
+      if (e.key === 'Tab') {
+        const list = [...dlg.querySelectorAll('a[href], button, input, select, textarea, [tabindex="0"]')].filter(x => !x.disabled && x.offsetParent);
+        const at = list.indexOf(document.activeElement), next = e.shiftKey ? at - 1 : at + 1;
+        if (list.length && (at < 0 || next < 0 || next >= list.length)) { e.preventDefault(); list[e.shiftKey ? list.length - 1 : 0].focus(); }
+      }
     };
     document.addEventListener('keydown', onKey, true);
     document.body.appendChild(ov);
+    // Most dialogs then put the cursor in their own first box
+    (footer.querySelector('.btn.primary') || dlg).focus({ preventScroll: true });
     return { el: dlg, body, footer, close };
   }
 
@@ -263,5 +288,5 @@
     });
   }
 
-  FT.UI = { h, svg, clear, append, personLink, menu, closeMenu, personMenu, dialog, confirm, choose, toast, soundex, fold, findPeople, pickPerson, SEX_MARK };
+  FT.UI = { h, act, svg, clear, append, personLink, menu, closeMenu, personMenu, dialog, confirm, choose, toast, soundex, fold, findPeople, pickPerson, SEX_MARK };
 })(window);

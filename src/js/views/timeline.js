@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, svg } = FT.UI;
+  const { h, svg, act } = FT.UI;
   const Dates = FT.Dates;
 
   const NOW = new Date().getFullYear();
@@ -56,13 +56,28 @@
     }
     let y0 = Math.floor((Math.min(...yrs) - 5) / 10) * 10;
     let y1 = Math.ceil((Math.max(...yrs) + 5) / 10) * 10;
-    if (y1 - y0 < 40) y1 = y0 + 40;
+    y1 = Math.min(y1, Math.max(NOW + 1, Math.max(...yrs))); // no empty decades after today
+    if (y1 - y0 < 40) y0 = y1 - 40;
 
     const LABEL = 240, ROW = 26, TOP = 30;
-    const availW = Math.max(500, (el.clientWidth || 1000) - LABEL - 120);
+    const availW = Math.max(500, (el.clientWidth || 1000) - LABEL - 98);
     const pxPerYear = Math.max(3, Math.min(14, availW / (y1 - y0)));
     const W = LABEL + (y1 - y0) * pxPerYear + 30;
     const X = (y) => LABEL + (y - y0) * pxPerYear;
+
+    // The selected person's own events, each with a short label under their bar where there is room
+    const evs = me.events.slice();
+    for (const sf of t.spouseFamilies(pid)) for (const e of sf.family.events) evs.push(Object.assign({ _with: sf.spouse }, e));
+    const labels = [], ends = []; // ends: how far each line of labels reaches so far
+    for (const e of evs.filter(x => Dates.year(x.date)).sort((a, b) => Dates.compare(a.date, b.date))) {
+      const text = FT.eventLabel(e) + ' ' + Dates.yearText(Dates.year(e.date));
+      const w = text.length * 5.7 + 10, at = Math.max(LABEL, Math.min(X(Dates.year(e.date)) - w / 2, W - w));
+      let line = ends.findIndex(end => end <= at);
+      if (line < 0 && ends.length < 4) line = ends.length;
+      if (line < 0) continue; // too crowded: its dot still shows the details
+      ends[line] = at + w;
+      labels.push({ text, x: at + 5, line });
+    }
 
     // Group headings take a row each
     let y = TOP;
@@ -70,7 +85,7 @@
     const layout = [];
     for (const r of rows) {
       if (r.group !== lastGroup) { if (r.group) { layout.push({ heading: r.group, y }); y += 20; } lastGroup = r.group; }
-      layout.push({ r, y }); y += ROW;
+      layout.push({ r, y }); y += ROW + (r.self ? ends.length * 13 + (ends.length ? 3 : 0) : 0);
     }
     const H = y + 10;
 
@@ -94,7 +109,7 @@
       }
       const r = item.r, yy = item.y;
       const name = t.displayName(r.p);
-      const label = svg('text', { class: 'lbl', x: 14, y: yy + 16, onclick: () => app.go(r.p.id) },
+      const label = svg('text', { class: 'lbl', x: 14, y: yy + 16, ...act(() => app.go(r.p.id)) },
         name.length > 30 ? name.slice(0, 29) + '…' : name);
       label.appendChild(svg('title', {}, name + (t.lifespan(r.p) ? ' (' + t.lifespan(r.p) + ')' : '')));
       s.appendChild(label);
@@ -133,8 +148,7 @@
 
       // The selected person's own events
       if (r.self) {
-        const evs = me.events.slice();
-        for (const sf of t.spouseFamilies(pid)) for (const e of sf.family.events) evs.push(Object.assign({ _with: sf.spouse }, e));
+        for (const l of labels) s.appendChild(svg('text', { class: 'evtxt', x: l.x, y: yy + 31 + l.line * 13 }, l.text));
         for (const e of evs) {
           const ey = Dates.year(e.date);
           if (!ey) continue;
@@ -153,6 +167,7 @@
       h('span', h('span', { style: { color: 'var(--male)' } }, '■'), ' male'),
       h('span', h('span', { style: { color: 'var(--female)' } }, '■'), ' female'),
       h('span', '○ events of ', t.displayName(me)),
+      st.ages && kids.length ? h('span', 'number before a child\'s bar = age of ', t.displayName(me), ' at the birth') : null,
       h('span', 'faded bar = death date unknown'),
       h('span', 'hover for details, click a name or bar to move')));
     if (warnings.length) el.appendChild(h('div.warnlist', h('strong', 'Dates worth checking'), warnings.map(w => h('div', '• ' + w))));

@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, clear, personLink, toast, confirm, choose, pickPerson } = FT.UI;
+  const { h, act, clear, personLink, toast, confirm, choose, pickPerson } = FT.UI;
   const Storage = FT.Storage;
   const Dates = FT.Dates;
 
@@ -29,7 +29,7 @@
       root.addEventListener('beforeunload', (e) => { if (!Storage.isNative && ((this.tree && this.tree.dirty) || this.forms.some(f => f.changed()))) { e.preventDefault(); e.returnValue = ''; } });
       this.bindDrop();
       let rz;
-      root.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (this.tree && ['pedigree', 'timeline'].includes(this.view) && !document.querySelector('.overlay')) this.render(); }, 200); });
+      root.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (this.tree && ['pedigree', 'timeline', 'namelist'].includes(this.view) && !document.querySelector('.overlay')) this.keepingFocus(() => this.render()); }, 200); });
       try { this.viewState = JSON.parse(localStorage.getItem('ft.viewState') || '{}'); } catch (e) { this.viewState = {}; }
       const lastView = localStorage.getItem('ft.view');
       if (VIEW_ORDER.includes(lastView)) this.view = lastView;
@@ -762,6 +762,15 @@
     },
 
     // ---------- drawing ----------
+    /** Do something that redraws the view, then put the keyboard back where it was. */
+    keepingFocus(fn) {
+      const was = document.activeElement, d = was && this.el.main.contains(was) ? was.dataset : null;
+      const find = !d ? null : d.focusKey ? '[data-focus-key="' + d.focusKey + '"]' : d.slot ? '[data-slot="' + d.slot + '"]' : was.matches('tr.sel') ? 'tr.sel' : null;
+      fn();
+      const now = find && this.el.main.querySelector(find);
+      if (now) now.focus({ preventScroll: true });
+    },
+
     render() {
       const t = this.tree;
       const title = t ? (t.meta.title || 'Family Tree') : 'FamilyTree';
@@ -781,9 +790,9 @@
       clear(this.el.recentPeople);
       if (t) {
         if (!t.data.bookmarks.length) this.el.bookmarks.appendChild(h('div.empty', 'Right-click a name and choose Bookmark.'));
-        for (const id of t.data.bookmarks) if (t.person(id)) this.el.bookmarks.appendChild(h('span.bm', { onclick: () => this.jumpTo(id), title: t.displayName(id) + ' ' + t.lifespan(id) }, t.displayName(id)));
+        for (const id of t.data.bookmarks) if (t.person(id)) this.el.bookmarks.appendChild(h('span.bm', { ...act(() => this.jumpTo(id)), title: t.displayName(id) + ' ' + t.lifespan(id) }, t.displayName(id)));
         const seen = (this.recentPeople || []).filter(id => id !== this.current && t.person(id)).slice(0, 8);
-        for (const id of seen) this.el.recentPeople.appendChild(h('span.bm', { onclick: () => this.jumpTo(id), title: t.lifespan(id) }, t.displayName(id)));
+        for (const id of seen) this.el.recentPeople.appendChild(h('span.bm', { ...act(() => this.jumpTo(id)), title: t.displayName(id) + ' ' + t.lifespan(id) }, t.displayName(id)));
       }
 
       clear(this.el.status);
@@ -799,6 +808,7 @@
 
       const form = this.inlineForm(), focused = form && form.el.contains(document.activeElement) ? document.activeElement : null, scroll = this.el.main.scrollTop;
       const main = clear(this.el.main);
+      main.classList.toggle('fill', !!t && !!this.current && this.view === 'namelist'); // the list fills the window and scrolls by itself
       if (!t) return this.renderWelcome(main);
       if (!this.current) {
         main.appendChild(h('div.empty-state', h('div.big', 'This tree is empty'), h('button.btn.primary', { onclick: () => this.addPerson(true) }, 'Add the first person')));

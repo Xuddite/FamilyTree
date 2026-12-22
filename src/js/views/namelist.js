@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, fold, soundex } = FT.UI;
+  const { h, fold, soundex, act } = FT.UI;
   const Dates = FT.Dates;
 
   // Each column: label, kind (text|date|num), get(row) -> value shown, sortable
@@ -23,10 +23,9 @@
     out.sort((a, b) => Dates.compare(a.e.date, b.e.date));
     return out;
   }
-  const withWhom = (t, sf) => sf.spouse ? ' (' + t.displayName(sf.spouse) + ')' : '';
+  /** "Silas Whitmore, 1986, Port Sable": who comes first, so a narrow column still says who. */
   function eventLine(t, { e, sf }, label) {
-    const when = [Dates.display(e.date), e.place].filter(Boolean).join(', ');
-    return (label ? FT.eventLabel(e) + (when ? ' ' + when : '') : when || 'Married') + withWhom(t, sf);
+    return [sf.spouse ? t.displayName(sf.spouse) : 'Unknown spouse', label ? FT.eventLabel(e) : '', Dates.display(e.date), e.place].filter(Boolean).join(', ');
   }
   // A parent of unknown sex counts by the slot they are in (first slot = father)
   function parentsNamed(t, p, which) {
@@ -159,7 +158,7 @@
     neverMarried: C('Family', 'Never married', 'text', (t, p) => yes(p.neverMarried)),
 
     marriages: C('Marriage', 'Marriages', 'text', (t, p) => familyEvents(t, p, ['MARR']).map(x => eventLine(t, x, false))
-      .concat(t.spouseFamilies(p.id).filter(sf => sf.family.notMarried && !t.event(sf.family, 'MARR')).map(sf => 'Not married' + withWhom(t, sf))).join('; '), { sortBy: 'marrDate' }),
+      .concat(t.spouseFamilies(p.id).filter(sf => sf.family.notMarried && !t.event(sf.family, 'MARR')).map(sf => (sf.spouse ? t.displayName(sf.spouse) : 'Unknown partner') + ', not married')).join('; '), { sortBy: 'marrDate' }),
     marrDate: C('Marriage', 'First marriage date', 'date', (t, p) => { const m = firstMarriage(t, p); return m ? m.m.date : ''; }),
     marrPlace: C('Marriage', 'First marriage place', 'text', (t, p) => { const m = firstMarriage(t, p); return m ? m.m.place : ''; }),
     marrAge: C('Marriage', 'Age at first marriage', 'num', ageAtFirstMarriage),
@@ -198,17 +197,21 @@
     email: C('Contact', 'Email', 'text', (t, p) => contact(p).email),
     url: C('Contact', 'Web site', 'text', (t, p) => contact(p).url),
   };
-  const DEFAULT_COLS = ['name', 'sex', 'birthDate', 'birthPlace', 'deathDate', 'deathPlace', 'marriages', 'id'];
+  // Birth, or the next best event: most people have something to show, and it all fits (much like Ancestral Quest's list)
+  const DEFAULT_COLS = ['id', 'name', 'sex', 'bmdLabel', 'bmdDate', 'bmdPlace', 'age'];
+  // The standard columns up to 1.1.0. Whoever has these keeps them.
+  const OLD_DEFAULT_COLS = ['name', 'sex', 'birthDate', 'birthPlace', 'deathDate', 'deathPlace', 'marriages', 'id'];
 
   function state(app) {
     const st = app.viewState.namelist || (app.viewState.namelist = {});
-    if (!st.cols) st.cols = DEFAULT_COLS.slice();
+    if (!st.cols) { st.cols = DEFAULT_COLS.slice(); st.marrCols = true; }
     if (!st.marrCols) { // show the new Marriages column once, even in a saved column layout
       st.marrCols = true;
       if (!st.cols.includes('marriages')) { const i = st.cols.indexOf('id'); st.cols.splice(i < 0 ? st.cols.length : i, 0, 'marriages'); }
     }
     st.cols = st.cols.filter(c => COLS[c] && !COLS[c].hidden);
-    if (!st.sort) st.sort = [{ col: 'name', dir: 1 }];
+    if (st.sort) st.sort = st.sort.filter(s => COLS[s.col]);
+    if (!st.sort || !st.sort.length) st.sort = [{ col: 'name', dir: 1 }];
     if (!st.f) st.f = { text: '', soundex: false, from: '', to: '', yearOf: 'birth', place: '', sex: '', letter: '' };
     return st;
   }
@@ -220,11 +223,14 @@
     const save = () => { app.saveViewState(); app.render(); };
     contactCache = new WeakMap();
 
-    // ---- rows with values for every column
+    // ---- rows with values for the columns that are shown or sorted by
+    const needed = new Set(st.cols);
+    for (const s of st.sort) needed.add(s.col);
+    for (const c of [...needed]) if (COLS[c].sortBy) needed.add(COLS[c].sortBy);
     const rows = t.people().map(p => {
       const sn = t.sortName(p);
-      const r = { p, name: sn.surname.toUpperCase() + ', ' + sn.given, nameKey: fold(sn.surname) + '\u0000' + fold(sn.given) };
-      for (const c of Object.keys(COLS)) if (COLS[c].get) r[c] = COLS[c].get(t, p) || '';
+      const r = { p, name: [sn.surname.toUpperCase(), sn.given].filter(Boolean).join(', '), nameKey: fold(sn.surname) + '\u0000' + fold(sn.given) };
+      for (const c of needed) if (COLS[c].get) r[c] = COLS[c].get(t, p) || '';
       return r;
     });
 
@@ -332,9 +338,8 @@
     let justResized = false;
     const head = h('tr', st.cols.map(col => {
       const i = sortIdx(col);
-      return h('th', {
-        title: 'Click to sort by ' + COLS[col].label.toLowerCase() + '. Shift-click to add as a second sort.',
-        onclick: (e) => {
+      const th = h('th', {
+        ...act((e) => {
           if (justResized) { justResized = false; return; }
           const cur = st.sort.find(s => s.col === col);
           if (e.shiftKey) {
@@ -345,7 +350,10 @@
             st.sort = [{ col, dir: cur && st.sort[0].col === col ? -cur.dir : 1 }];
           }
           save();
-        },
+          if (e.type === 'keydown') restoreFocus(el, 'th-' + col);
+        }),
+        role: 'columnheader', 'aria-sort': i < 0 ? null : st.sort[i].dir > 0 ? 'ascending' : 'descending', 'data-focus-key': 'th-' + col,
+        title: 'Click to sort by ' + COLS[col].label.toLowerCase() + '. Shift-click to add as a second sort.',
       }, COLS[col].label, i >= 0 ? h('span.arrow', st.sort[i].dir > 0 ? '▲' : '▼', st.sort.length > 1 ? h('sub', String(i + 1)) : null) : null,
         h('span.col-resize', {
           title: 'Drag to change the column width · double-click to fit it to its contents',
@@ -353,6 +361,7 @@
           ondblclick: (e) => { e.stopPropagation(); fitColumn(col); },
           onclick: (e) => e.stopPropagation(),
         }));
+      return th;
     }));
 
     // ---- column widths: once any column has been resized, every column gets a fixed width
@@ -370,6 +379,42 @@
       }
       table.classList.add('fixed');
       table.style.width = total + 'px';
+    }
+    /** Only for the standard columns, until one is resized: if they are a little too wide for the window, take the space
+     * from the widest ones (never from IDs, numbers and ordinary dates), so the last one isn't cut off. Anyone who has
+     * chosen, moved or resized columns keeps exactly what they set up, and the list scrolls sideways.
+     * Measuring a long list is slow, so the answer is kept: moving from person to person uses it again (see reuseFit). */
+    const standard = !st.widths && [DEFAULT_COLS, OLD_DEFAULT_COLS].some(c => c.join() === st.cols.join());
+    const fitFor = [root.innerWidth, st.cols.join(), JSON.stringify([st.sort, f]), rows.length, t.edits].join('|');
+    function useFit({ widths, total }) {
+      if (!widths) return; // everything fits as it is
+      st.cols.forEach((col, i) => { colEls[col].style.width = widths[i] + 'px'; });
+      table.classList.add('fixed');
+      table.style.width = total + 'px';
+    }
+    function reuseFit() {
+      const fit = app._nlFit;
+      if (!standard || !fit || fit.tree !== t || fit.fitFor !== fitFor) return false;
+      useFit(fit);
+      return true;
+    }
+    function fitToWindow() {
+      if (!standard) return;
+      const fit = app._nlFit = { tree: t, fitFor };
+      const ths = [...head.children], full = wrap.clientWidth;
+      const room = full - ths.length; // widths are rounded up, so a value never loses its last letter to half a pixel
+      const natural = ths.map(th => th.getBoundingClientRect().width);
+      if (natural.reduce((a, b) => a + b, 0) <= full + 1) return;
+      const isDate = (i) => COLS[st.cols[i]].kind === 'date';
+      const heading = (th) => { const r = document.createRange(); r.selectNode(th.firstChild); return r.getBoundingClientRect().width + 34; }; // with its padding and sort arrow
+      const least = st.cols.map((col, i) => Math.min(natural[i], Math.max(heading(ths[i]), { name: 170, text: 110, date: 118 }[COLS[col].kind] || natural[i])));
+      const widthsAt = (cap) => natural.map((w, i) => Math.max(least[i], Math.min(w, isDate(i) ? cap / 2 : cap)));
+      const sum = (ws) => ws.reduce((x, y) => x + y, 0);
+      let lo = 0, hi = Math.max(...natural) * 2;
+      for (let k = 0; k < 30; k++) { const mid = (lo + hi) / 2; if (sum(widthsAt(mid)) > room) hi = mid; else lo = mid; }
+      fit.widths = widthsAt(lo).map(Math.ceil);
+      fit.total = Math.max(full, sum(fit.widths));
+      useFit(fit);
     }
     function freezeWidths() { // measure the automatic layout so the first drag starts from what you see
       if (st.widths) return;
@@ -412,7 +457,9 @@
     const body = h('tbody');
     const frag = document.createDocumentFragment();
     for (const r of shown) {
-      const tr = h('tr' + (r.p.id === app.current ? '.sel' : ''), {
+      const sel = r.p.id === app.current;
+      const tr = h('tr' + (sel ? '.sel' : ''), {
+        tabindex: '-1', 'aria-selected': sel ? 'true' : null,
         onclick: () => app.go(r.p.id),
         ondblclick: () => app.go(r.p.id, 'family'),
         oncontextmenu: (e) => { e.preventDefault(); FT.UI.personMenu(app, r.p.id, e.clientX, e.clientY); },
@@ -420,7 +467,7 @@
       });
       for (const col of st.cols) {
         let v;
-        if (col === 'name') v = h('span', h('span.sexmark.' + r.p.sex, FT.UI.SEX_MARK[r.p.sex] || ' '), ' ', r.name, t.meta.homePerson === r.p.id ? h('span.home-star', ' ★') : null);
+        if (col === 'name') v = h('span', h('span.sexmark.' + r.p.sex, FT.UI.SEX_MARK[r.p.sex] || ' '), ' ', r.name || h('span.muted', '(no name)'), t.meta.homePerson === r.p.id ? h('span.home-star', ' ★') : null);
         else if (COLS[col].kind === 'date') v = Dates.display(r[col]);
         else v = String(r[col]);
         tr.appendChild(h('td', { title: typeof v === 'string' ? v : null }, v));
@@ -431,9 +478,26 @@
     table.appendChild(body);
     applyWidths();
     const wrap = h('div.nl-wrap', table);
-    wrap.addEventListener('scroll', () => { app._nlScroll = wrap.scrollTop; });
+    (body.querySelector('tr.sel') || body.firstChild || wrap).tabIndex = 0; // Tab goes to the selected row; the arrow keys go on from there
+    wrap.addEventListener('keydown', (e) => {
+      const tr = e.target.closest('tbody tr');
+      if (!tr || e.ctrlKey || e.altKey || e.metaKey) return;
+      const i = tr.sectionRowIndex, page = Math.max(1, Math.floor(wrap.clientHeight / tr.offsetHeight) - 2);
+      if (e.key === 'Enter') { e.preventDefault(); app.go(shown[i].p.id, 'family'); return; }
+      const to = { ArrowDown: i + 1, ArrowUp: i - 1, PageDown: i + page, PageUp: i - page, Home: 0, End: shown.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      app.go(shown[Math.max(0, Math.min(shown.length - 1, to))].p.id);
+      const now = app.el.main.querySelector('.nl-wrap tr.sel');
+      if (now) { now.focus({ preventScroll: true }); now.scrollIntoView({ block: 'nearest' }); }
+    });
+    wrap.addEventListener('scroll', () => { app._nlScroll = wrap.scrollTop; app._nlScrollX = wrap.scrollLeft; });
+    const fitted = reuseFit();
     el.appendChild(wrap);
-    if (app._nlScroll) wrap.scrollTop = app._nlScroll;
+    if (!fitted) fitToWindow();
+    const { _nlScroll: down, _nlScrollX: across } = app; // read both first: setting one reports a scroll
+    if (down) wrap.scrollTop = down;
+    if (across) wrap.scrollLeft = across;
     if (!shown.length) el.appendChild(h('div.empty-state', 'Nobody matches these filters.'));
   }
 

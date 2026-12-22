@@ -60,7 +60,7 @@
       // keep what's typed before redrawing
       clear(wrap);
       const table = h('table.edit', h('thead', h('tr', h('th', { style: { width: '17%' } }, 'Event'), h('th', { style: { width: '20%' } }, 'Date'),
-        h('th', { style: { width: '36%' } }, 'Place'), h('th', 'Details / note'), h('th', { style: { width: '100px' } }, ''))));
+        h('th', { style: { width: '36%' } }, 'Place'), h('th', 'Details'), h('th', { style: { width: '100px' } }, ''))));
       const tb = h('tbody');
       rows.forEach((r, i) => {
         const sel = h('select.f', {}, types.concat(types.includes(r.type) ? [] : [r.type]).map(tp => h('option', { value: tp, selected: tp === r.type }, FT.EVENT_LABELS[tp] || tp)));
@@ -81,18 +81,19 @@
         const showCause = () => { const d = r.type === 'DEAT' || !!(r.cause || '').trim(); cause.style.display = d ? '' : 'none'; value.style.display = d && !(r.value || '').trim() ? 'none' : ''; if (d && value.style.display === '') cause.style.marginTop = '3px'; };
         sel.addEventListener('change', showCause);
         showCause();
-        const note = h('textarea.f', { placeholder: 'Note about this event', style: { minHeight: '34px', marginTop: '3px', display: r.note ? '' : 'none' } }, r.note || '');
+        const note = h('textarea.f', { placeholder: 'Note about this event', rows: Math.min(8, Math.max(2, (r.note || '').split('\n').length)) }, r.note || '');
+        const noteRow = h('tr.note-row', { style: { display: r.note ? '' : 'none' } }, h('td', { colspan: '5' }, note));
         note.addEventListener('input', () => { r.note = note.value; });
-        tb.appendChild(h('tr',
+        tb.append(h('tr.ev-row',
           h('td', sel, kind),
           h('td', d.el, r.datePhrase ? h('div.hint', { title: 'How the date was written originally. It is kept unless you change the date.' }, '“' + r.datePhrase + '”') : null),
           h('td', place),
-          h('td', cause, value, note),
+          h('td', cause, value),
           h('td', { style: { whiteSpace: 'nowrap' } },
-            h('button.iconbtn', { type: 'button', title: 'Add a note', onclick: () => { note.style.display = ''; note.focus(); } }, '📝'),
+            h('button.iconbtn', { type: 'button', title: 'Add a note', onclick: () => { noteRow.style.display = ''; note.focus(); } }, '📝'),
             h('button.iconbtn', { type: 'button', title: 'Move up', disabled: i === 0, onclick: () => { rows.splice(i - 1, 0, rows.splice(i, 1)[0]); draw(); } }, '▲'),
             h('button.iconbtn', { type: 'button', title: 'Move down', disabled: i === rows.length - 1, onclick: () => { rows.splice(i + 1, 0, rows.splice(i, 1)[0]); draw(); } }, '▼'),
-            h('button.iconbtn.del', { type: 'button', title: 'Remove this event', onclick: () => { rows.splice(i, 1); draw(); } }, '✕'))));
+            h('button.iconbtn.del', { type: 'button', title: 'Remove this event', onclick: () => { rows.splice(i, 1); draw(); } }, '✕'))), noteRow);
       });
       table.appendChild(tb);
       if (rows.length) wrap.appendChild(table);
@@ -124,7 +125,7 @@
     };
   }
   function focusLastDate(wrap) {
-    const rows = wrap.querySelectorAll('tbody tr');
+    const rows = wrap.querySelectorAll('tbody tr.ev-row');
     const last = rows[rows.length - 1];
     if (last) { const i = last.querySelectorAll('input')[1]; if (i) i.focus(); }
   }

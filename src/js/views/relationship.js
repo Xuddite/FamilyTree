@@ -13,7 +13,7 @@
     const st = app.viewState.relationship || (app.viewState.relationship = {});
     const bId = app.current;
     let aId = st.other && t.person(st.other) ? st.other : t.meta.homePerson;
-    if (!t.person(aId)) aId = null;
+    if (!t.person(aId) || aId === bId) aId = null; // nobody to compare with yet
 
     const changeA = async () => {
       const r = await FT.UI.pickPerson(app, { title: 'Compare with…', allowNew: false });
@@ -35,11 +35,19 @@
       who(bId, 'How is', changeB),
       h('button.btn.small.rel-swap', { title: 'Swap the two people', onclick: swap, disabled: !aId }, '⇄'),
       who(aId, 'related to', changeA),
-      aId && aId !== t.meta.homePerson && t.person(t.meta.homePerson)
+      aId && aId !== t.meta.homePerson && bId !== t.meta.homePerson && t.person(t.meta.homePerson)
         ? h('button.btn.small', { onclick: () => { delete st.other; app.saveViewState(); app.render(); } }, 'Back to ★ ' + t.displayName(t.meta.homePerson)) : null));
 
-    if (!aId) { el.appendChild(h('div.panel.muted', 'Choose someone to compare with, or set a primary individual (★).')); return; }
-    if (aId === bId) { el.appendChild(h('div.panel.muted', 'These are the same person. Choose someone else to compare with.')); return; }
+    if (!aId) {
+      const recent = (app.recentPeople || []).filter(id => id !== bId && t.person(id)).slice(0, 6);
+      el.appendChild(h('div.panel',
+        h('p', { style: { marginTop: 0 } }, 'Choose someone to see how ', h('b', t.displayName(bId)), ' is related to them.'),
+        h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' } },
+          h('button.btn.primary', { onclick: changeA }, 'Choose a person…'),
+          recent.length ? h('span.muted', { style: { marginLeft: '8px' } }, 'or') : null,
+          recent.map(id => h('button.btn', { onclick: () => { st.other = id; app.saveViewState(); app.render(); } }, t.displayName(id))))));
+      return;
+    }
 
     const r = t.relationship(aId, bId);
     const A = t.displayName(aId), B = t.displayName(bId);

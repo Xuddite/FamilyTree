@@ -113,6 +113,7 @@
       this.undoStack = [];
       this.redoStack = [];
       this.listeners = [];
+      this.edits = 0; // goes up with every change, undo and redo
       this._seq = 0;
       this._savedMark = 0;   // id of the undo step that matches the saved file
       this._forceDirty = false;
@@ -502,7 +503,7 @@
     set dirty(v) { this._forceDirty = !!v; if (!v) this._savedMark = this.undoStack.length ? this.undoStack[this.undoStack.length - 1].id : 0; }
 
     onChange(cb) { this.listeners.push(cb); return () => { this.listeners = this.listeners.filter(x => x !== cb); }; }
-    _emit(kind) { for (const cb of this.listeners) { try { cb(kind); } catch (e) { console.error(e); } } }
+    _emit(kind) { this.edits++; for (const cb of this.listeners) { try { cb(kind); } catch (e) { console.error(e); } } }
 
     /** Run fn as one undoable step. Nested calls join the outer step. */
     change(label, fn) {
