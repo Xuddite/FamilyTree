@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { decodeText, keepCopy, photoPath, writeDurably } = require('../src/files.js');
+const { decodeText, keepCopy, photoPath, windowPlace, writeDurably } = require('../src/files.js');
 const { Tree } = require('../src/js/model.js');
 const { readTreeFile } = require('../src/js/gedcom7.js');
 
@@ -54,4 +54,15 @@ test('photos on another computer are not opened, unless the tree is kept there',
   assert.strictEqual(photoPath('file://nas/photos/x.jpg', shared), '\\\\nas\\photos\\x.jpg');
   assert.strictEqual(photoPath('media/x.exe', tree), null);
   assert.strictEqual(photoPath('../x.jpg', tree), null);
+});
+
+test('the window opens where it was, unless that screen is gone', () => {
+  const main = { x: 0, y: 0, width: 1920, height: 1040 }, left = { x: -1920, y: 200, width: 1920, height: 1040 };
+  const last = { x: -1500, y: 300, width: 1300, height: 800 };
+  assert.deepStrictEqual(windowPlace(last, [main, left]), last);
+  assert.deepStrictEqual(windowPlace(last, [main]), { width: 1300, height: 800 });
+  assert.deepStrictEqual(windowPlace({ x: 100, y: 1035, width: 1300, height: 800 }, [main]), { width: 1300, height: 800 }, 'title bar under the bottom edge');
+  assert.deepStrictEqual(windowPlace({ x: -8, y: -8, width: 1936, height: 1056 }, [main]), { x: -8, y: -8, width: 1936, height: 1056 });
+  assert.deepStrictEqual(windowPlace({ x: 3000, y: 0, width: 2500, height: 1400 }, [main]), { width: 1920, height: 1040 });
+  assert.deepStrictEqual(windowPlace(undefined, [main]), { width: 1360, height: 880 });
 });

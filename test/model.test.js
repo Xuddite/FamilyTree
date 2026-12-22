@@ -166,12 +166,9 @@ test('half-siblings: children of a parent with another partner', () => {
   const fam2 = t.addFamily(dad2, mum);
   const half = t.addPerson({ sex: 'M', names: [{ type: 'birth', given: 'Bob', surname: 'Brown' }] });
   t.addChild(fam2, half);
-  assert.deepStrictEqual(t.siblings(kid), []);
-  const hs = t.halfSiblings(kid);
-  assert.strictEqual(hs.length, 1);
-  assert.strictEqual(hs[0].person.id, half);
-  assert.strictEqual(hs[0].parent.id, mum);
-  assert.strictEqual(t.halfSiblings(half)[0].person.id, kid);
+  const list = (id) => t.siblingList(id).map(x => [x.person.id, x.kind, x.via && x.via.id]);
+  assert.deepStrictEqual(list(kid), [[half, 'half', mum]]);
+  assert.deepStrictEqual(list(half), [[kid, 'half', mum]]);
 });
 
 test('step links: half-siblings through the shared parent, step-siblings through the step-parent', () => {
@@ -193,8 +190,6 @@ test('step links: half-siblings through the shared parent, step-siblings through
   assert.deepStrictEqual(kinds(kid), { 'Baby X': 'half:John Smith', 'Sam X': 'step:Sue X' });
   assert.deepStrictEqual(kinds(baby), { 'Ann Smith': 'half:John Smith', 'Sam X': 'half:Sue X' });
   assert.strictEqual(kinds(sueSon)['Ann Smith'], 'step:John Smith');
-  assert.deepStrictEqual(t.siblings(kid), []);
-  assert.strictEqual(t.halfSiblings(kid)[0].parent.id, dad);
 });
 
 test('step-siblings show up even without a step link, and a shared family record means full siblings', () => {
@@ -365,4 +360,67 @@ test('a person can have several nicknames, and an old single nickname is kept', 
   const old = Tree.normalizeData({ people: { I9: { id: 'I9', names: [{ type: 'birth', given: 'Tom' }], nick: 'Tommy' } } });
   assert.deepStrictEqual(old.people.I9.nicks, ['Tommy']);
   assert.ok(!('nick' in old.people.I9));
+});
+
+test('a christening with a date is used when the birth has none', () => {
+  const { t, kid } = sample();
+  t.updatePerson(kid, { events: [{ type: 'BIRT', place: 'Elmsworth' }, { type: 'CHR', date: '3 MAR 1901' }, { type: 'DEAT' }, { type: 'BURI', date: '1950' }] });
+  assert.strictEqual(t.lifespan(kid), '1901–1950');
+  t.updatePerson(kid, { events: [{ type: 'BIRT', date: '1 MAR 1901' }, { type: 'CHR', date: '3 MAR 1901' }] });
+  assert.strictEqual(t.birth(t.person(kid)).type, 'BIRT');
+  t.updatePerson(kid, { events: [{ type: 'BIRT' }, { type: 'CHR', place: 'Elmsworth' }] });
+  assert.strictEqual(t.birth(t.person(kid)).type, 'CHR');
+  t.updatePerson(kid, { events: [{ type: 'BIRT' }, { type: 'CHR' }] });
+  assert.strictEqual(t.birth(t.person(kid)).type, 'BIRT');
+});
+
+test('nobody can be made their own ancestor', () => {
+  const { t, dad, mum, fam, kid } = sample();
+  const P = (given, sex) => t.addPerson({ sex, names: [{ type: 'birth', given, surname: 'X' }] });
+  const man = P('Max', 'M'), fam2 = t.addFamily(man, kid), grandkid = P('Gil', 'M');
+  t.addChild(fam2, grandkid);
+  const above = t.addFamily(grandkid, null), before = JSON.stringify(t.data);
+  const why = /John Smith is an ancestor of Gil X, so they can't also be their child\./;
+  assert.throws(() => t.addChild(above, dad), why);
+  assert.throws(() => t.setSpouse(fam, 'wife', kid), /can't be their own parent/);
+  assert.throws(() => t.saveFamily(above, { husband: grandkid, wife: null, children: [{ id: dad, pedi: 'birth' }] }), why);
+  assert.strictEqual(JSON.stringify(t.data), before, 'nothing changed');
+
+  // The other way round: a descendant can't be put in as the parent
+  const up = t.addFamily(null, P('Una', 'F'));
+  t.addChild(up, dad);
+  assert.throws(() => t.setSpouse(up, 'husband', grandkid), why);
+  assert.throws(() => t.setCouple(up, grandkid, null), why);
+
+  // Cousins marrying, a step link, and removing the person in the same edit are all fine
+  t.addChild(above, dad, 'step');
+  assert.strictEqual(t.childPedi(dad, above), 'step');
+  assert.throws(() => t.addChild(above, dad), why);
+  t.saveFamily(up, { husband: grandkid, wife: null, children: [] });
+  assert.strictEqual(t.family(up).husband, grandkid);
+  assert.deepStrictEqual(t.checkLinks(), []);
+  assert.ok(mum);
+});
+
+test('a file that already has someone as their own ancestor opens, and can be put right', () => {
+  const { t, dad, fam, kid } = sample();
+  const f2 = t.addFamily(kid, null);
+  t.family(f2).children.push(dad);
+  t.person(dad).famc.push({ fam: f2 }); // as another program might have written it
+  t.saveFamily(f2, { notes: ['still editable'], husband: kid, wife: null, children: [{ id: dad, pedi: 'birth' }] });
+  assert.deepStrictEqual(t.family(f2).notes, ['still editable']);
+  t.saveFamily(f2, { husband: kid, wife: null, children: [], notes: ['x'] });
+  assert.deepStrictEqual(t.person(dad).famc, []);
+  assert.ok(t.family(fam));
+});
+
+test('living, dead or not known', () => {
+  const { t, kid } = sample();
+  const alone = t.addPerson({ names: [{ type: 'birth', given: 'Zara', surname: 'X' }] });
+  const set = (...events) => { t.updatePerson(alone, { events }); return [t.livingStatus(alone, 2026), t.isLiving(alone, 2026)]; };
+  assert.deepStrictEqual(set(), ['unknown', true]);
+  assert.deepStrictEqual(set({ type: 'BIRT', date: '1927' }), ['living', true]);
+  assert.deepStrictEqual(set({ type: 'BIRT', date: '1926' }), ['dead', false]);
+  assert.deepStrictEqual(set({ type: 'BIRT', date: '1990' }, { type: 'CREM' }), ['dead', false]);
+  assert.ok(kid);
 });

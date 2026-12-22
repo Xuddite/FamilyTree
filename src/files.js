@@ -106,4 +106,15 @@ function photoPath(fp, base) {
   return PICTURES.includes(path.extname(p).slice(1).toLowerCase()) ? p : null;
 }
 
-module.exports = { decodeText, writeDurably, stamp, keepCopy, photoPath, PICTURES };
+// ---------- the window ----------
+/** Where to put the window: where it was last time if its title bar can still be reached, otherwise in the middle of the
+ * main screen (a second screen may have been unplugged). areas: the usable part of each screen, the main one first. */
+function windowPlace(last, areas) {
+  const { x, y, width, height } = last || {}, main = areas[0];
+  const size = { width: Math.min(width || 1360, main.width), height: Math.min(height || 880, main.height) };
+  if (![x, y, width, height].every(Number.isFinite)) return size;
+  const reachable = areas.some(a => Math.min(x + width, a.x + a.width) - Math.max(x, a.x) >= 150 && y >= a.y - 10 && y <= a.y + a.height - 40);
+  return reachable ? { x, y, width, height } : size;
+}
+
+module.exports = { windowPlace, decodeText, writeDurably, stamp, keepCopy, photoPath, PICTURES };

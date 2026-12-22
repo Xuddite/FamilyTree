@@ -176,8 +176,13 @@
 
     event(owner, type) { return owner && owner.events ? owner.events.find(e => e.type === type) || null : null; }
     events(owner, type) { return owner && owner.events ? owner.events.filter(e => e.type === type) : []; }
-    birth(p) { return this.event(p, 'BIRT') || this.event(p, 'CHR') || this.event(p, 'BAPM'); }
-    death(p) { return this.event(p, 'DEAT') || this.event(p, 'BURI') || this.event(p, 'CREM'); }
+    /** The first of these kinds of event that has a date; failing that a place; failing that, the first there is. */
+    firstEvent(owner, types) {
+      const found = types.map(type => this.event(owner, type)).filter(Boolean);
+      return found.find(e => e.date) || found.find(e => e.place) || found[0] || null;
+    }
+    birth(p) { return this.firstEvent(p, ['BIRT', 'CHR', 'BAPM']); }
+    death(p) { return this.firstEvent(p, ['DEAT', 'BURI', 'CREM']); }
 
     /** "1856–1920", "b. 1947", "" */
     lifespan(p) {
@@ -311,12 +316,6 @@
       out.sort((a, b) => Dates.compare(this._bdate(a.person.id), this._bdate(b.person.id)));
       return out;
     }
-
-    /** Full brothers and sisters (same parents). */
-    siblings(pid) { return this.siblingList(pid).filter(x => x.kind === 'full').map(x => x.person); }
-
-    /** Brothers and sisters sharing one parent: [{ person, parent }], parent = the one shared. */
-    halfSiblings(pid) { return this.siblingList(pid).filter(x => x.kind === 'half').map(x => ({ person: x.person, parent: x.via })); }
 
     // ---------- how two people are related ----------
 
@@ -652,7 +651,7 @@
       return this.change('Edit ' + this.displayName(pid), () => {
         const p = this.person(pid);
         if (!p) throw new Error('No such person');
-        for (const k of ['names', 'sex', 'nicks', 'title', 'events', 'notes', 'private', 'living', 'description', 'neverMarried', 'refn', 'fsid', 'tags']) {
+        for (const k of ['names', 'sex', 'nicks', 'title', 'events', 'notes', 'private', 'description', 'neverMarried', 'refn', 'fsid', 'tags']) {
           if (k in fields) p[k] = JSON.parse(JSON.stringify(fields[k]));
         }
         this.touch(p);
@@ -685,6 +684,42 @@
     }
 
     // ---------- families ----------
+    /** Why these people can't be a family, or '' if they can: nobody may end up as their own ancestor.
+     * children: [{ id, pedi }]. Step and foster links don't make a parent, so they are always allowed, and a family
+     * that already has this problem (from another program's file) can still be edited. */
+    familyProblem(fid, parents, children) {
+      // Looks up from a person without going through this family, whose own links are the ones being decided
+      const isAbove = (top, pid) => {
+        const seen = new Set(), todo = [pid];
+        while (todo.length) {
+          const id = todo.pop();
+          if (id === top) return true;
+          const p = !seen.has(id) && this.person(id);
+          seen.add(id);
+          for (const fc of (p && p.famc) || []) {
+            const f = fc.fam !== fid && Tree.isParentPedi(fc.pedi) && this.family(fc.fam);
+            if (f) todo.push(...[f.husband, f.wife].filter(Boolean));
+          }
+        }
+        return false;
+      };
+      const loop = (ps, cs) => {
+        for (const c of cs) if (Tree.isParentPedi(c.pedi)) for (const p of ps) if (p && isAbove(c.id, p)) return [c.id, p];
+        return null;
+      };
+      const bad = loop(parents, children);
+      if (!bad) return '';
+      const f = this.family(fid);
+      if (f && loop([f.husband, f.wife], f.children.map(id => ({ id, pedi: this.childPedi(id, fid) })))) return '';
+      const [child, parent] = bad.map(id => this.displayName(id));
+      return bad[0] === bad[1] ? `${child} can't be their own parent.` : `${child} is an ancestor of ${parent}, so they can't also be their child.`;
+    }
+    _checkFamily(fid, parents, children) {
+      const problem = this.familyProblem(fid, parents, children);
+      if (problem) throw Object.assign(new Error(problem), { forUser: true });
+    }
+    _kids(f) { return f.children.map(id => ({ id, pedi: this.childPedi(id, f.id) })); }
+
     addFamily(husbandId, wifeId) {
       return this.change('Add family', () => {
         const id = this.nextId('F');
@@ -712,6 +747,7 @@
       return this.change('Set spouse', () => {
         const f = this.family(fid);
         if (!f) throw new Error('No such family');
+        if (pid) this._checkFamily(fid, [pid], this._kids(f));
         if (f[role]) this._unlinkSpouse(fid, f[role], true);
         if (pid) this._linkSpouse(fid, role, pid);
       });
@@ -723,52 +759,50 @@
         const f = this.family(fid);
         if (!f) throw new Error('No such family');
         if (husbandId && husbandId === wifeId) throw new Error('The two spouses must be different people');
-        for (const old of [f.husband, f.wife]) if (old && old !== husbandId && old !== wifeId) this._unlinkSpouse(fid, old, true);
-        f.husband = f.wife = null;
-        if (husbandId) this._linkSpouse(fid, 'husband', husbandId);
-        if (wifeId) this._linkSpouse(fid, 'wife', wifeId);
+        this._checkFamily(fid, [husbandId, wifeId], this._kids(f));
+        this._setCouple(fid, husbandId, wifeId);
       });
+    }
+    _setCouple(fid, husbandId, wifeId) {
+      const f = this.family(fid);
+      for (const old of [f.husband, f.wife]) if (old && old !== husbandId && old !== wifeId) this._unlinkSpouse(fid, old, true);
+      f.husband = f.wife = null;
+      if (husbandId) this._linkSpouse(fid, 'husband', husbandId);
+      if (wifeId) this._linkSpouse(fid, 'wife', wifeId);
     }
 
     /** Everything from the family editor: { events, notes, notMarried, husband, wife, children: [{ id, pedi }] } */
     saveFamily(fid, fields) {
       return this.change('Edit family', () => {
+        if (fields.husband && fields.husband === fields.wife) throw new Error('The two spouses must be different people');
+        this._checkFamily(fid, [fields.husband, fields.wife], fields.children);
         this.updateFamily(fid, fields);
         const f = this.family(fid);
         const keep = new Set(fields.children.map(k => k.id));
         for (const c of f.children.slice()) if (!keep.has(c)) this._unlinkChild(fid, c, true);
-        if (f.husband !== fields.husband || f.wife !== fields.wife) this.setCouple(fid, fields.husband, fields.wife);
-        for (const k of fields.children) if (!f.children.includes(k.id) || this.childPedi(k.id, fid) !== k.pedi) this.addChild(fid, k.id, k.pedi);
+        if (f.husband !== fields.husband || f.wife !== fields.wife) this._setCouple(fid, fields.husband, fields.wife);
+        for (const k of fields.children) if (!f.children.includes(k.id) || this.childPedi(k.id, fid) !== k.pedi) this._addChild(fid, k.id, k.pedi);
         f.children = fields.children.map(k => k.id);
       });
-    }
-
-    removeSpouse(fid, pid) {
-      return this.change('Remove spouse', () => { this._unlinkSpouse(fid, pid); });
     }
 
     addChild(fid, pid, pedi) {
       return this.change('Add child', () => {
         const f = this.family(fid), c = this.person(pid);
         if (!f || !c) throw new Error('No such family or person');
-        if (pid === f.husband || pid === f.wife) throw new Error('A person cannot be their own child');
-        if (!f.children.includes(pid)) f.children.push(pid);
-        let fc = c.famc.find(x => x.fam === fid);
-        if (!fc) { fc = { fam: fid }; c.famc.push(fc); }
-        if (pedi && pedi !== 'birth') fc.pedi = pedi; else delete fc.pedi;
-        this._sortChildren(f);
-        this.touch(f); this.touch(c);
+        this._checkFamily(fid, [f.husband, f.wife], [{ id: pid, pedi }]);
+        this._addChild(fid, pid, pedi);
       });
     }
-
-    setChildPedi(fid, pid, pedi) {
-      return this.change('Change relationship', () => {
-        const c = this.person(pid);
-        const fc = c && c.famc.find(x => x.fam === fid);
-        if (!fc) return;
-        if (pedi && pedi !== 'birth') fc.pedi = pedi; else delete fc.pedi;
-        this.touch(c);
-      });
+    _addChild(fid, pid, pedi) {
+      const f = this.family(fid), c = this.person(pid);
+      if (pid === f.husband || pid === f.wife) throw new Error('A person cannot be their own child');
+      if (!f.children.includes(pid)) f.children.push(pid);
+      let fc = c.famc.find(x => x.fam === fid);
+      if (!fc) { fc = { fam: fid }; c.famc.push(fc); }
+      if (pedi && pedi !== 'birth') fc.pedi = pedi; else delete fc.pedi;
+      this._sortChildren(f);
+      this.touch(f); this.touch(c);
     }
 
     removeChild(fid, pid) {
@@ -802,15 +836,6 @@
         for (const role of ['husband', 'wife']) if (f[role]) this._unlinkSpouse(fid, f[role], true);
         delete this.data.families[fid];
       });
-    }
-
-    /** Add a new child (or link existing) under a person, creating their family if needed. */
-    familyForParent(pid, spouseId) {
-      const p = this.person(pid);
-      const existing = this.spouseFamilies(pid).find(sf => (spouseId ? sf.spouse && sf.spouse.id === spouseId : true));
-      if (existing) return existing.fam;
-      const role = p.sex === 'F' ? 'wife' : 'husband';
-      return this.addFamily(role === 'husband' ? pid : spouseId || null, role === 'wife' ? pid : spouseId || null);
     }
 
     _bdate(pid) { const b = this.birth(this.person(pid)); return b ? b.date : ''; }
@@ -939,14 +964,16 @@
       return guesses.length ? Math.max(...guesses) : null;
     }
 
-    /** Might this person still be alive? No death or burial recorded, and born (or probably born) in the last 100 years.
-     * Someone with no dates at all counts as living, to be safe. */
-    isLiving(p, nowYear) {
+    /** The one rule for who is alive: 'dead' with a death, burial or cremation recorded, or born (or probably born) 100 or
+     * more years ago; 'living' if born since; 'unknown' with no dates to go by, on them or their close family. */
+    livingStatus(p, nowYear) {
       if (typeof p === 'string') p = this.person(p);
-      if (!p || this.death(p)) return false;
+      if (!p || this.death(p)) return 'dead';
       const b = this.estimatedBirthYear(p);
-      return b == null || b > (nowYear || new Date().getFullYear()) - 100;
+      return b == null ? 'unknown' : b > (nowYear || new Date().getFullYear()) - 100 ? 'living' : 'dead';
     }
+    /** Might this person still be alive? Someone with no dates to go by counts as living, to be safe. */
+    isLiving(p, nowYear) { return this.livingStatus(p, nowYear) !== 'dead'; }
 
     /** A copy of the tree for sharing: living people keep only "Living" + surname, sex and family links;
      * marriages involving them lose their dates, places, notes and photos, and the submitter (whoever made the file) is left out.
@@ -1019,7 +1046,7 @@
       events: p.events.map(orderEvent), notes: p.notes, media: (p.media || []).map(orderLink),
       description: p.description, neverMarried: p.neverMarried, refn: p.refn, fsid: p.fsid,
       famc: p.famc.map(fc => clean({ fam: fc.fam, pedi: fc.pedi, primary: fc.primary })),
-      fams: p.fams, private: p.private, living: p.living, tags: p.tags, extra: p.extra, changed: p.changed,
+      fams: p.fams, private: p.private, tags: p.tags, extra: p.extra, changed: p.changed,
     });
   }
   function orderFamily(f) {

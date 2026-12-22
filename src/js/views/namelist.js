@@ -37,10 +37,10 @@
 
   const yes = (b) => b ? 'Yes' : '';
   const STD_PERSON = ['BIRT', 'CHR', 'DEAT', 'BURI'];
-  // The first of these events that has a date or a place
+  // The best of these events, if it has a date or a place to show
   function firstOf(t, owner, types) {
-    for (const ty of types) { const e = t.event(owner, ty); if (e && (e.date || e.place)) return e; }
-    return null;
+    const e = t.firstEvent(owner, types);
+    return e && (e.date || e.place) ? e : null;
   }
   // A person's partnerships, the one married first first (undated ones after)
   function partnerships(t, p) {
@@ -100,13 +100,6 @@
     const ends = f.events.filter(e => ['DIV', 'ANUL', 'SEP'].includes(e.type)).sort((a, b) => Dates.compare(a.date, b.date));
     if (ends.length) return { DIV: 'Divorced', ANUL: 'Annulled', SEP: 'Separated' }[ends[ends.length - 1].type];
     return f.notMarried ? 'Not married' : t.event(f, 'MARR') ? 'Married' : '';
-  }
-  const LIVING_YEARS = 100; // with no death or burial, assume living only if born within this many years
-  function living(t, p) {
-    if (p.living) return true;
-    if (t.death(p)) return false;
-    const by = t.birth(p) && Dates.year(t.birth(p).date);
-    return !!by && new Date().getFullYear() - by <= LIVING_YEARS;
   }
   const C = (group, label, kind, get, more) => Object.assign({ group, label, kind, get }, more || {});
   const perFamily = (t, p, fn) => partnerships(t, p).map(sf => fn(sf)).filter(Boolean).join('; ');
@@ -174,7 +167,7 @@
     marrNotes: C('Marriage', 'Has marriage notes', 'text', (t, p) => yes(t.spouseFamilies(p.id).some(sf => hasNotes(sf.family)))),
     marrSources: C('Marriage', 'Has marriage sources', 'text', (t, p) => yes(t.spouseFamilies(p.id).some(sf => hasSources(sf.family)))),
 
-    living: C('Record', 'Living', 'text', (t, p) => yes(living(t, p))),
+    living: C('Record', 'Living', 'text', (t, p) => ({ living: 'Yes', unknown: 'Not known' })[t.livingStatus(p)] || ''),
     private: C('Record', 'Private', 'text', (t, p) => yes(p.private)),
     refn: C('Record', 'ID number', 'text', (t, p) => p.refn),
     fsid: C('Record', 'FamilySearch ID', 'text', (t, p) => p.fsid),

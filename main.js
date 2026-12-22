@@ -10,11 +10,11 @@
  * The program never connects to the internet.
  */
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell, session, protocol, net } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell, session, protocol, net, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
-const { decodeText, writeDurably, keepCopy, stamp, photoPath, PICTURES } = require('./src/files.js');
+const { decodeText, writeDurably, keepCopy, stamp, photoPath, windowPlace, PICTURES } = require('./src/files.js');
 
 // ---------- photos ----------
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
@@ -120,6 +120,13 @@ function writeWithBackup(file, text) {
     }
   }
   return { backup, backupWarning };
+}
+
+function showBackups() {
+  const dir = treeFile && path.join(path.dirname(treeFile), BACKUP_FOLDER);
+  if (dir && fs.existsSync(dir)) { shell.openPath(dir); return; }
+  dialog.showMessageBox(win, { title: 'Backups', message: 'There are no backups of this tree yet.',
+    detail: treeFile ? 'Each time you save, the version before is kept in:\n' + dir : 'Save the tree first. After that, each save keeps the version before.' });
 }
 
 async function chooseBackupDir() {
@@ -284,7 +291,7 @@ function buildMenu() {
       { type: 'separator' },
       { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
       { label: 'Save as…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('saveAs') },
-      { label: 'Show backups folder', click: () => { if (settings.lastFile) shell.openPath(path.join(path.dirname(settings.lastFile), BACKUP_FOLDER)); } },
+      { label: 'Show backups folder', click: () => showBackups() },
       { label: settings.backupDir ? 'Second backup folder (on)…' : 'Second backup folder…', click: () => chooseBackupDir() },
       { type: 'separator' },
       { label: 'Export (choose GEDCOM version)…', click: () => send('exportGedcom') },
@@ -336,7 +343,7 @@ function buildMenu() {
 
 // ---------- window ----------
 function createWindow() {
-  const b = settings.bounds || { width: 1360, height: 880 };
+  const b = windowPlace(settings.bounds, [screen.getPrimaryDisplay(), ...screen.getAllDisplays()].map(d => d.workArea));
   win = new BrowserWindow({
     width: b.width, height: b.height, x: b.x, y: b.y, minWidth: 900, minHeight: 600,
     title: 'FamilyTree', icon: path.join(__dirname, 'assets', 'icon.ico'), backgroundColor: '#f4f2ee', show: false,
@@ -345,16 +352,6 @@ function createWindow() {
   if (settings.maximized) win.maximize();
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
   win.once('ready-to-show', () => win.show());
-  // Self-test: FT_SMOKE_SHOT=<png path> saves a picture of the window after start-up and exits
-  if (process.env.FT_SMOKE_SHOT) {
-    win.webContents.once('did-finish-load', () => setTimeout(async () => {
-      if (process.env.FT_SMOKE_JS) await win.webContents.executeJavaScript(process.env.FT_SMOKE_JS).catch(e => console.error(e));
-      await new Promise(r => setTimeout(r, 500));
-      const img = await win.webContents.capturePage();
-      fs.writeFileSync(process.env.FT_SMOKE_SHOT, img.toPNG());
-      allowClose = true; app.quit();
-    }, 1500));
-  }
 
   // Stay offline and inside the program: no navigation or pop-up windows
   win.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -368,7 +365,7 @@ function createWindow() {
 
   win.on('close', (e) => {
     settings.maximized = win.isMaximized();
-    if (!win.isMaximized()) settings.bounds = win.getBounds();
+    settings.bounds = win.getNormalBounds(); // its place when not maximized or minimized
     saveSettings(settings);
     if (dirty && !allowClose) {
       e.preventDefault();

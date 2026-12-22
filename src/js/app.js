@@ -626,6 +626,15 @@
       return fields ? { fields } : null;
     },
 
+    /** Make a change; if the tree won't allow it, say why instead (nothing is changed then). */
+    tryChange(label, fn) {
+      try { return this.tree.change(label, fn); } catch (e) {
+        if (!e.forUser) throw e;
+        toast(e.message, true);
+        return null;
+      }
+    },
+
     async addSpouse(pid) {
       const t = this.tree, p = t.person(pid);
       const sex = p.sex === 'M' ? 'F' : p.sex === 'F' ? 'M' : 'U';
@@ -671,7 +680,7 @@
       const exclude = f ? [f.husband, f.wife, ...f.children].filter(Boolean) : [parentId];
       const r = await this.getPerson('Add a child', { names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, exclude, 'Choose someone already in the tree, or add a new person.');
       if (!r) return;
-      const cid = t.change('Add child', () => {
+      const cid = this.tryChange('Add child', () => {
         const id = r.id || t.addPerson(r.fields);
         let famId = fid;
         if (!famId) {
@@ -681,7 +690,7 @@
         t.addChild(famId, id);
         return id;
       });
-      if (fid || parentId) this.render();
+      if (cid) this.render();
       return cid;
     },
 
@@ -696,7 +705,7 @@
       const r = await this.getPerson(`Add ${label} of ${t.displayName(p)}`,
         { sex, names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, [pid]);
       if (!r || r.skip) return;
-      t.change('Add ' + label, () => {
+      this.tryChange('Add ' + label, () => {
         const id = r.id || t.addPerson(r.fields);
         if (pf && !pf.family[role]) t.setSpouse(pf.fam, role, id);
         else {
@@ -724,7 +733,7 @@
       const mr = await this.getPerson('Mother (or second parent) of ' + t.displayName(p), { sex: 'F' }, [pid], null, 'Skip (unknown)');
       if (!mr) return;
       if (fr.skip && mr.skip) return;
-      t.change('Add parents', () => {
+      this.tryChange('Add parents', () => {
         const fid = fr.skip ? null : (fr.id || t.addPerson(fr.fields));
         const mid = mr.skip ? null : (mr.id || t.addPerson(mr.fields));
         const full = pf && pf.family.husband && pf.family.wife;

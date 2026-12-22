@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, clear, dialog, personLink } = FT.UI;
+  const { h, clear, dialog } = FT.UI;
   const Dates = FT.Dates;
 
   function placesList(app) {
@@ -323,6 +323,8 @@
             FT.UI.toast('A family needs at least one person. Use "Delete family" instead.', true);
             return;
           }
+          const problem = t.familyProblem(fid, [husband, wife], kids);
+          if (problem) { FT.UI.toast(problem, true); return; }
           close(entry.changed() ? fields() : null);
         };
         const original = JSON.stringify(fields());

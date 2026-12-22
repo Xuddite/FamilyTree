@@ -324,4 +324,40 @@ module.exports = {
     await t.js(`FT.app.go('I1', 'family'); 0`);
     assert.strictEqual(await t.js(`[...document.querySelectorAll('#main button')].filter(b => /child/i.test(b.textContent)).length`), 1);
   },
+
+  async 'the backups folder is the open tree\'s own'(t) {
+    await ready(t);
+    const { Menu, shell } = require('electron');
+    const opened = [];
+    shell.openPath = async (p) => { opened.push(p); return ''; };
+    const show = () => Menu.getApplicationMenu().items[0].submenu.items.find(i => i.label === 'Show backups folder').click();
+    show();
+    assert.deepStrictEqual([opened, t.asked.map(a => a.options.message)], [[], ['There are no backups of this tree yet.']]);
+    await t.js(`FT.app.command('save'); 0`);
+    const dir = path.join(path.dirname(t.tree), 'FamilyTree backups');
+    await t.until(() => fs.existsSync(dir));
+    show();
+    assert.deepStrictEqual(opened.map(p => p.toLowerCase()), [dir.toLowerCase()]);
+  },
+
+  async 'a change that would make someone their own ancestor is refused'(t) {
+    await ready(t);
+    // Edith's father can't also be her child: the family window says so and stays open, with what was typed
+    const before = await t.js(`JSON.stringify(FT.app.tree.data)`);
+    await t.js(`window.T = FT.app.tree; window.fid = T.spouseFamilies('I1')[0].fam; window.dad = T.primaryParents('I1').father.id; FT.app.editFamily(fid); 0`);
+    await t.click('+ Add note');
+    await t.type('.overlay textarea', 'Typed already');
+    await t.js(`T.familyProblem = ((real) => function (f, parents, kids) { return real.call(this, f, parents, kids.concat({ id: dad, pedi: 'birth' })); })(T.familyProblem); 0`);
+    await t.click('Save');
+    await t.until(`document.querySelector('.toast')`);
+    assert.match(await t.js(`document.querySelector('.toast').textContent`), /Edwin Hartley is an ancestor of Edith Hartley/);
+    assert.strictEqual(await t.js(`[...document.querySelectorAll('.overlay textarea')].pop().value`), 'Typed already');
+    assert.strictEqual(await t.js(`JSON.stringify(T.data)`), before);
+
+    // The same from "Add child"
+    await t.js(`document.querySelector('.toast').remove(); FT.app.getPerson = async () => ({ id: dad }); FT.app.addChildToFamily(fid); 0`);
+    await t.until(`document.querySelector('.toast')`);
+    assert.match(await t.js(`document.querySelector('.toast').textContent`), /is an ancestor of/);
+    assert.strictEqual(await t.js(`JSON.stringify(T.data)`), before);
+  },
 };

@@ -95,7 +95,7 @@
           ? h('button.btn.small', { onclick: async () => {
             const r = await app.getPerson('Add ' + roleLabel.toLowerCase(), { sex: t.emptySlotSex(fam, role) }, [fam.husband, fam.wife].filter(Boolean));
             if (!r || r.skip) return;
-            t.change('Add ' + roleLabel.toLowerCase(), () => t.setSpouse(fam.id, role, r.id || t.addPerson(r.fields)));
+            app.tryChange('Add ' + roleLabel.toLowerCase(), () => t.setSpouse(fam.id, role, r.id || t.addPerson(r.fields)));
           } }, '+ Add ' + roleLabel.toLowerCase())
           : h('button.btn.small', { onclick: () => app.addSpouse(currentId) }, '+ Add spouse')));
     }

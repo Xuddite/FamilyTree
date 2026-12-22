@@ -7,7 +7,6 @@
   const Dates = FT.Dates;
 
   const NOW = new Date().getFullYear();
-  const MAX_AGE = 100; // with no death date, assume living only if born within this many years
 
   function span(t, p) {
     const b = t.birth(p), d = t.death(p);
@@ -16,7 +15,7 @@
     let endKind = 'known';
     if (by && !dy) {
       if (d) endKind = 'dead-unknown';
-      else if (NOW - by <= MAX_AGE) { dy = NOW; endKind = 'living'; }
+      else if (t.isLiving(p, NOW)) { dy = NOW; endKind = 'living'; }
       else endKind = 'unknown';
     }
     return { by, dy, endKind, b, d };

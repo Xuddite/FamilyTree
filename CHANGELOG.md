@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.1 (2026-12-22)
+
+### Fixed
+- Nobody can be made their own ancestor by mistake, for example by adding someone's grandfather as their child. FamilyTree says why and keeps what you typed. Files that already contain this still open and can be put right.
+- When a birth has no date but the christening does, the christening is now used for lifespans, ages and sorting. The same goes for a death with no date and a dated burial.
+- "Show backups folder" now shows the backups of the tree you have open, and says so if there are none yet.
+- If the screen the window was last on is no longer connected, the window opens on your main screen.
+
+### Changed
+- The Name List's Living column follows the same rule as the export's "Hide details of living people". Someone with no birth or death date is judged by their events and close family, and "Not known" is shown if there is nothing to go by.
+
+### Behind the scenes
+- Updated Electron to 45.8.2.
+- All tests run automatically on GitHub when code changes.
+- Removed code that was no longer used.
+
 ## 1.2.0 (2026-12-22)
 
 ### Name List
