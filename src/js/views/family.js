@@ -26,7 +26,7 @@
       el.appendChild(h('div.spouse-tabs', h('span.muted', 'Spouses:'),
         fams.map((sf, i) => h('button.btn.small' + (sf.fam === fid ? '.on' : ''), {
           onclick: () => { app.famChoice[pid] = sf.fam; app.render(); },
-        }, (i + 1) + '. ', sf.spouse ? t.displayName(sf.spouse) : 'Unknown spouse'))));
+        }, (i + 1) + '. ', sf.spouse ? t.displayName(sf.spouse) : sf.family.children.length && !t.event(sf.family, 'MARR') ? 'Unknown other parent' : 'Unknown spouse'))));
     }
 
     // The couple: left and right slots. Either can be anyone; labels follow each person's sex.
@@ -73,10 +73,9 @@
       // A family record with no spouse, or a couple marked not married, isn't a marriage
       const wed = sp.filter(sf => !sf.family.notMarried && (sf.spouse || t.event(sf.family, 'MARR'))).length;
       const famText = [wed ? (wed === 1 ? 'married' : 'married ×' + wed) : sp.some(sf => sf.spouse) ? 'partner' : '', grand ? grand + ' child' + (grand > 1 ? 'ren' : '') : ''];
-      const pedi = FT.V.pediLabel(t.childPedi(c.id, fid));
       return h('tr', { ondblclick: () => app.go(c.id) },
         h('td.num', String(i + 1)),
-        h('td', personLink(app, c, { years: false }), pedi ? h('span.tagpill', pedi) : null),
+        h('td', personLink(app, c, { years: false }), FT.V.childTags(app, c, fid, [fam.husband, fam.wife].filter(Boolean))),
         h('td', b ? FT.V.eventText(b) : h('span.muted', '—')),
         h('td', d ? FT.V.eventText(d) : ''),
         h('td.mark', famText.filter(Boolean).join(' · ')),
@@ -101,7 +100,7 @@
           } }, '+ Add ' + roleLabel.toLowerCase())
           : h('button.btn.small', { onclick: () => app.addSpouse(currentId) }, '+ Add spouse')));
     }
-    const pf = t.primaryParents(person.id);
+    const sets = t.parentSets(person.id), pf = sets[0];
     const isCur = person.id === currentId;
     // Only worth pointing at the other spouse when switching would show something different.
     // Someone married twice to the same person has no "other" spouse.
@@ -122,7 +121,8 @@
           h('div', h('span.muted', (pf.father ? t.parentLabel(pf.father) : 'Father') + ': '), personLink(app, pf.father, { blank: 'unknown' }), pedi ? h('span.tagpill', pedi) : null),
           h('div', h('span.muted', (pf.mother ? t.parentLabel(pf.mother) : 'Mother') + ': '), personLink(app, pf.mother, { blank: 'unknown' })),
           missing ? h('button.btn.small', { onclick: () => app.addParent(person.id, missing) }, '+ Add ' + t.parentLabel({ sex: t.emptySlotSex(pf.family, missing) }).toLowerCase()) : null,
-          t.parentFamilies(person.id).length > 1 ? h('div.muted', '+ ' + (t.parentFamilies(person.id).length - 1) + ' other set(s) of parents (see Individual)') : null,
+          pf.added.map(a => h('div', h('span.muted', FT.V.addedParentLabel(app, a) + ': '), personLink(app, a.parent))),
+          sets.length > 1 ? h('div.muted', '+ ' + (sets.length - 1) + ' other set(s) of parents (see Individual)') : null,
         ] : h('div.muted', 'Parents not recorded ', h('button.btn.small', { onclick: () => app.addParents(person.id) }, '+ Add parents'))),
       h('div.card-tools',
         h('button.btn.small', { onclick: () => app.editPerson(person.id) }, 'Edit…'),

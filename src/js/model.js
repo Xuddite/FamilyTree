@@ -457,6 +457,33 @@
       return fc ? (fc.pedi || 'birth') : 'birth';
     }
 
+    /** A child's step/foster links to families where parentId is already the child's birth or adoptive parent,
+     * so only the other adult there is new: e.g. the step-father a mother married. Each: {fam, pedi, parent}, parent = that other adult. */
+    addedParents(childId, parentId) {
+      const pfs = this.parentFamilies(childId);
+      const has = (pf) => pf.family.husband === parentId || pf.family.wife === parentId;
+      if (!pfs.some(pf => Tree.isParentPedi(pf.pedi) && has(pf))) return [];
+      return pfs.filter(pf => !Tree.isParentPedi(pf.pedi) && has(pf)).map(pf => ({ fam: pf.fam, pedi: pf.pedi,
+        parent: pf.family.husband === parentId ? pf.mother : pf.father })).filter(x => x.parent);
+    }
+
+    /** Sets of parents to list, main set first, without repeating anyone: a step/foster family that shares a parent
+     * with a birth or adoptive one is folded into it. As parentFamilies, plus added:[{fam, pedi, parent}]. */
+    parentSets(pid) {
+      const pfs = this.parentFamilies(pid);
+      const folded = new Set();
+      // If the main set is itself a step/foster one, it stays a set of its own
+      const keep = pfs[0] && pfs[0].fam;
+      const sets = pfs.map(pf => {
+        const added = [];
+        if (Tree.isParentPedi(pf.pedi)) for (const x of [pf.father, pf.mother]) if (x) {
+          for (const a of this.addedParents(pid, x.id)) if (a.fam !== keep && !folded.has(a.fam)) { folded.add(a.fam); added.push(a); }
+        }
+        return Object.assign({}, pf, { added });
+      });
+      return sets.filter(s => !folded.has(s.fam));
+    }
+
     /** All places used anywhere, with how often. */
     placeUsage() {
       const m = new Map();

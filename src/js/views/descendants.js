@@ -17,12 +17,14 @@
       h('button.btn.small', { onclick: () => { collapsed.clear(); app.render(); } }, 'Expand all'));
     el.appendChild(h('div.view-head', h('h1', 'Descendants of ', t.displayName(pid)), tools));
 
-    function node(p, gen, via, pedi) {
+    function node(p, gen, via, tags) {
       const loop = seen.has(p.id);
       if (!loop) count++;
       seen.add(p.id);
       const fams = t.spouseFamilies(p.id);
-      const hasKids = fams.some(sf => sf.family.children.length);
+      // p's own child is listed once, under the birth or adoptive family, not again under a step-parent p married
+      const kidsOf = (sf) => t.children(sf.fam).filter(c => !t.addedParents(c.id, p.id).some(a => a.fam === sf.fam));
+      const hasKids = fams.some(sf => kidsOf(sf).length);
       const key = (via || '') + '>' + p.id;
       const isCollapsed = collapsed.has(key);
       const canGo = gen < st.gens && hasKids && !loop;
@@ -31,14 +33,14 @@
         canGo ? h('button.tog', { title: isCollapsed ? 'Show children' : 'Hide children', onclick: () => { isCollapsed ? collapsed.delete(key) : collapsed.add(key); app.render(); } }, isCollapsed ? '▶' : '▼') : h('span.tog', ''),
         h('span.gen', String(gen)),
         personLink(app, p),
-        pedi ? h('span.tagpill', pedi) : null,
+        tags,
         loop ? h('span.tagpill.warn', 'appears more than once') : null,
         !canGo && hasKids && !loop ? h('span.muted', ' … more') : null));
       for (const sf of fams) {
-        li.appendChild(h('div.sp', !t.event(sf.family, 'MARR') && (sf.family.notMarried || !sf.spouse) ? 'with ' : 'm. ', personLink(app, sf.spouse, { blank: 'unknown spouse' }), marriageYear(t, sf.family)));
-        if (canGo && !isCollapsed && sf.family.children.length) {
+        li.appendChild(h('div.sp', !t.event(sf.family, 'MARR') && (sf.family.notMarried || !sf.spouse) ? 'with ' : 'm. ', personLink(app, sf.spouse, { blank: sf.family.children.length && !t.event(sf.family, 'MARR') ? 'unknown other parent' : 'unknown spouse' }), marriageYear(t, sf.family)));
+        if (canGo && !isCollapsed && kidsOf(sf).length) {
           const ul = h('ul');
-          for (const c of t.children(sf.fam)) ul.appendChild(node(c, gen + 1, key, FT.V.pediLabel(t.childPedi(c.id, sf.fam))));
+          for (const c of kidsOf(sf)) ul.appendChild(node(c, gen + 1, key, FT.V.childTags(app, c, sf.fam, [p.id])));
           li.appendChild(ul);
         }
       }

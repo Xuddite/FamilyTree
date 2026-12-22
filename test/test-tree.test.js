@@ -100,3 +100,20 @@ test('a guardian counts like a foster parent, not a step-parent', () => {
   const t = open(TEXT), g = tagged(t, 'guardian (other link type)');
   assert.strictEqual(t.relationship(g.id, t.parentFamilies(g.id)[0].father.id).term, 'foster father');
 });
+
+test('a step-parent who married a birth parent is listed once, without repeating the birth parent', () => {
+  const t = open(TEXT), hazel = tagged(t, 'step-child link');
+  const [birth, step] = t.parentFamilies(hazel.id);
+  const shared = [birth.father, birth.mother].find(x => x && [step.father, step.mother].includes(x));
+  const other = [step.father, step.mother].find(x => x !== shared);
+  const sets = t.parentSets(hazel.id);
+  assert.deepStrictEqual(sets.map(s => [s.fam, s.added.map(a => [a.fam, a.pedi, a.parent.id])]), [[birth.fam, [[step.fam, 'step', other.id]]]]);
+  // On the step-parent's own page the child is still a step-child of that family
+  assert.deepStrictEqual(t.addedParents(hazel.id, other.id), []);
+  // Adoptive parents and separate birth parents stay two sets; a foster-only child keeps the foster set
+  assert.strictEqual(t.parentSets(tagged(t, 'adopted, with birth parents too').id).length, 2);
+  assert.strictEqual(t.parentSets(tagged(t, 'foster child').id).length, 1);
+  // With the step family as the main set, both sets are kept
+  hazel.famc.forEach(fc => { fc.primary = fc.fam === step.fam; });
+  assert.deepStrictEqual(t.parentSets(hazel.id).map(s => s.fam), [step.fam, birth.fam]);
+});

@@ -114,12 +114,13 @@
       p.notes.length ? p.notes.map(x => h('div.notes-text', { style: { marginBottom: '8px' } }, x)) : h('div.muted', 'No notes.')));
 
     // ---- Parents
-    const pfs = t.parentFamilies(pid);
+    const pfs = t.parentSets(pid);
     right.appendChild(h('div.panel', h('h3', 'Parents', h('button.btn.small', { onclick: () => app.addParents(pid) }, '+ Add')),
       pfs.length ? pfs.map((pf, i) => h('div', { style: { marginBottom: '6px' } },
         pfs.length > 1 ? h('div.muted', (i === 0 ? 'Main parents' : 'Other parents'), FT.V.pediLabel(pf.pedi) ? ' (' + FT.V.pediLabel(pf.pedi) + ')' : '') : null,
         h('div.rel', h('span.lbl', pf.father ? t.parentLabel(pf.father) : 'Father'), personLink(app, pf.father, { blank: 'unknown' })),
         h('div.rel', h('span.lbl', pf.mother ? t.parentLabel(pf.mother) : 'Mother'), personLink(app, pf.mother, { blank: 'unknown' })),
+        pf.added.map(a => h('div.rel', h('span.lbl', FT.V.addedParentLabel(app, a)), personLink(app, a.parent))),
         pfs.length === 1 && FT.V.pediLabel(pf.pedi) ? h('div.muted', 'Relationship: ' + FT.V.pediLabel(pf.pedi)) : null)) : h('div.muted', 'Not recorded.')));
 
     // ---- Siblings
@@ -133,12 +134,17 @@
 
     // ---- Spouses and children
     const sfs = t.spouseFamilies(pid);
+    // This person's own child is listed once, under the birth or adoptive family. A later partner who is the
+    // child's step-parent is named beside the child, instead of listing the child again as a "step" child.
+    const childRow = (c, fid) => {
+      if (t.addedParents(c.id, pid).some(a => a.fam === fid)) return null;
+      return h('div.rel', { style: { paddingLeft: '1.2em' } }, '• ', personLink(app, c), FT.V.childTags(app, c, fid, [pid]));
+    };
     right.appendChild(h('div.panel', h('h3', 'Spouses and children', h('button.btn.small', { onclick: () => app.addSpouse(pid) }, '+ Spouse')),
       sfs.length ? sfs.map(sf => h('div', { style: { marginBottom: '10px' } },
-        h('div.rel', h('span.lbl', sf.family.notMarried ? 'Partner' : 'Spouse'), personLink(app, sf.spouse, { blank: 'unknown' }),
+        h('div.rel', h('span.lbl', sf.family.notMarried ? 'Partner' : !sf.spouse && sf.family.children.length && !t.event(sf.family, 'MARR') ? 'Other parent' : 'Spouse'), personLink(app, sf.spouse, { blank: 'unknown' }),
           sf.family.notMarried ? h('span.tagpill', 'not married') : null),
-        t.children(sf.fam).map(c => h('div.rel', { style: { paddingLeft: '1.2em' } }, '• ', personLink(app, c),
-          FT.V.pediLabel(t.childPedi(c.id, sf.fam)) ? h('span.tagpill', FT.V.pediLabel(t.childPedi(c.id, sf.fam))) : null)),
+        t.children(sf.fam).map(c => childRow(c, sf.fam)),
         h('div', { style: { paddingLeft: '1.2em', marginTop: '3px' } },
           h('button.btn.small', { onclick: () => app.addChildToFamily(sf.fam) }, '+ Child'), ' ',
           h('button.btn.small', { onclick: () => app.editFamily(sf.fam) }, 'Edit family…')))) : h('div.muted', 'None recorded.')));

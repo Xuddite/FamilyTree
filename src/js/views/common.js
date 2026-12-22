@@ -44,6 +44,23 @@
     return { adopted: 'adopted', foster: 'foster', sealing: 'sealed', step: 'step' }[pedi] || pedi;
   }
 
+  /** "Step-father", "Foster mother", "Father (guardian)": a parent who isn't a birth or adoptive one */
+  function addedParentLabel(app, a) {
+    const word = app.tree.parentLabel(a.parent);
+    return a.pedi === 'step' ? 'Step-' + word.toLowerCase() : a.pedi === 'foster' ? 'Foster ' + word.toLowerCase() : word + ' (' + pediLabel(a.pedi) + ')';
+  }
+
+  /** Tags beside a child listed in family fid, seen from parentIds: how the child is linked, and any step or foster
+   * parent. A child of one of these parents gets "Step-father: ..." rather than a bare "step", which reads as if
+   * they were that parent's step-child. */
+  function childTags(app, c, fid, parentIds) {
+    const t = app.tree, added = [];
+    for (const id of parentIds) for (const a of t.addedParents(c.id, id)) if (!added.some(x => x.fam === a.fam)) added.push(a);
+    const pedi = added.some(a => a.fam === fid) ? '' : pediLabel(t.childPedi(c.id, fid));
+    return [pedi ? h('span.tagpill', pedi) : null,
+      added.map(a => h('span.tagpill', addedParentLabel(app, a) + ': ' + t.displayName(a.parent)))];
+  }
+
   /** Age text like "aged 72" or "aged abt 72" */
   function ageText(from, to) {
     const a = Dates.ageBetween(from, to);
@@ -63,5 +80,5 @@
     return img;
   }
 
-  FT.V = { dateText, eventText, vitalTable, pediLabel, ageText, MAIN_TYPES, photoImg };
+  FT.V = { dateText, eventText, vitalTable, pediLabel, addedParentLabel, childTags, ageText, MAIN_TYPES, photoImg };
 })(window);
