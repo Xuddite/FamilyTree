@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Families and relationships
+- Someone whose parent later married is no longer shown with the same parent twice. The Individual page now lists the birth parents, with the step-parent below them as "Step-father" or "Step-mother". Foster parents who share a household with a birth parent are shown the same way.
+- On a parent's own Individual and Descendants pages, their child is now listed once, with a tag naming the step-parent. Before, the child was listed again under the later marriage as "step", as if they were that parent's step-child.
+- Family: children in a stepfamily now have a tag naming the step-parent instead of just "step", and a person's card names their step-parent.
+- A family with children but no recorded partner or marriage now says "other parent" instead of "spouse".
+
 ## 1.0.2 (2026-12-14)
 
 ### Fixed: possible data loss in the old versions (1.0.0 and 1.0.1)
