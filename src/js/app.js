@@ -18,6 +18,7 @@
     histPos: -1,
     famChoice: {}, // which spouse family to show per person in the Family view
     viewState: {}, // per-view settings (e.g. Name List sort)
+    forms: [], // edit forms open now (see "forms being filled in")
 
     // ---------- start-up ----------
     async init() {
@@ -25,7 +26,7 @@
       this.bindKeys();
       Storage.onMenu((cmd, arg) => this.command(cmd, arg));
       Storage.onCloseRequest(() => this.requestClose());
-      root.addEventListener('beforeunload', (e) => { if (!Storage.isNative && this.tree && this.tree.dirty) { e.preventDefault(); e.returnValue = ''; } });
+      root.addEventListener('beforeunload', (e) => { if (!Storage.isNative && ((this.tree && this.tree.dirty) || this.forms.some(f => f.changed()))) { e.preventDefault(); e.returnValue = ''; } });
       this.bindDrop();
       let rz;
       root.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (this.tree && ['pedigree', 'timeline'].includes(this.view) && !document.querySelector('.overlay')) this.render(); }, 200); });
@@ -36,8 +37,7 @@
       setInterval(() => this.writeRecovery(), 60000);
       if (!opened) try {
         const s = await Storage.startup();
-        if (s && s.text) { this.load(s.text, s.path); opened = true; }
-        else if (s && s.error) toast(s.error, true);
+        opened = this.loadFile(s);
       } catch (e) { toast('Could not reopen the last file: ' + e.message, true); }
       if (!opened) this.render();
     },
@@ -65,11 +65,11 @@
       const info = await Storage.recovery();
       if (!info) return false;
       const when = new Date(info.time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-      const r = await choose('Restore unsaved changes?',
+      let r = null;
+      while (!r) r = await choose('Restore unsaved changes?', // Escape isn't an answer: ask until one is chosen
         `FamilyTree closed without saving your latest changes to "${info.title || 'your tree'}" (last copied ${when}).\n\nRestore them? You can then look them over and save.`,
         [{ key: 'discard', label: 'Throw them away', danger: true }, { key: 'restore', label: 'Restore', primary: true }]);
       if (r === 'discard') { Storage.clearRecovery(); return false; }
-      if (r !== 'restore') return false; // closed without choosing: leave the copy alone for now
       const rec = await Storage.restoreRecovery();
       if (!rec || rec.error || !rec.text || !this.load(rec.text, rec.path)) {
         toast((rec && rec.error) || 'The unsaved changes could not be restored. They are still kept in the recovery folder.', true);
@@ -77,11 +77,55 @@
       }
       this.newName = rec.path ? null : (rec.newName || null);
       this.tree.dirty = true;
-      Storage.setDirty(true);
+      this.syncDirty();
+      Storage.recoveryRestored();
       this._hasRecovery = true;
       this._recoveredSeq = this._changeSeq;
       this.render();
       toast('Unsaved changes restored. Save to keep them.');
+      return true;
+    },
+
+    // ---------- forms being filled in ----------
+    /* Every edit form registers here while it is open, so nothing that would throw away what's typed in it
+     * (closing the window, opening another tree, going to another view) can happen without asking.
+     * A form is { what, changed(), save(), discard(), inline, pid, el }: `inline` for the one on the Individual page. */
+    addForm(form) { this.forms.push(form); this.syncDirty(); return form; },
+    removeForm(form) { this.forms = this.forms.filter(f => f !== form); this.syncDirty(); },
+    inlineForm() { return this.forms.find(f => f.inline) || null; },
+
+    /** Tell the program whether it has to ask before the window closes. */
+    syncDirty() { Storage.setDirty(!!(this.tree && this.tree.dirty) || this.forms.length > 0); },
+
+    /** Ask what to do with a form's typing, if there is any. Resolves true once the form is closed. */
+    async finishForm(form) {
+      if (!form.changed()) { form.discard(); return true; }
+      const r = await choose('Keep what you typed?', `You have changes to ${form.what} that are not in the tree yet.`, [
+        { key: 'back', label: 'Keep editing' }, { key: 'discard', label: 'Discard', danger: true }, { key: 'save', label: 'Keep changes', primary: true }]);
+      if (r === 'discard') { form.discard(); return true; }
+      if (r !== 'save') return false;
+      const before = new Set(document.querySelectorAll('.overlay'));
+      form.save();
+      await new Promise(done => setTimeout(done, 0)); // the tree is changed just after the form closes
+      if (this.forms.includes(form)) return false; // it couldn't be saved, and says why
+      if ([...document.querySelectorAll('.overlay')].some(o => !before.has(o))) { toast('There is one more step to finish first', true); return false; }
+      return true;
+    },
+    async finishForms() {
+      while (this.forms.length) if (!(await this.finishForm(this.forms[this.forms.length - 1]))) return false;
+      return true;
+    },
+
+    /** For anything that leaves the form on the Individual page. Returns false if there is nothing to lose;
+     * otherwise returns true, asks, and runs `then` if it's all right to go on. */
+    leavingForm(then) {
+      const form = this.inlineForm();
+      if (!form) return false;
+      if (!form.changed()) { this.removeForm(form); return false; }
+      if (!this._asking) {
+        this._asking = true;
+        this.finishForm(form).then((ok) => { this._asking = false; if (ok) then(); }, (e) => { this._asking = false; console.error(e); });
+      }
       return true;
     },
 
@@ -118,7 +162,7 @@
       this.el.bookmarks = h('div#bookmarks');
       side.appendChild(this.el.bookmarks);
       side.appendChild(h('h4', 'Recent'));
-      this.el.recentPeople = h('div#bookmarks');
+      this.el.recentPeople = h('div#recent-people');
       side.appendChild(this.el.recentPeople);
 
       this.el.status = document.getElementById('status');
@@ -191,12 +235,13 @@
         e.preventDefault();
         const f = e.dataTransfer.files[0];
         if (!f) return;
+        if (document.querySelector('.overlay')) { toast('Close the window you have open first, then drop the file again', true); return; }
         if (!(await this.confirmDiscard())) return;
         // In the Windows program, open it from disk so Save writes back to that file
         const full = Storage.pathForFile(f);
         if (full) {
           const r = await Storage.openPath(full);
-          if (r && r.text) this.load(r.text, r.path); else if (r && r.error) toast(r.error, true);
+          this.loadFile(r);
           return;
         }
         this.load(await f.text(), Storage.isNative ? null : f.name);
@@ -204,22 +249,36 @@
     },
 
     // ---------- loading & saving ----------
+    /** Open what Storage handed back: { path, text, note } or { error } (or null if cancelled). */
+    loadFile(f) {
+      if (!f) return false;
+      if (f.error || f.text == null) { toast(f.error || 'That file could not be opened.', true); return false; }
+      return this.load(f.text, f.path, f.note);
+    },
+
     /**
      * Open any family tree file. A GEDCOM 7 file (this program's own format) is edited in place.
      * An older GEDCOM (e.g. 5.5.1 from Ancestral Quest) is opened as a new,
      * unsaved tree: Save then writes a GEDCOM 7 copy and the original file is left as it was.
+     * note: something to tell the person about how the file was read (see decodeText in files.js).
      */
-    load(text, path) {
+    load(text, path, note) {
       const base = Storage.baseName(path || '').replace(/\.[^.]+$/, '');
       let r;
       try { r = FT.Gedcom7.readTreeFile(text, { title: base.replace(/_+/g, ' ') || 'Family Tree' }); }
       catch (e) { console.error('Could not open ' + (path || '') + ':', e); toast('Could not open: ' + e.message, true); return false; }
       const tree = new FT.Tree(r.data);
-      if (r.kind === 'ged7') { this.setTree(tree, path); this.newName = null; return true; }
+      const damaged = r.report.damaged ? `${r.report.damaged} damaged line${r.report.damaged === 1 ? '' : 's'} could not be understood. ${r.report.damaged === 1 ? 'Its' : 'Their'} text was kept as notes.` : '';
+      if (r.kind === 'ged7') {
+        this.setTree(tree, path);
+        this.newName = null;
+        if (note || damaged) FT.UI.confirm('Please check this tree', [damaged, note].filter(Boolean).join('\n\n'), 'OK');
+        return true;
+      }
       tree.dirty = true;
       this.setTree(tree, null);
       this.newName = (base || 'Family Tree') + (r.kind === 'gedcom' ? ' (GEDCOM 7)' : '') + '.ged';
-      Storage.setDirty(true);
+      this.syncDirty();
       const rep = r.report;
       const skipped = Object.entries(rep.skipped).map(([k, v]) => `${v} ${k}`).join(', ');
       const what = `a GEDCOM ${rep.version} file${rep.source ? ' from ' + rep.source : ''}`;
@@ -227,14 +286,17 @@
         `This is ${what}. It has ${tree.count} ${tree.count === 1 ? 'person' : 'people'}.` +
         (skipped ? `\nNot carried over: ${skipped}.` : '') +
         (rep.warnings.length ? `\n${rep.warnings.length} link problem(s) were repaired.` : '') +
+        (damaged ? '\n' + damaged : '') + (note ? '\n' + note : '') +
         `\n\nWhen you save, it will be saved as a new GEDCOM 7 file ("${this.newName}"). The file you opened is not changed.`, 'OK');
       return true;
     },
 
     setTree(tree, path) {
       if (this.unsub) this.unsub();
+      this.forms = [];
       this.tree = tree;
       this.path = path || null;
+      this.syncDirty();
       Storage.setTreePath(this.path);
       this.unsub = tree.onChange((kind) => this.onTreeChange(kind));
       this._changeSeq = (this._changeSeq || 0) + 1;
@@ -249,7 +311,9 @@
     onTreeChange() {
       this._changeSeq = (this._changeSeq || 0) + 1;
       if (this.current && !this.tree.person(this.current)) this.current = this.tree.meta.homePerson || this.tree.personIds()[0] || null;
-      Storage.setDirty(this.tree.dirty);
+      const form = this.inlineForm();
+      if (form && !this.tree.person(form.pid)) this.removeForm(form);
+      this.syncDirty();
       this.render();
     },
 
@@ -271,7 +335,7 @@
         Storage.setTreePath(this.path);
         this.newName = null;
         this.tree.markSaved();
-        Storage.setDirty(false);
+        this.syncDirty();
         this.writeRecovery(); // nothing unsaved now: the recovery copy is no longer needed
         if (r.backupWarning) toast(r.backupWarning, true);
         else toast('Saved' + (r.backup ? ' (previous version kept in "FamilyTree backups")' : ''));
@@ -286,6 +350,7 @@
 
     /** If there are unsaved changes, ask what to do. Returns true if it's OK to continue. */
     async confirmDiscard() {
+      if (!(await this.finishForms())) return false;
       if (!this.tree || !this.tree.dirty) return true;
       const r = await choose('Unsaved changes', 'Save the changes to "' + (this.tree.meta.title || 'this tree') + '" first?', [
         { key: 'cancel', label: 'Cancel' }, { key: 'discard', label: "Don't save", danger: true }, { key: 'save', label: 'Save', primary: true },
@@ -295,7 +360,9 @@
     },
 
     async requestClose() {
-      if (await this.confirmDiscard()) Storage.closeNow();
+      if (this._closing) return; // already asking
+      this._closing = true;
+      try { if (await this.confirmDiscard()) Storage.closeNow(); } finally { this._closing = false; }
     },
 
     // ---------- photos ----------
@@ -322,9 +389,10 @@
       const isMain = t.photos(t.person(pid))[0].id === mid;
       const users = Object.values(t.data.people).filter(p => (p.media || []).some(l => l.id === mid) && p.id !== pid);
       const caption = h('input.f', { type: 'text', value: rec.title || '', placeholder: 'Caption, e.g. "Wedding day, 1985"', style: { width: '100%' } });
+      const form = this.addForm({ what: 'this photo\'s caption', changed: () => caption.value.trim() !== (rec.title || ''), save: () => d.close(), discard: () => { caption.value = rec.title || ''; d.close(); } });
       const d = FT.UI.dialog({
         title: rec.title || FT.MediaFiles.name(rec.file) || 'Photo',
-        onClose: () => { const v = caption.value.trim(); if (v !== (rec.title || '')) t.updatePhoto(mid, { title: v }); },
+        onClose: () => { this.removeForm(form); const v = caption.value.trim(); if (v !== (rec.title || '')) t.updatePhoto(mid, { title: v }); },
         buttons: [
           { label: 'Remove from ' + t.displayName(pid), danger: true, action: async (close) => {
             if (await confirm('Remove photo?', 'Take this photo off ' + t.displayName(pid) + '?' + (users.length ? '' : '\n\nThe picture file itself stays in the media folder.'), 'Remove', true)) { close(); t.removePhoto(pid, mid); }
@@ -371,8 +439,9 @@
         });
         d.body.append(h('label.lab', { style: { display: 'block', marginBottom: '4px' } }, 'GEDCOM version'), sel, hint,
           h('label', { style: { display: 'block', marginBottom: '6px' } }, living, ' Hide details of living people'),
-          h('p.muted', { style: { margin: '0 0 10px 22px', fontSize: '.85em' } }, 'They are shown as "Living" with their surname, so families still connect. Living means no death recorded and born in the last 100 years (or no dates at all).'),
-          h('label', priv, ' Leave out people marked private'));
+          h('p.muted', { style: { margin: '0 0 10px 22px', fontSize: '.85em' } }, 'They are shown as "Living" with their surname, so families still connect. The name and address of whoever made the file are left out too. Living means no death recorded and born in the last 100 years (or no dates at all).'),
+          h('label', priv, ' Leave out people marked private'),
+          h('p.muted', { style: { margin: '6px 0 0 22px', fontSize: '.85em' } }, 'The dates, places and notes of their marriages are left out too. Notes on other people are not changed, so check any that mention them.'));
         setTimeout(() => sel.focus(), 0);
       });
     },
@@ -380,6 +449,8 @@
     // ---------- navigation ----------
     go(pid, view) {
       if (!this.tree || !this.tree.person(pid)) return;
+      const form = this.inlineForm();
+      if (form && (pid !== form.pid || (view || this.view) !== 'individual') && this.leavingForm(() => this.go(pid, view))) return;
       if (view) this.view = view;
       if (pid !== this.current) {
         this.history = this.history.slice(0, this.histPos + 1);
@@ -394,7 +465,12 @@
     },
 
     /** Go to someone chosen from outside the view (search, side bar, Home) and make sure they can be seen. */
-    jumpTo(pid) { this.go(pid); this.revealCurrent(); },
+    jumpTo(pid) {
+      const form = this.inlineForm();
+      if (form && pid !== form.pid && this.leavingForm(() => this.jumpTo(pid))) return;
+      this.go(pid);
+      this.revealCurrent();
+    },
 
     /** Every other view is drawn around the current person; the Name List has to be scrolled to them. */
     revealCurrent() { if (this.view === 'namelist') FT.Views.namelist.reveal(this); },
@@ -402,7 +478,7 @@
     /** Back (-1) or forward (1) through the people visited. */
     step(by) {
       const pid = this.history[this.histPos + by];
-      if (!pid) return;
+      if (!pid || this.leavingForm(() => this.step(by))) return;
       this.histPos += by;
       this.current = pid;
       this.noteRecent(pid);
@@ -435,6 +511,7 @@
     },
 
     setView(v) {
+      if (v !== 'individual' && this.leavingForm(() => this.setView(v))) return;
       this.view = v;
       localStorage.setItem('ft.view', v);
       this.render();
@@ -462,24 +539,28 @@
         case 'open': {
           if (!(await this.confirmDiscard())) return;
           const f = await Storage.open();
-          if (f) this.load(f.text, f.path);
+          this.loadFile(f);
           break;
         }
         case 'openPath': {
           if (!(await this.confirmDiscard())) return;
           const f = await Storage.openPath(arg);
-          if (f && f.text) this.load(f.text, f.path); else if (f && f.error) toast(f.error, true);
+          this.loadFile(f);
           break;
         }
-        case 'save': return this.save(false);
-        case 'saveAs': return this.save(true);
+        case 'save': case 'saveAs': {
+          // Typing in the form on the Individual page is part of what's being saved
+          const form = this.inlineForm();
+          if (form && form.changed()) form.save();
+          return this.save(cmd === 'saveAs');
+        }
         case 'importGedcom': return this.command('open');
         case 'exportGedcom': {
-          if (!t) return;
+          if (!t || !(await this.finishForms())) return; // so the export has what's been typed
           const r = await this.exportDialog();
           if (!r) return;
           const stem = this.suggestedName().replace(/\.(ged|gedcom)$/i, '').replace(/ \(GEDCOM 7\)$/, '');
-          const name = stem + (r.version === '7' ? '' : r.version === 'aq' ? ' (Ancestral Quest)' : ' (GEDCOM 5.5.1)') + '.ged';
+          const name = stem + (r.version === '7' ? ' (export)' : r.version === 'aq' ? ' (Ancestral Quest)' : ' (GEDCOM 5.5.1)') + '.ged';
           const src = r.hideLiving ? t.privatizedCopy() : t;
           const text = r.version === '7' ? FT.Gedcom7.exportGedcom7(src, { excludePrivate: r.excludePrivate })
             : FT.Gedcom.exportGedcom(src, { excludePrivate: r.excludePrivate, aqCompat: r.version === 'aq', filename: name,
@@ -494,8 +575,10 @@
           if (v != null && v.trim()) t.change('Rename tree', () => { t.data.meta.title = v.trim(); });
           break;
         }
-        case 'undo': if (t && t.canUndo()) { const l = t.undoLabel(); t.undo(); toast('Undone: ' + l); } break;
-        case 'redo': if (t && t.canRedo()) { const l = t.redoLabel(); t.redo(); toast('Redone: ' + l); } break;
+        case 'undo': case 'redo':
+          if (this.leavingForm(() => this.command(cmd))) return;
+          if (cmd === 'redo') { if (t && t.canRedo()) { const l = t.redoLabel(); t.redo(); toast('Redone: ' + l); } break; }
+          if (t && t.canUndo()) { const l = t.undoLabel(); t.undo(); toast('Undone: ' + l); } break;
         case 'home': if (t && t.meta.homePerson) this.jumpTo(t.meta.homePerson); break;
         case 'back': this.step(-1); break;
         case 'forward': this.step(1); break;
@@ -508,12 +591,14 @@
         case 'deletePerson': if (this.current) this.deletePerson(this.current); break;
         case 'view': this.setView(arg); break;
         case 'print': this.el.main.classList.add('printing'); await Storage.printToPDF((t && t.meta.title) || 'Family Tree'); this.el.main.classList.remove('printing'); break;
-        case 'about': FT.UI.confirm('About FamilyTree', 'FamilyTree 1.0\nA family tree editor that keeps your tree in a standard GEDCOM 7 (.ged) file, readable by other family tree programs.\nEverything stays on this computer.', 'OK'); break;
+        case 'about': FT.UI.confirm('About FamilyTree', 'FamilyTree ' + (await Storage.version()) + '\nA family tree editor that keeps your tree in a standard GEDCOM 7 (.ged) file, readable by other family tree programs.\nEverything stays on this computer.', 'OK'); break;
       }
     },
 
     // ---------- people & relatives ----------
     async editPerson(pid) {
+      const open = this.inlineForm();
+      if (open && open.pid === pid) { open.focus(); return; } // already being edited on the page
       const fields = await FT.PersonEditor.open(this, pid);
       if (fields) this.tree.updatePerson(pid, fields);
     },
@@ -673,17 +758,7 @@
     async editFamily(fid) {
       const fields = await FT.FamilyEditor.open(this, fid);
       if (!fields) return;
-      const t = this.tree;
-      t.change('Edit family', () => {
-        t.updateFamily(fid, fields);
-        const f = t.family(fid);
-        if (f.husband !== fields.husband) t.setSpouse(fid, 'husband', fields.husband);
-        if (f.wife !== fields.wife) t.setSpouse(fid, 'wife', fields.wife);
-        const keep = new Set(fields.children.map(k => k.id));
-        for (const c of f.children.slice()) if (!keep.has(c)) t._unlinkChild(fid, c, true);
-        for (const k of fields.children) t.addChild(fid, k.id, k.pedi);
-        t.family(fid).children = fields.children.map(k => k.id);
-      });
+      this.tree.saveFamily(fid, fields);
     },
 
     // ---------- drawing ----------
@@ -722,6 +797,7 @@
           h('span', t.dirty ? 'Unsaved changes' : 'All changes saved'));
       }
 
+      const form = this.inlineForm(), focused = form && form.el.contains(document.activeElement) ? document.activeElement : null, scroll = this.el.main.scrollTop;
       const main = clear(this.el.main);
       if (!t) return this.renderWelcome(main);
       if (!this.current) {
@@ -730,6 +806,7 @@
       }
       try { FT.Views[this.view].render(this, main); }
       catch (e) { console.error(e); main.appendChild(h('div.warnlist', 'Something went wrong drawing this view: ' + e.message)); }
+      if (form && form.el.isConnected) { main.scrollTop = scroll; if (focused) focused.focus({ preventScroll: true }); }
     },
 
     async renderWelcome(main) {

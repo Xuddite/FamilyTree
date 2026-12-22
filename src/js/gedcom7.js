@@ -79,7 +79,7 @@
    * aren't in this file become @VOID@, and a leading "@" in a text value is doubled. */
   function rawLines(list, base, known) {
     return (list || []).map(l => {
-      const m = /^(\d+) (@[^@ ]+@ )?(\S+)(?: (.*))?$/.exec(l);
+      const m = /^(\d+) (@[^@ ]+@ )?(\S+)(?: (.*))?$/s.exec(l);
       if (!m) return null;
       let v = m[4];
       if (v != null && v.startsWith('@')) {
@@ -255,7 +255,8 @@
       if (ch) out.push('1 CHAN', `2 DATE ${ch.date}`, `3 TIME ${ch.time}`);
     }
 
-    for (const f of famIds.map(id => d.families[id])) {
+    const shared = (id) => M.sharedFamily(d.families[id], skip);
+    for (const f of famIds.map(shared)) {
       out.push(`0 ${ptr(f.id)} FAM`);
       for (const ev of f.events) out.push(...eventLines('FAM', ev, known));
       if (f.notMarried) out.push('1 NO MARR');
@@ -273,7 +274,7 @@
     // Photos (only those someone uses, and not only private people when they're left out)
     const used = new Set();
     for (const p of Object.values(d.people)) if (!skip.has(p.id)) for (const l of p.media || []) used.add(l.id);
-    for (const id of famIds) for (const l of d.families[id].media || []) used.add(l.id);
+    for (const id of famIds) for (const l of shared(id).media || []) used.add(l.id);
     for (const id of Object.keys(d.media || {}).sort((a, b) => M.idNum(a) - M.idNum(b))) {
       const m = d.media[id];
       if (!used.has(id)) continue;
@@ -341,7 +342,7 @@
     opts = opts || {};
     const roots = parseLines(text);
     G.inlineNotes(roots);
-    const report = { people: 0, families: 0, notes: 0, skipped: {}, warnings: [], source: '', version: '7.0' };
+    const report = { people: 0, families: 0, notes: 0, skipped: {}, warnings: [], source: '', version: '7.0', damaged: roots.damaged };
     const skipped = (what) => { report.skipped[what] = (report.skipped[what] || 0) + 1; };
     const head = roots.find(r => r.tag === 'HEAD') || { children: [] };
     report.source = childVal(child(head, 'SOUR') || { children: [] }, 'NAME') || childVal(head, 'SOUR');

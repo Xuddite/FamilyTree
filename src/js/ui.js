@@ -141,7 +141,8 @@
       body, (opts.buttons && opts.buttons.length) ? footer : null);
     const ov = h('div.overlay', dlg);
     const onKey = (e) => {
-      if (e.key === 'Escape' && ov.isConnected && ov === document.querySelector('.overlay:last-of-type')) {
+      if ([...document.querySelectorAll('.overlay')].pop() !== ov) return; // only the dialog on top listens
+      if (e.key === 'Escape') {
         e.stopPropagation(); opts.cancel ? opts.cancel(close) : close();
       }
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && opts.onEnter) { e.preventDefault(); opts.onEnter(close); }

@@ -21,7 +21,7 @@
 
   function textLines(level, tag, text, xref) {
     const out = [];
-    const paras = String(text == null ? '' : text).split('\n');
+    const paras = String(text == null ? '' : text).split(/\r\n|\r|\n/);
     paras.forEach((para, i) => {
       let first = true;
       let rest = para;
@@ -46,7 +46,7 @@
   /** Re-level stored raw lines (they were saved relative to level 0/1/2 depending on where they came from). */
   function relevel(lines, fromLevel, toLevel) {
     return (lines || []).map(l => {
-      const m = /^(\d+) ((?:@[^@ ]+@ )?\S+)(?: (.*))?$/.exec(l);
+      const m = /^(\d+) ((?:@[^@ ]+@ )?\S+)(?: (.*))?$/s.exec(l);
       if (!m) return null;
       const v = m[3] || '';
       return `${parseInt(m[1], 10) - fromLevel + toLevel} ${m[2]}${v ? ' ' + (/^@[^@ ]+@$/.test(v) ? v : escAt(v)) : ''}`;
@@ -71,7 +71,7 @@
     const asType = !aqCompat && ev.value && ev.value !== 'Y' && !ATTRS.has(ev.type);
     out.push(...textLines(1, ev.type, asType ? '' : value));
     if (asType) out.push(...textLines(2, 'TYPE', ev.value));
-    if (ev.kind && (ev.type === 'EVEN' || ev.type === 'FACT')) out.push(`2 TYPE ${ev.kind}`);
+    if (ev.kind && (ev.type === 'EVEN' || ev.type === 'FACT')) out.push(...textLines(2, 'TYPE', ev.kind));
     // Ancestral Quest doesn't know "INT date (wording)": it gets the wording as a note
     if (ev.date) out.push(`2 DATE ${Dates.to551(ev.date, aqCompat ? '' : ev.datePhrase)}`, ...relevel(ev.dateExtra, 0, 3));
     if (ev.place) out.push(...textLines(2, 'PLAC', ev.place), ...relevel(ev.placeExtra, 0, 3));
@@ -163,7 +163,7 @@
       out.push(`1 NAME ${nameValue(main, opts.aqCompat)}`);
       out.push(...nameOrderLines(main, opts.aqCompat, 2));
       if (main.prefix) out.push(`2 NPFX ${main.prefix}`);
-      for (const k of p.nicks || []) out.push(`2 NICK ${k}`);
+      for (const k of p.nicks || []) out.push(...textLines(2, 'NICK', k));
       const sounds = names.filter(n => n !== main && (n.type === 'phonetic' || n.type === 'romanized'));
       const plain = (n) => n.surnameFirst ? M.formatName(Object.assign({}, n, { prefix: '' })) : [n.given, n.surname, n.suffix].filter(Boolean).join(' ');
       // Other names, in their own order. Phonetic and romanized forms always go under the main name;
@@ -187,9 +187,9 @@
           out.push(...relevel((n.extra || []).filter((l, i, all) => !/^0 TYPE\b/.test(l)), 0, 2));
         }
         if (p.private) out.push('1 RESN confidential');
-        for (const x of p.tags || []) out.push(`1 _TAG ${x}`);
+        for (const x of p.tags || []) out.push(...textLines(1, '_TAG', x));
       }
-      if (p.title) out.push(`1 TITL ${p.title}`);
+      if (p.title) out.push(...textLines(1, 'TITL', p.title));
       if (p.sex === 'M' || p.sex === 'F' || (p.sex === 'X' && !opts.aqCompat)) out.push(`1 SEX ${p.sex}`);
       for (const ev of p.events) out.push(...eventLines(ev, opts.aqCompat));
       if (p.description) out.push(...textLines(1, 'DSCR', p.description));
@@ -210,7 +210,7 @@
       out.push(...chanLines(p.changed));
     }
 
-    for (const f of tree.familyIds().map(id => d.families[id])) {
+    for (const f of tree.familyIds().map(id => M.sharedFamily(d.families[id], skip))) {
       const husband = f.husband && !skip.has(f.husband) ? f.husband : null;
       const wife = f.wife && !skip.has(f.wife) ? f.wife : null;
       const kids = f.children.filter(c => !skip.has(c) && d.people[c]);

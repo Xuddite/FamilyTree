@@ -73,6 +73,7 @@
     if (year === null && month === null) return null;
     if (day !== null && (day < 1 || day > 31)) return null;
     if (year === null && day === null) return null; // a lone month is too vague
+    if (day !== null && month === null) return null; // "12 1950": can't tell what the 12 is
     return { day, month, year, dual };
   }
 
@@ -122,7 +123,7 @@
 
     // ISO yyyy-mm-dd
     let iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
-    if (iso) {
+    if (iso && +iso[2] >= 1 && +iso[2] <= 12 && +iso[3] >= 1 && +iso[3] <= 31) { // otherwise it's kept as typed
       out.kind = 'simple';
       out.d1 = { year: +iso[1], month: +iso[2], day: +iso[3], dual: null };
       finish(out);
@@ -201,6 +202,12 @@
     return dayNumber(y, m, day) - (end ? -partial : partial);
   }
 
+  /** Days in a month. Before 1753 a year like 1700 may be a leap year (Julian calendar, as used in Britain until then). */
+  function daysIn(month, year) {
+    if (month === 2) return year == null || (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0 || year < 1753)) ? 29 : 28;
+    return [4, 6, 9, 11].includes(month) ? 30 : 31;
+  }
+
   function finish(out) {
     const a = keyOf(out.d1, false);
     const b = keyOf(out.d2, true);
@@ -217,9 +224,8 @@
     if (out.kind === 'range' && out.d1 && out.d2 && out.d1.year != null && out.d2.year != null) {
       out.year = Math.round((effectiveYear(out.d1) + effectiveYear(out.d2)) / 2);
     }
-    if (out.d1 && out.d1.month && out.d1.day) {
-      const dim = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][out.d1.month - 1];
-      if (out.d1.day > dim) out.valid = false;
+    for (const d of [out.d1, out.d2]) {
+      if (d && d.month && d.day && d.day > daysIn(d.month, d.year == null ? null : effectiveYear(d))) out.valid = false;
     }
   }
 

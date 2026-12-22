@@ -1,7 +1,7 @@
 {
   "name": "familytree",
   "productName": "FamilyTree",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "A standalone family tree editor that saves to GEDCOM (.ged) files",
   "author": "Xuddite",
   "license": "MIT",

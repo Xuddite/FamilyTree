@@ -17,31 +17,44 @@
   const ATTR_TAGS = new Set(['CAST', 'EDUC', 'IDNO', 'NATI', 'NCHI', 'NMR', 'OCCU', 'PROP', 'RELI', 'RESI', 'SSN', 'TITL']);
   const SKIP_TAGS = new Set(); // nothing is dropped any more
 
-  /** Split text into a tree of {level, xref, tag, value, children}. Joins CONC/CONT. */
+  /** Split text into a tree of {level, xref, tag, value, children}. Joins CONC/CONT.
+   * A line that isn't GEDCOM (often a note's second line, from a program that didn't mark it) doesn't stop the file
+   * opening: its text joins the note above it, or becomes a note on the same record, and is counted in roots.damaged. */
   function parseLines(text) {
     text = text.replace(/^﻿/, '');
     const lines = text.split(/\r\n|\r|\n/);
     const roots = [];
     const stack = [];
-    let lineNo = 0;
+    let lineNo = 0, last = null;
+    roots.damaged = 0;
     for (const line of lines) {
       lineNo++;
-      if (!line.trim()) continue;
-      const m = /^\s*(\d+)\s+(?:(@[^@]+@)\s+)?(\S+)(?: (.*))?$/.exec(line);
-      if (!m) throw new Error(`Line ${lineNo} is not valid GEDCOM: ${line.slice(0, 60)}`);
-      const level = parseInt(m[1], 10);
+      if (!line.replace(/[\x00-\x1F]/g, '').trim()) continue; // blank, or an old end-of-file mark
+      const m = /^\s*(\d+)\s+(?:(@[^@]+@)\s+)?(\S+)(?: (.*))?$/s.exec(line); // "s": text may hold unusual line-break characters
+      // A sentence can start with a number too ("1850 was a good year"): no real line goes that much deeper than the last
+      if (!m || (+m[1] > stack.length && !/^[A-Z_][A-Z0-9_]*$/.test(m[3]))) {
+        roots.damaged++;
+        if (last && ['NOTE', 'SNOTE', 'TEXT', 'DSCR'].includes(last.tag)) last.value += '\n' + line;
+        else if (stack[0]) {
+          last = { level: 1, xref: null, tag: 'NOTE', value: line.trim(), children: [], line: lineNo };
+          stack[0].children.push(last);
+        }
+        continue;
+      }
+      let level = parseInt(m[1], 10);
       // A line value starting with "@@" is an escaped "@" (both GEDCOM 5.5.1 and 7)
       let value = m[4] != null ? m[4] : '';
       if (value.startsWith('@@')) value = value.slice(1);
       const node = { level, xref: m[2] || null, tag: m[3].toUpperCase(), value, children: [], line: lineNo };
       if (node.tag === 'CONC' || node.tag === 'CONT') {
         const parent = stack[level - 1];
-        if (parent) { parent.value += (node.tag === 'CONT' ? '\n' : '') + node.value; continue; }
+        if (parent) { parent.value += (node.tag === 'CONT' ? '\n' : '') + node.value; last = parent; continue; }
       }
+      if (level > stack.length) { level = node.level = stack.length; roots.damaged++; } // a level was skipped: put it under the line above
       while (stack.length > level) stack.pop();
       if (level === 0) roots.push(node);
-      else if (stack[level - 1]) stack[level - 1].children.push(node);
-      else throw new Error(`Line ${lineNo} has level ${level} with no parent`);
+      else stack[level - 1].children.push(node);
+      last = node;
       stack[level] = node;
       stack.length = level + 1;
     }
@@ -163,8 +176,9 @@
     opts = opts || {};
     const roots = parseLines(text);
     inlineNotes(roots);
+    const damaged = roots.damaged;
     const data = M.Tree.emptyData(opts.title || 'Family Tree');
-    const report = { people: 0, families: 0, notes: 0, skipped: {}, warnings: [], source: '' };
+    const report = { people: 0, families: 0, notes: 0, skipped: {}, warnings: [], source: '', damaged };
     const skip = (tag) => { report.skipped[tag] = (report.skipped[tag] || 0) + 1; };
 
     const head = roots.find(r => r.tag === 'HEAD');

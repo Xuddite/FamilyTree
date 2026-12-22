@@ -716,6 +716,32 @@
       });
     }
 
+    /** Set both of a couple at once (either may be null), so the two can also change places. */
+    setCouple(fid, husbandId, wifeId) {
+      return this.change('Set couple', () => {
+        const f = this.family(fid);
+        if (!f) throw new Error('No such family');
+        if (husbandId && husbandId === wifeId) throw new Error('The two spouses must be different people');
+        for (const old of [f.husband, f.wife]) if (old && old !== husbandId && old !== wifeId) this._unlinkSpouse(fid, old, true);
+        f.husband = f.wife = null;
+        if (husbandId) this._linkSpouse(fid, 'husband', husbandId);
+        if (wifeId) this._linkSpouse(fid, 'wife', wifeId);
+      });
+    }
+
+    /** Everything from the family editor: { events, notes, notMarried, husband, wife, children: [{ id, pedi }] } */
+    saveFamily(fid, fields) {
+      return this.change('Edit family', () => {
+        this.updateFamily(fid, fields);
+        const f = this.family(fid);
+        const keep = new Set(fields.children.map(k => k.id));
+        for (const c of f.children.slice()) if (!keep.has(c)) this._unlinkChild(fid, c, true);
+        if (f.husband !== fields.husband || f.wife !== fields.wife) this.setCouple(fid, fields.husband, fields.wife);
+        for (const k of fields.children) if (!f.children.includes(k.id) || this.childPedi(k.id, fid) !== k.pedi) this.addChild(fid, k.id, k.pedi);
+        f.children = fields.children.map(k => k.id);
+      });
+    }
+
     removeSpouse(fid, pid) {
       return this.change('Remove spouse', () => { this._unlinkSpouse(fid, pid); });
     }
@@ -922,7 +948,8 @@
     }
 
     /** A copy of the tree for sharing: living people keep only "Living" + surname, sex and family links;
-     * marriages involving them lose their dates, places, notes and photos. The original tree is not changed. */
+     * marriages involving them lose their dates, places, notes and photos, and the submitter (whoever made the file) is left out.
+     * The original tree is not changed. */
     privatizedCopy(nowYear) {
       const data = JSON.parse(JSON.stringify(this.data));
       const living = new Set(this.personIds().filter(id => this.isLiving(id, nowYear)));
@@ -935,6 +962,7 @@
       for (const f of Object.values(data.families)) {
         if (living.has(f.husband) || living.has(f.wife)) Object.assign(f, { events: [], notes: [], media: [], extra: [] });
       }
+      dropSubmitter(data);
       data.bookmarks = (data.bookmarks || []).filter(id => !living.has(id));
       const copy = new Tree(data);
       copy._pruneMedia();
@@ -943,6 +971,33 @@
   }
   Tree.UNDO_STEPS = 200;
   Tree.UNDO_MAX_CHARS = 100e6; // roughly 100–200 MB of memory
+
+  /** A family as it may be shared when the people in `skip` are left out: a couple's marriage details and
+   * notes are about both of them, so they go if either one does. */
+  function sharedFamily(f, skip) {
+    return skip.has(f.husband) || skip.has(f.wife) ? Object.assign({}, f, { events: [], notes: [], media: [], extra: [], notMarried: false }) : f;
+  }
+
+  /** Kept raw lines without those that match, or anything under them. */
+  function dropRaw(lines, match) {
+    let under = Infinity;
+    return (lines || []).filter(l => {
+      const level = parseInt(l, 10);
+      if (level > under) return false;
+      under = match(l) ? level : Infinity;
+      return under === Infinity;
+    });
+  }
+
+  /** Take the submitter's name and address, and every link to them, out of tree data. */
+  function dropSubmitter(data) {
+    const isSubm = (l) => /^\d+ (@[^@ ]+@ )?SUBM\b/.test(l);
+    const ids = new Set((data.meta.gedcomExtra || []).map(l => /^0 (@[^@ ]+@) SUBM\b/.exec(l)).filter(Boolean).map(m => m[1]));
+    const match = (l) => { const m = /^\d+ \S+ (@[^@ ]+@)$/.exec(l); return isSubm(l) || !!(m && ids.has(m[1])); };
+    const meta = data.meta;
+    for (const k of ['headExtra', 'gedcomExtra']) if (meta[k]) { meta[k] = dropRaw(meta[k], match); if (!meta[k].length) delete meta[k]; }
+    for (const o of [...Object.values(data.people), ...Object.values(data.families)]) if (o.extra) o.extra = dropRaw(o.extra, match);
+  }
 
   function clean(obj) {
     // Drop empty optional values so snapshots stay tidy
@@ -1052,7 +1107,7 @@
     return true;
   }
 
-  const api = { relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily };
+  const api = { sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

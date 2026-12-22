@@ -77,11 +77,6 @@
       return { path: suggestedName || 'Family Tree.ged' };
     },
 
-    async importGedcomFile() {
-      if (native) return native.importDialog();
-      return pickFileBrowser('.ged,.gedcom');
-    },
-
     async exportText(suggestedName, text, kind) {
       if (native) return native.exportDialog(suggestedName, text, kind || 'ged');
       download(suggestedName, text, 'text/plain');
@@ -130,6 +125,8 @@
     clearRecovery() { if (native) native.clearRecovery(); },
     async recovery() { return native ? native.getRecovery() : null; },
     async restoreRecovery() { return native ? native.restoreRecovery() : null; },
+    recoveryRestored() { if (native) native.recoveryRestored(); },
+    async version() { return native ? native.version() : ''; },
   };
 
   // Anything that goes wrong in the window is also written to the log file (Help > Show log file)

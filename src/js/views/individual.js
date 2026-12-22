@@ -5,14 +5,39 @@
   const { h, personLink } = FT.UI;
   const Dates = FT.Dates;
 
+  /** Make the edit form shown on this page. It stays open, and keeps its typing, until it's saved or discarded. */
+  function openForm(app, pid) {
+    const t = app.tree, form = FT.PersonEditor.buildForm(app, t.person(pid));
+    const original = JSON.stringify(form.getFields());
+    const close = () => { app.removeForm(entry); app.render(); };
+    const entry = {
+      inline: true, pid, what: t.displayName(pid),
+      changed: () => JSON.stringify(form.getFields()) !== original,
+      save: () => { app.removeForm(entry); if (entry.changed()) t.updatePerson(pid, form.getFields()); app.render(); },
+      discard: close,
+      focus: (sec) => {
+        const s = sec && form.el.querySelector('[data-sec="' + sec + '"]');
+        if (!s) { form.focus(); return; }
+        s.scrollIntoView({ block: 'start' });
+        const f = s.querySelector('input, textarea, select:not([disabled])');
+        if (f) f.focus({ preventScroll: true });
+      },
+    };
+    entry.el = h('div.panel', form.el,
+      h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '10px' } },
+        h('button.btn', { onclick: async () => { if (await FT.PersonEditor.okToDiscard(entry)) close(); } }, 'Cancel'),
+        h('button.btn.primary', { onclick: () => entry.save() }, 'Save changes')));
+    app.addForm(entry);
+  }
+
   function render(app, el) {
     const t = app.tree;
     const pid = app.current;
     const p = t.person(pid);
-    const editing = app._indEdit === pid;
+    const inline = app.inlineForm(), editing = !!inline && inline.pid === pid;
     // Every panel with editable details has the same small Edit button; it opens the
     // edit form at that panel's section (the big Edit at the top opens it from the start).
-    const startEdit = (sec) => { app._indEdit = pid; app._indEditSec = sec || null; app.render(); };
+    const startEdit = (sec) => { openForm(app, pid); app.render(); app.inlineForm().focus(sec); };
     const editBtn = (sec, label) => h('button.btn.small', { onclick: () => startEdit(sec) }, label || 'Edit');
 
     const n = t.primaryName(p);
@@ -32,25 +57,7 @@
         h('button.btn', { title: 'More actions', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); FT.UI.personMenu(app, pid, r.left, r.bottom + 4); } }, '⋯'))));
 
     if (editing) {
-      const form = FT.PersonEditor.buildForm(app, p);
-      const save = () => {
-        const f = form.getFields();
-        if (!f) return;
-        app._indEdit = null;
-        t.updatePerson(pid, f);
-        app.render();
-      };
-      el.appendChild(h('div.panel', form.el,
-        h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '10px' } },
-          h('button.btn', { onclick: () => { app._indEdit = null; app.render(); } }, 'Cancel'),
-          h('button.btn.primary', { onclick: save }, 'Save changes'))));
-      const sec = app._indEditSec && form.el.querySelector('[data-sec="' + app._indEditSec + '"]');
-      app._indEditSec = null;
-      if (sec) setTimeout(() => {
-        sec.scrollIntoView({ block: 'start' });
-        const f = sec.querySelector('input, textarea, select:not([disabled])');
-        if (f) f.focus({ preventScroll: true });
-      }, 0);
+      el.appendChild(inline.el); // the same form each time the page is redrawn, with what's been typed
       return;
     }
 

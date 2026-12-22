@@ -146,6 +146,11 @@
     return { el: wrap, get: () => list.map(x => x.trim()).filter(Boolean) };
   }
 
+  /** Before Cancel, Escape or × closes a form: ask, if anything was changed. */
+  async function okToDiscard(form) {
+    return !form.changed() || FT.UI.confirm('Discard changes?', 'You have changed ' + form.what + '. Close without keeping the changes?', 'Discard', true);
+  }
+
   // ---------------- person ----------------
   function buildForm(app, person, defaults) {
     const src = person ? JSON.parse(JSON.stringify(person)) : Object.assign(FT.blankPerson(''), JSON.parse(JSON.stringify(defaults || {})));
@@ -231,7 +236,7 @@
   }
 
   const PersonEditor = {
-    buildForm,
+    buildForm, okToDiscard,
     /** Edit (pid) or create (pid=null). Resolves the new field values, or null if cancelled. */
     open(app, pid, opts) {
       opts = opts || {};
@@ -240,24 +245,20 @@
       const form = buildForm(app, person, opts.defaults);
       const original = JSON.stringify(form.getFields());
       return new Promise((resolve) => {
-        const finish = (close) => close(form.getFields());
+        const finish = (close) => close(!person || entry.changed() ? form.getFields() : null);
+        const entry = app.addForm({ what: person ? t.displayName(person) : 'the new person', changed: () => JSON.stringify(form.getFields()) !== original,
+          save: () => finish(d.close), discard: () => d.close(null) });
+        const cancel = async (close) => { if (await okToDiscard(entry)) close(null); };
         const d = dialog({
           title: opts.title || (person ? 'Edit ' + t.displayName(person) : 'New person'),
-          onClose: (r) => resolve(r || null),
+          onClose: (r) => { app.removeForm(entry); resolve(r || null); },
           onEnter: finish,
-          cancel: async (close) => {
-            if (JSON.stringify(form.getFields()) !== original && !(await FT.UI.confirm('Discard changes?', 'You have changed this person. Close without keeping the changes?', 'Discard', true))) return;
-            close(null);
-          },
+          cancel,
           buttons: [
-            { label: 'Cancel', action: (close) => d && d.cancelBtn(close) },
+            { label: 'Cancel', action: cancel },
             { label: person ? 'Save' : 'Add person', primary: true, action: finish },
           ],
         });
-        d.cancelBtn = async (close) => {
-          if (JSON.stringify(form.getFields()) !== original && !(await FT.UI.confirm('Discard changes?', 'You have changed this person. Close without keeping the changes?', 'Discard', true))) return;
-          close(null);
-        };
         d.body.appendChild(form.el);
         d.footer.prepend(h('span.muted.left', { style: { fontSize: '.85em' } }, 'Ctrl+Enter to save'));
         setTimeout(() => form.focus(), 0);
@@ -314,24 +315,28 @@
       };
       drawSpouses(); drawKids();
 
+      const fields = () => ({ events: evs.get(), notes: notes.get(), notMarried: notMarried.checked, husband, wife, children: kids });
       return new Promise((resolve) => {
         const finish = (close) => {
           if (!husband && !wife && !kids.length) {
             FT.UI.toast('A family needs at least one person. Use "Delete family" instead.', true);
             return;
           }
-          close({ events: evs.get(), notes: notes.get(), notMarried: notMarried.checked, husband, wife, children: kids });
+          close(entry.changed() ? fields() : null);
         };
+        const original = JSON.stringify(fields());
+        const entry = app.addForm({ what: 'this family', changed: () => JSON.stringify(fields()) !== original, save: () => finish(d.close), discard: () => d.close(null) });
+        const cancel = async (close) => { if (await okToDiscard(entry)) close(null); };
         const d = dialog({
           title: 'Edit family: ' + [husband, wife].filter(Boolean).map(id => t.displayName(id)).join(' & '),
-          onClose: (r) => resolve(r || null), onEnter: finish,
+          onClose: (r) => { app.removeForm(entry); resolve(r || null); }, onEnter: finish, cancel,
           buttons: [
             { label: 'Delete family…', danger: true, left: true, action: async (close) => {
               if (await FT.UI.confirm('Delete family', 'Delete this family group? The people stay in the tree; only the links between them (marriage and children) are removed.\n\nYou can undo this with Ctrl+Z.', 'Delete family', true)) {
                 close(null); t.deleteFamily(fid);
               }
             } },
-            { label: 'Cancel', action: (close) => close(null) },
+            { label: 'Cancel', action: cancel },
             { label: 'Save', primary: true, action: finish },
           ],
         });

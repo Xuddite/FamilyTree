@@ -1,12 +1,41 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-12-22)
+
+### Fixed: ways your work could be lost
+Earlier versions could lose work without saying so in these situations. Updating is recommended for everyone.
+- **Pressing Ctrl+S while editing on the Individual page** threw away what you had just typed. It is now saved.
+- **Leaving an edit form** lost what you had typed. FamilyTree now asks first when you go to another view or person, close the family editor, or close the program.
+- **Dropping a file onto the window while editing** could put your edits on a different person in the newly opened tree. The file is no longer opened until you finish the edit.
+- **"Restore unsaved changes?"** could be dismissed with Escape, and the recovery copy was then deleted when the program closed. It now stays until you choose.
+- **Exporting** suggested your own tree's file name, so an export with people left out could replace the tree. Exports now get their own name, can't replace the tree you have open, and keep a backup of any other tree file they replace.
+- **Text pasted from some web pages** contains invisible line breaks that made the saved tree impossible to open again. Such trees now open, including ones already saved.
+- **Swapping the two spouses** in the family editor removed one of them from the family.
+- **Backups** of trees with similar names in the same folder, such as "Smith" and "Smith family", were counted together, so one tree's backups could push out the other's.
+
+### Privacy
+If you shared a file exported by an earlier version, you may want to export it again.
+- "Hide details of living people" now also leaves out the name and address of whoever made the file (the submitter).
+- "Leave out people marked private" now also leaves out the dates, places, notes and photos of their marriages.
+- A photo link in someone else's file can no longer make FamilyTree contact another computer.
+
+### Opening files from other programs
+- Accented letters are now read correctly from older files (ANSI, ANSEL and UTF-16). FamilyTree tells you when names are worth checking.
+- One damaged line no longer stops a whole file opening. Its text is kept as a note, and you are told how many there were.
+
+### Dates
+- A date that can't be right, such as "1947-13-05" or "12 1950", is now kept as you typed it. Before, part of it could be lost.
+- 29 February is now marked as wrong in years that didn't have one.
 
 ### Families and relationships
 - Someone whose parent later married is no longer shown with the same parent twice. The Individual page now lists the birth parents, with the step-parent below them as "Step-father" or "Step-mother". Foster parents who share a household with a birth parent are shown the same way.
 - On a parent's own Individual and Descendants pages, their child is now listed once, with a tag naming the step-parent. Before, the child was listed again under the later marriage as "step", as if they were that parent's step-child.
 - Family: children in a stepfamily now have a tag naming the step-parent instead of just "step", and a person's card names their step-parent.
 - A family with children but no recorded partner or marriage now says "other parent" instead of "spouse".
+
+### Other
+- Saving a person or family without changing anything no longer marks the tree as changed.
+- About FamilyTree shows the right version number.
 
 ## 1.0.2 (2026-12-14)
 

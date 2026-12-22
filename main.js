@@ -13,29 +13,14 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell, session, protocol, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { pathToFileURL, fileURLToPath } = require('url');
+const { pathToFileURL } = require('url');
+const { decodeText, writeDurably, keepCopy, stamp, photoPath, PICTURES } = require('./src/files.js');
 
 // ---------- photos ----------
-const PICTURES = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'tif', 'tiff', 'heic'];
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
   avif: 'image/avif', tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic' };
 let treeFile = null; // the tree being edited: photo paths like "media/x.jpg" are relative to its folder
 protocol.registerSchemesAsPrivileged([{ scheme: 'ftmedia', privileges: { standard: true, secure: true, stream: true } }]);
-
-/** A photo's GEDCOM file path ("media/x.jpg" or "file:///C:/...") -> a path on disk, or null if not allowed. */
-function photoPath(fp, base) {
-  if (!fp) return null;
-  let p;
-  if (/^file:/i.test(fp)) { try { p = fileURLToPath(fp); } catch (e) { return null; } }
-  else if (/^[a-z][a-z0-9+.-]*:/i.test(fp) || fp.startsWith('/') || fp.startsWith('\\')) return null;
-  else {
-    let rel = fp;
-    try { rel = decodeURIComponent(fp); } catch (e) { /* a "%" that isn't an encoding: use the name as it is */ }
-    if (rel.split(/[\\/]/).includes('..') || !base) return null;
-    p = path.join(path.dirname(base), rel);
-  }
-  return PICTURES.includes(path.extname(p).slice(1).toLowerCase()) ? p : null;
-}
 
 /** Copy picture files into the tree's media folder; returns their GEDCOM file paths. Reuses an identical copy. */
 function copyPhotos(files, base) {
@@ -113,50 +98,23 @@ function fileArg(argv) {
 function readTree(file) {
   if (!file || !TREE_EXT.test(file)) return { error: 'Not a family tree file: ' + file };
   try {
-    const text = fs.readFileSync(file, 'utf8');
+    const { text, note } = decodeText(fs.readFileSync(file));
     allow(file);
     rememberFile(file);
-    return { path: file, text };
+    return { path: file, text, note };
   } catch (e) {
     return { error: 'Could not open ' + file + ': ' + e.message };
   }
 }
 
-function stamp() {
-  const d = new Date(), p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-}
-
-/** Write a file so a power cut can't leave it empty or half-written: write a temporary copy,
- * make Windows put it physically on the disk, then swap it in. */
-function writeDurably(file, data) {
-  const tmp = file + '.saving';
-  const fd = fs.openSync(tmp, 'w');
-  try { fs.writeSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-  fs.renameSync(tmp, file);
-}
-
-/** Copy file into dir as "<name> <date time>.ged", keeping only the newest KEEP_BACKUPS copies. Returns the copy's path. */
-function keepCopy(file, dir) {
-  fs.mkdirSync(dir, { recursive: true });
-  const base = path.basename(file, path.extname(file));
-  const copy = path.join(dir, `${base} ${stamp()}${path.extname(file)}`);
-  fs.copyFileSync(file, copy);
-  const mine = fs.readdirSync(dir).filter(f => f.startsWith(base + ' ') && f.endsWith(path.extname(file))).sort();
-  for (const old of mine.slice(0, Math.max(0, mine.length - KEEP_BACKUPS))) {
-    try { fs.unlinkSync(path.join(dir, old)); } catch (e) { /* ignore */ }
-  }
-  return copy;
-}
-
 /** Save: back up the previous version beside the file, write the new one safely, then (if chosen)
  * put a copy in the second backup folder, e.g. on OneDrive or a USB drive. */
 function writeWithBackup(file, text) {
-  const backup = fs.existsSync(file) ? keepCopy(file, path.join(path.dirname(file), BACKUP_FOLDER)) : null;
+  const backup = fs.existsSync(file) ? keepCopy(file, path.join(path.dirname(file), BACKUP_FOLDER), KEEP_BACKUPS) : null;
   writeDurably(file, text);
   let backupWarning = null;
   if (settings.backupDir) {
-    try { keepCopy(file, settings.backupDir); } catch (e) {
+    try { keepCopy(file, settings.backupDir, KEEP_BACKUPS); } catch (e) {
       logError('backup', e.message);
       backupWarning = 'Saved, but the copy to your second backup folder failed: ' + e.message;
     }
@@ -183,7 +141,11 @@ async function chooseBackupDir() {
 // ---------- recovery of unsaved changes ----------
 const recoveryDir = () => path.join(app.getPath('userData'), 'recovery');
 const recoveryFiles = () => ({ tree: path.join(recoveryDir(), 'unsaved.ged'), info: path.join(recoveryDir(), 'unsaved.json') });
+// True while a copy from last time is waiting for an answer to "Restore unsaved changes?" (or couldn't be read):
+// closing the program must not delete it then.
+let recoveryUndecided = false;
 function clearRecovery() {
+  recoveryUndecided = false;
   for (const f of Object.values(recoveryFiles())) try { fs.unlinkSync(f); } catch (e) { /* not there */ }
 }
 function readRecoveryInfo() {
@@ -234,17 +196,21 @@ ipcMain.handle('saveAsDialog', async (e, name, text) => {
   rememberFile(r.filePath);
   return { path: r.filePath, ...saved };
 });
-ipcMain.handle('importDialog', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Import GEDCOM', defaultPath: defaultDir(), filters: GED_FILTER, properties: ['openFile'] });
-  if (r.canceled) return null;
-  return { path: r.filePaths[0], text: fs.readFileSync(r.filePaths[0], 'utf8') };
-});
 ipcMain.handle('exportDialog', async (e, name, text, kind) => {
-  const filters = kind === 'csv' ? [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }] : kind === 'html' ? [{ name: 'Web page', extensions: ['html'] }] : GED_FILTER;
-  const r = await dialog.showSaveDialog(win, { title: 'Export', defaultPath: path.join(defaultDir(), name), filters });
-  if (r.canceled) return null;
-  fs.writeFileSync(r.filePath, text, 'utf8');
-  return { path: r.filePath };
+  const filters = kind === 'csv' ? [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }] : GED_FILTER;
+  for (;;) {
+    const r = await dialog.showSaveDialog(win, { title: 'Export', defaultPath: path.join(defaultDir(), name), filters });
+    if (r.canceled) return null;
+    // An export can leave people and details out, so it must never replace the tree itself
+    if (treeFile && fileKey(r.filePath) === fileKey(treeFile)) {
+      await dialog.showMessageBox(win, { title: 'Choose another name', type: 'warning', message: 'That is the family tree you have open.',
+        detail: 'An export can leave out people and details, so it can\'t replace your tree. Please give the export a different name.', buttons: ['OK'] });
+      continue;
+    }
+    if (TREE_EXT.test(r.filePath) && fs.existsSync(r.filePath)) keepCopy(r.filePath, path.join(path.dirname(r.filePath), BACKUP_FOLDER), KEEP_BACKUPS);
+    writeDurably(r.filePath, text);
+    return { path: r.filePath };
+  }
 });
 ipcMain.handle('getStartup', () => {
   const f = pendingOpen || (settings.lastFile && fs.existsSync(settings.lastFile) ? settings.lastFile : null);
@@ -271,6 +237,7 @@ ipcMain.handle('addPhotos', async (e, base, many) => {
 });
 ipcMain.handle('openPhoto', (e, base, fp) => {
   const p = photoPath(fp, base);
+  if (!p && /^file:\/\/(\/\/)?[^/]/i.test(fp || '')) return 'This photo is kept on another computer, so FamilyTree does not open it. Use "Use a different file…" to choose a copy on this one.';
   if (!p || !fs.existsSync(p)) return 'The photo file was not found' + (p ? ': ' + p : '.');
   return shell.openPath(p);
 });
@@ -279,12 +246,17 @@ ipcMain.on('saveRecovery', (e, text, info) => {
     checkTree(text);
     const r = recoveryFiles();
     fs.mkdirSync(recoveryDir(), { recursive: true });
+    // A copy from last time that couldn't be restored is put aside, not overwritten
+    if (recoveryUndecided && fs.existsSync(r.tree)) fs.renameSync(r.tree, path.join(recoveryDir(), `unsaved (kept ${stamp()}).ged`));
+    recoveryUndecided = false;
     writeDurably(r.tree, text);
     writeDurably(r.info, JSON.stringify({ path: treeFile, title: (info && info.title) || '', newName: (info && info.newName) || null, time: Date.now() }));
   } catch (err) { logError('recovery', err.message); }
 });
 ipcMain.on('clearRecovery', () => clearRecovery());
-ipcMain.handle('getRecovery', () => readRecoveryInfo());
+ipcMain.handle('getRecovery', () => { const info = readRecoveryInfo(); recoveryUndecided = !!info; return info; });
+ipcMain.on('recoveryRestored', () => { recoveryUndecided = false; });
+ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('restoreRecovery', () => {
   const info = readRecoveryInfo();
   if (!info) return null;
@@ -297,7 +269,7 @@ ipcMain.handle('restoreRecovery', () => {
 });
 ipcMain.on('setTitle', (e, t) => { if (win) win.setTitle(t); });
 ipcMain.on('setDirty', (e, d) => { dirty = !!d; if (win) win.setDocumentEdited(dirty); });
-ipcMain.on('closeNow', () => { allowClose = true; clearRecovery(); if (win) win.close(); });
+ipcMain.on('closeNow', () => { allowClose = true; if (!recoveryUndecided) clearRecovery(); if (win) win.close(); });
 
 // ---------- menus ----------
 function send(cmd, arg) { if (win) win.webContents.send('menu', cmd, arg); }
@@ -387,7 +359,11 @@ function createWindow() {
   // Stay offline and inside the program: no navigation or pop-up windows
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('render-process-gone', (e, d) => logError('window', 'The window stopped: ' + d.reason + ' (exit code ' + d.exitCode + ')'));
+  win.webContents.on('render-process-gone', (e, d) => {
+    logError('window', 'The window stopped: ' + d.reason + ' (exit code ' + d.exitCode + ')');
+    // It can't answer "save first?" any more: let it be closed, and keep the recovery copy for next time
+    dirty = false; recoveryUndecided = true;
+  });
   win.webContents.on('unresponsive', () => logError('window', 'The window stopped responding'));
 
   win.on('close', (e) => {
@@ -397,7 +373,7 @@ function createWindow() {
     if (dirty && !allowClose) {
       e.preventDefault();
       win.webContents.send('close-request');
-    } else clearRecovery(); // closing with nothing unsaved
+    } else if (!recoveryUndecided) clearRecovery(); // closing with nothing unsaved
   });
   win.on('closed', () => { win = null; });
 }

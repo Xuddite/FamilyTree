@@ -8,7 +8,6 @@ contextBridge.exposeInMainWorld('ftNative', {
   openPath: (p) => ipcRenderer.invoke('openPath', p),
   save: (p, text) => ipcRenderer.invoke('save', p, text),
   saveAsDialog: (name, text) => ipcRenderer.invoke('saveAsDialog', name, text),
-  importDialog: () => ipcRenderer.invoke('importDialog'),
   exportDialog: (name, text, kind) => ipcRenderer.invoke('exportDialog', name, text, kind),
   getStartup: () => ipcRenderer.invoke('getStartup'),
   recent: () => ipcRenderer.invoke('recent'),
@@ -25,6 +24,8 @@ contextBridge.exposeInMainWorld('ftNative', {
   clearRecovery: () => ipcRenderer.send('clearRecovery'),
   getRecovery: () => ipcRenderer.invoke('getRecovery'),
   restoreRecovery: () => ipcRenderer.invoke('restoreRecovery'),
+  recoveryRestored: () => ipcRenderer.send('recoveryRestored'),
+  version: () => ipcRenderer.invoke('version'),
   onMenu: (cb) => ipcRenderer.on('menu', (e, cmd, arg) => cb(cmd, arg)),
   onCloseRequest: (cb) => ipcRenderer.on('close-request', () => cb()),
 });
