@@ -420,9 +420,22 @@ test('living, dead or not known', () => {
   const set = (...events) => { t.updatePerson(alone, { events }); return [t.livingStatus(alone, 2026), t.isLiving(alone, 2026)]; };
   assert.deepStrictEqual(set(), ['unknown', true]);
   assert.deepStrictEqual(set({ type: 'BIRT', date: '1927' }), ['living', true]);
-  assert.deepStrictEqual(set({ type: 'BIRT', date: '1926' }), ['dead', false]);
+  assert.deepStrictEqual(set({ type: 'BIRT', date: '1901' }), ['living', true], 'up to 125');
+  assert.deepStrictEqual(set({ type: 'BIRT', date: '1900' }), ['dead', false], 'over 125');
   assert.deepStrictEqual(set({ type: 'BIRT', date: '1990' }, { type: 'CREM' }), ['dead', false]);
   assert.ok(kid);
+
+  // Someone said they are alive: that counts for more than a guess, but not than a death or their own birth date
+  t.updatePerson(alone, { living: true });
+  assert.deepStrictEqual(set(), ['living', true]);
+  assert.deepStrictEqual(set({ type: 'CENS', date: '1890' }), ['living', true]);
+  assert.deepStrictEqual(set({ type: 'BIRT', date: '1900' }), ['dead', false]);
+  assert.deepStrictEqual(set({ type: 'DEAT', unsure: true, note: 'Perhaps in the war?' }), ['living', true]);
+  assert.strictEqual(t.lifespan(alone), '');
+  assert.deepStrictEqual(set({ type: 'DEAT' }), ['dead', false]);
+  assert.strictEqual(t.lifespan(alone), 'deceased');
+  t.updatePerson(alone, { living: false });
+  assert.deepStrictEqual(set({ type: 'CENS', date: '1890' }), ['dead', false]);
 });
 
 test('sources: add, use, move to another event, change where it is kept, undo', () => {

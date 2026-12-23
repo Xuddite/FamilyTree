@@ -446,7 +446,7 @@
         });
         d.body.append(h('label.lab', { style: { display: 'block', marginBottom: '4px' } }, 'GEDCOM version'), sel, hint,
           h('label', { style: { display: 'block', marginBottom: '6px' } }, living, ' Hide details of living people'),
-          h('p.muted', { style: { margin: '0 0 10px 22px', fontSize: '.85em' } }, 'They are shown as "Living" with their surname, so families still connect. The name and address of whoever made the file are left out too. Living means no death recorded and born in the last 100 years (or no dates at all).'),
+          h('p.muted', { style: { margin: '0 0 10px 22px', fontSize: '.85em' } }, 'They are shown as "Living" with their surname, so families still connect. The name and address of whoever made the file are left out too. Living means no death recorded and born in the last 125 years (or no dates at all).'),
           h('label', priv, ' Leave out everything marked private'),
           h('p.muted', { style: { margin: '6px 0 0 22px', fontSize: '.85em' } }, 'People, families and single events. The dates, places and notes of private people\'s marriages are left out too, and so are sources that are only about what is left out. Notes and sources for other people are not changed, so check any that mention them.'));
         setTimeout(() => sel.focus(), 0);

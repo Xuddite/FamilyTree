@@ -34,17 +34,53 @@
     const out = [];
     if (s.author) out.push(s.author + (/[.,]$/.test(s.author) ? ' ' : ', '));
     out.push(h('i', t.sourceTitle(s)));
-    if (s.publ) out.push(' (' + s.publ + ')');
+    if (s.publ) out.push(s.publ.startsWith('(') ? ' ' + s.publ : ' (' + s.publ + ')');
     if (page) out.push(', ' + page);
     return out;
   }
 
-  const row = (label, input, hint) => h('div.src-row', h('label', h('span.lab', label), input), hint ? h('div.hint', hint) : null);
+  // What to enter in each box of a source, shown at the bottom of the form for the box the cursor is in.
+  // Where it depends on the type of source, a function is given which sort it is.
+  const HELP = {
+    type: () => 'What kind of source this is. If you are not sure, leave it as Unspecified.',
+    quality: () => 'How far this source can be trusted in general. Something written down at the time by someone who was there is primary evidence. You can judge it again each time you use it.',
+    title: (sort) => 'A name that tells you at a glance what it is. The list of sources is sorted by it. ' + ({
+      record: 'For one record, say who, what, when and where it is kept: "Ann Example, birth, 10 Dec 1892, Elmsworth Register Office".',
+      told: 'Say who it came from, and when: "Letter from Ann Example to her sister, 3 May 1921".',
+      online: 'Use the name of the website or collection: "Elmsworth parish registers online".',
+    }[sort] || 'Use the title it was published under, or describe it: "Example and Hartley marriage, 22 Dec 1916, Elmsworth".'),
+    author: (sort) => ({
+      record: 'The church, office or court that made the record. Leave it empty if the title already says so.',
+      told: 'The full name of the person who wrote it or told you.',
+    })[sort] || 'The full name of whoever wrote it. If they only put it together, edited or translated it, say so after the name: "Ann Example, comp.", "ed." or "transl."',
+    other: () => 'Anything else that belongs with the title: a subtitle, a translator, or which volume of which series it is.',
+    publ: (sort) => ({
+      record: 'The year of the entry, or a few words about the original: "original volume, no page numbers, in date order".',
+      told: 'The year, or a few words about what it is: "handwritten, 4 pages". Leave it empty if there is nothing to add.',
+      online: 'Who runs the website or made the file, and when you looked at it.',
+    }[sort] || 'Place, publisher and year, with the edition or volume first if it matters: "2nd ed., Elmsworth: Example Press, 1862".') + ' Brackets are added around it for you.',
+    repoName: () => 'Who has the source: an archive, library, church, website, or someone in the family. Ones you have used before are offered as you type.',
+    callno: () => 'The number they file it under, so it can be found again: a shelf mark, film number or certificate number.',
+    repoAddress: () => 'Where they are, or their web address.',
+    text: () => 'The exact words of the source. Only fill this in if you would otherwise copy the same words for several people or events. Words about one person are better entered where you use the source.',
+    notes: () => 'Your own remarks about the source as a whole: what is missing or hard to read, how far you trust it, or how you came by it.',
+  };
+  /** Which sort of source a type is: 'online', 'told' (by a person), 'published' or 'record'; '' if not said */
+  function sortOfSource(type) {
+    if (!type) return '';
+    if (/^(Internet|Electronic (Databases|File)|Ancestral File|IGI|Social Security Death Index)$/.test(type)) return 'online';
+    if (/^(Letter|Email|Interview|Eulogy|Lecture|Verbal Communication|Personal Knowledge|Written Correspondence|Diary\/Journal \(Manu\.\))$/.test(type)) return 'told';
+    if (/Publ\.|Book|Article|Newspaper|Obituary|Death Notice|Periodical|Genealogy|Gazetteer|Directory|Dissertation|CD-ROM|Compendium|Index|^Map$/.test(type)) return 'published';
+    return 'record';
+  }
+
+  const row = (label, input, help) => h('div.src-row', { 'data-help': help }, h('label', h('span.lab', label), input));
   const textBox = (value, placeholder) => h('input.f', { type: 'text', value: value || '', placeholder: placeholder || '' });
   const bigBox = (value, placeholder, rows) => h('textarea.f', { rows: rows || 3, placeholder: placeholder || '' }, value || '');
 
-  /** A dialog whose typing is protected like every other form's. read(): what would be saved; save(value): return false to stay open. */
-  function formDialog(app, { title, what, okLabel, body, read, save, focus, extra }) {
+  /** A dialog whose typing is protected like every other form's. read(): what would be saved; save(value): return false to stay open.
+   * help(key): what to say about the box the cursor is in, for the rows that were given a key. */
+  function formDialog(app, { title, what, okLabel, body, read, save, focus, extra, help }) {
     const original = JSON.stringify(read());
     const finish = () => { if (save(read()) !== false) d.close(); };
     const entry = app.addForm({ what, changed: () => JSON.stringify(read()) !== original, save: finish, discard: () => d.close() });
@@ -53,6 +89,14 @@
       buttons: [...(extra || []), { label: 'Cancel', action: cancel }, { label: okLabel || 'Save', primary: true, action: finish }] });
     d.el.classList.add('src-dialog');
     d.body.append(...body);
+    if (help) {
+      // Always there and always the same height, so nothing moves when going from box to box
+      const tip = h('div.src-help', { 'aria-live': 'polite' });
+      d.body.after(tip);
+      const show = (box) => { const r = box.closest('[data-help]'); if (r) tip.textContent = help(r.dataset.help); };
+      for (const ev of ['focusin', 'change']) d.body.addEventListener(ev, (e) => show(e.target));
+      if (focus) show(focus);
+    }
     setTimeout(() => { if (focus) focus.focus(); }, 0);
     return d;
   }
@@ -83,10 +127,11 @@
     const v = (x) => x.value.trim();
     formDialog(app, {
       title: sid ? 'Edit source' : 'New source', what: sid ? 'this source' : 'the new source', okLabel: sid ? 'Save' : 'Add source', focus: title,
+      help: (key) => HELP[key](sortOfSource(type.value)),
       body: [names,
-        h('div.src-two', row('Type', type), row('Quality', quality)), row('Title', title), row('Author', author), row('Additional info', other), row('Publisher / facts', publ),
-        h('div.src-two', row('Repository', repoName), row('Call number', callno)), row('Repository address', repoAddress),
-        row('Actual text of the source', text), row('Comments about the source', notes)],
+        h('div.src-two', row('Type', type, 'type'), row('Quality', quality, 'quality')), row('Title', title, 'title'), row('Author', author, 'author'), row('Additional info', other, 'other'), row('Publisher / facts', publ, 'publ'),
+        h('div.src-two', row('Repository', repoName, 'repoName'), row('Call number', callno, 'callno')), row('Repository address', repoAddress, 'repoAddress'),
+        row('Actual text of the source', text, 'text'), row('Comments about the source', notes, 'notes')],
       read: () => ({ type: type.value, quality: quality.value, title: v(title), author: v(author), publ: v(publ), repoName: v(repoName), repoAddress: v(repoAddress), callno: v(callno), other: v(other), text: v(text),
         notes: notes.value === s.notes.join('\n\n') ? s.notes : v(notes) ? [v(notes)] : [] }),
       save: (f) => {

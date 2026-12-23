@@ -3,9 +3,10 @@
  * Data shape (the tree as it is held in memory; files are saved as GEDCOM 7 by gedcom7.js):
  *   people[id]   = { id, uid, sex, names:[{type,given,surname,prefix,suffix,surnameFirst}], nicks:[text], title,
  *                    events:[{type,date,place,value,cause,note, datePhrase,dateExtra,placeExtra}], notes:[text],
- *                    description, neverMarried, refn, fsid, tags:[text],
+ *                    description, neverMarried, living, refn, fsid, tags:[text],
  *                    famc:[{fam,pedi,primary}], fams:[famId], private, extra:[gedcom lines], changed }
  *   name types: birth (the main name), aka, married, phonetic, romanized
+ *   living: true if someone said they are still alive; see livingStatus(). (That they have died is a DEAT event, even with nothing in it.)
  *   refn = the "ID #" (GEDCOM REFN), fsid = FamilySearch ID (_FSFTID), description = physical description (DSCR)
  *   families[id] = { id, uid, husband, wife, children:[personId], events:[...], notes:[...], media:[...], extra, changed }
  *   media[id]    = { id, file, form, title, medi, extra, changed }   a photo (or other file)
@@ -50,6 +51,9 @@
   const FAMILY_EVENT_TYPES = ['MARR', 'ENGA', 'MARB', 'MARL', 'DIV', 'SEP', 'ANUL', 'RESI', 'CENS', 'EVEN'];
 
   const NAME_TYPES = { birth: 'Name', aka: 'Also known as', married: 'Married name', phonetic: 'Phonetic name', romanized: 'Romanized name' };
+
+  /** Someone older than this with no death recorded is taken to have died */
+  const MAX_AGE = 125;
 
   // Facts about someone rather than things that happened: with nothing filled in, they say nothing
   const ATTRIBUTES = new Set(['RESI', 'OCCU', 'EDUC', 'RELI', 'TITL', 'CAST', 'IDNO', 'NATI', 'NCHI', 'NMR', 'PROP', 'SSN', 'DSCR']);
@@ -237,7 +241,7 @@
       if (by && dy) return Dates.yearText(by) + '–' + Dates.yearText(dy);
       if (by) return 'b. ' + Dates.yearText(by);
       if (dy) return 'd. ' + Dates.yearText(dy);
-      if (d) return 'deceased';
+      if (d && happened(d)) return 'deceased';
       return '';
     }
 
@@ -818,7 +822,7 @@
       return this.change('Edit ' + this.displayName(pid), () => {
         const p = this.person(pid);
         if (!p) throw new Error('No such person');
-        for (const k of ['names', 'sex', 'nicks', 'title', 'events', 'notes', 'private', 'description', 'neverMarried', 'refn', 'fsid', 'tags']) {
+        for (const k of ['names', 'sex', 'nicks', 'title', 'events', 'notes', 'private', 'description', 'neverMarried', 'living', 'refn', 'fsid', 'tags']) {
           if (k in fields) p[k] = JSON.parse(JSON.stringify(fields[k]));
         }
         this.touch(p);
@@ -1135,13 +1139,19 @@
       return guesses.length ? Math.max(...guesses) : null;
     }
 
-    /** The one rule for who is alive: 'dead' with a death, burial or cremation recorded, or born (or probably born) 100 or
-     * more years ago; 'living' if born since; 'unknown' with no dates to go by, on them or their close family. */
+    /** Is a death, burial or cremation recorded? */
+    hasDied(p) { return p.events.some(e => ['DEAT', 'BURI', 'CREM'].includes(e.type) && happened(e)); }
+    /** The one rule for who is alive: 'dead' with a death, burial or cremation recorded, or born more than MAX_AGE years ago;
+     * then 'living' if someone said so; then by a guess at their birth year; 'unknown' with no dates to go by, on them or
+     * their close family. */
     livingStatus(p, nowYear) {
       if (typeof p === 'string') p = this.person(p);
-      if (!p || p.events.some(e => ['DEAT', 'BURI', 'CREM'].includes(e.type) && happened(e))) return 'dead';
+      if (!p || this.hasDied(p)) return 'dead';
+      const oldest = (nowYear || new Date().getFullYear()) - MAX_AGE, birth = this.birth(p), born = birth && Dates.year(birth.date);
+      if (born && born < oldest) return 'dead';
+      if (p.living) return 'living';
       const b = this.estimatedBirthYear(p);
-      return b == null ? 'unknown' : b > (nowYear || new Date().getFullYear()) - 100 ? 'living' : 'dead';
+      return b == null ? 'unknown' : b < oldest ? 'dead' : 'living';
     }
     /** Might this person still be alive? Someone with no dates to go by counts as living, to be safe. */
     isLiving(p, nowYear) { return this.livingStatus(p, nowYear) !== 'dead'; }
@@ -1297,7 +1307,7 @@
       names: p.names.map(n => clean({ type: n.type, prefix: n.prefix, given: n.given, surname: n.surname, suffix: n.suffix, surnameFirst: n.surnameFirst, pieces: n.pieces, citations: n.citations, extra: n.extra })),
       nicks: p.nicks, title: p.title,
       events: p.events.map(orderEvent), notes: p.notes, media: (p.media || []).map(orderLink), citations: p.citations,
-      description: p.description, neverMarried: p.neverMarried, refn: p.refn, fsid: p.fsid,
+      description: p.description, neverMarried: p.neverMarried, living: p.living, refn: p.refn, fsid: p.fsid,
       famc: p.famc.map(fc => clean({ fam: fc.fam, pedi: fc.pedi, pediExtra: fc.pediExtra, primary: fc.primary, extra: fc.extra })),
       fams: p.fams, famLinks: p.famLinks, private: p.private, resn: p.resn, changeExtra: p.changeExtra, tags: p.tags, extra: p.extra, changed: p.changed,
     });
@@ -1388,7 +1398,7 @@
     return true;
   }
 
-  const api = { program, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, clean };
+  const api = { program, MAX_AGE, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, clean };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

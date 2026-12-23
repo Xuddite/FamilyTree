@@ -9,6 +9,7 @@
  *   private          RESN CONFIDENTIAL (on a person, a family or an event)
  *   sort date        SDATE: where an event goes in the order, when its date doesn't say
  *   never married    NO MARR (on the person)
+ *   still living     NO DEAT (on the person), when someone said so; that they have died is DEAT Y
  *   couple not married  NO MARR (on the family: they had children together but did not marry)
  *   ID #             REFN;   FamilySearch ID: EXID with the TYPE registered for it
  *   description      DSCR;   cause of death: CAUS
@@ -386,6 +387,7 @@
       if (p.description) out.push(...lines(1, 'DSCR', p.description));
       for (const ev of p.events) out.push(...eventLines('INDI', ev, known, noteLines));
       if (p.neverMarried) out.push('1 NO MARR');
+      if (p.living) out.push('1 NO DEAT');
       // The main parents first: in GEDCOM 7 the first FAMC is the preferred one
       const sorted = { famc: p.famc.filter(fc => d.families[fc.fam]).map(fc => Object.assign({}, fc)) };
       M.orderParents(sorted);
@@ -731,7 +733,9 @@
             else p.extra.push(...keep(c, 1));
             break;
           case 'NO':
-            if (c.value.trim() === 'MARR' && !c.children.length) p.neverMarried = true; else p.extra.push(...keep(c, 1));
+            if (c.value.trim() === 'MARR' && !c.children.length) p.neverMarried = true;
+            else if (c.value.trim() === 'DEAT' && !c.children.length) p.living = true;
+            else p.extra.push(...keep(c, 1));
             break;
           case 'FAMS':
             if (fMap.has(c.value) && c.children.length) p.famLinks = (p.famLinks || []).concat({ fam: fMap.get(c.value), extra: c.children.flatMap(x => keep(x, 2)) });

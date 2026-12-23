@@ -489,6 +489,86 @@ module.exports = {
     await t.until(`!FT.app.tree.source('S1')`);
   },
 
+  async 'the source form says what each box is for'(t) {
+    await ready(t);
+    await t.js(`FT.app.setView('sources'); 0`);
+    await t.click('+ New source');
+    const tip = `document.querySelector('.src-help').textContent`, tall = `document.querySelector('.src-help').offsetHeight`;
+    assert.match(await t.js(tip), /list of sources is sorted by it/, 'the title, where the cursor starts');
+    const rows = await t.js(`[...document.querySelectorAll('.overlay [data-help]')].map(x => x.dataset.help)`);
+    assert.strictEqual(rows.length, 11);
+    const height = await t.js(tall);
+    for (const type of ['', 'Census', 'Book', 'Letter', 'Internet']) {
+      const seen = new Set();
+      for (const r of rows) {
+        await t.js(`{ const type = document.querySelector('[data-help=type] select'); type.value = '${type}'; const x = document.querySelector('[data-help=${r}] .f'); x.dispatchEvent(new Event('focusin', { bubbles: true })); 0 }`); // (a hidden window gets no real ones)
+        seen.add(await t.js(tip));
+        assert.strictEqual(await t.js(tall), height, type + ' ' + r + ': nothing moves');
+      }
+      assert.strictEqual(seen.size, 11, type);
+      for (const x of seen) assert.match(x, /^[A-Z](?!.*undefined).*[."]\.?$/, type);
+    }
+  },
+
+  async 'people with the same name are in order of birth'(t) {
+    await ready(t);
+    await t.js(`window.T = FT.app.tree; T.updatePerson('I102', { events: [{ type: 'BIRT', date: 'ABT 1995' }] }); T.updatePerson('I103', { events: [{ type: 'DEAT', date: '1800' }] }); FT.app.go('I1', 'family'); 0`);
+    const order = (rows, id) => `[...document.querySelectorAll('${rows}')].map(r => ${id}).filter(x => ['I102', 'I103', 'I104'].includes(x))`;
+    assert.deepStrictEqual(await t.js(order('.sb-row', 'r.dataset.pid')), ['I104', 'I102', 'I103'], 'nobody\'s birth date comes last');
+    await t.js(`FT.app.go('I1', 'namelist'); 0`);
+    assert.deepStrictEqual(await t.js(order('.nl-wrap tbody tr', 'r.cells[[...document.querySelectorAll(".nl-wrap thead th")].findIndex(x => x.textContent === "ID")].textContent')), ['I104', 'I102', 'I103']);
+  },
+
+  async 'living, yes or no'(t) {
+    await ready(t);
+    const id = await t.js(`FT.app.tree.people().find(p => (p.tags || []).some(x => x.startsWith('Test: no dates at all'))).id`);
+    const person = `FT.app.tree.person('${id}')`, box = (n) => `[...document.querySelectorAll('.overlay .living input')][${n}]`;
+    const shown = `[${box(0)}.checked, ${box(1)}.checked]`, events = `[...document.querySelectorAll('.overlay tr.ev-row select')].map(x => x.value)`;
+    const open = async () => { await t.js(`FT.app.editPerson('${id}'); 0`); await t.until(`document.querySelector('.overlay .living')`); };
+    const save = async () => { await t.click('Save'); await t.until(`!document.querySelector('.overlay')`); };
+    const pick = (n) => t.js(`${box(n)}.click(); 0`);
+
+    // Not known: neither. "No" adds a death with nothing in it
+    await open();
+    assert.deepStrictEqual(await t.js(shown), [false, false]);
+    await pick(1);
+    assert.deepStrictEqual([await t.js(shown), await t.js(events)], [[false, true], ['DEAT']]);
+    await save();
+    assert.deepStrictEqual(await t.js(`[${person}.events, FT.app.tree.livingStatus('${id}')]`), [[{ type: 'DEAT' }], 'dead']);
+
+    // "Yes" takes it out again
+    await open();
+    await pick(0);
+    assert.deepStrictEqual([await t.js(shown), await t.js(events)], [[true, false], []]);
+    await save();
+    assert.deepStrictEqual(await t.js(`[${person}.events, ${person}.living, FT.app.tree.livingStatus('${id}')]`), [[], true, 'living']);
+
+    // It follows what is typed: over 125 is No, and then Yes is refused
+    await open();
+    await t.click('Birth');
+    await t.js(`{ const d = document.querySelector('.overlay tr.ev-row td:nth-child(2) input'); d.value = '1850'; d.dispatchEvent(new Event('input', { bubbles: true })); d.dispatchEvent(new Event('change', { bubbles: true })); 0 }`);
+    assert.deepStrictEqual(await t.js(shown), [false, true]);
+    await pick(0);
+    assert.deepStrictEqual(await t.js(shown), [false, true]);
+    assert.match(await t.js(`document.querySelector('.toast').textContent`), /more than 125 years ago/);
+    await t.key('Escape');
+    await t.click('Discard');
+
+    // A death with details is not thrown away, and trying things out changes nothing
+    const dead = await t.js(`FT.app.tree.people().find(p => FT.app.tree.event(p, 'DEAT')?.date).id`);
+    await t.js(`FT.app.editPerson('${dead}'); 0`);
+    await pick(0);
+    assert.deepStrictEqual(await t.js(shown), [false, true]);
+    await t.key('Escape');
+    assert.deepStrictEqual(await t.dialogs(), []);
+    await t.js(`FT.app.editPerson('I104'); 0`); // born 1990
+    assert.deepStrictEqual(await t.js(shown), [true, false]);
+    await pick(1);
+    await pick(0);
+    await t.key('Escape');
+    assert.deepStrictEqual(await t.dialogs(), []);
+  },
+
   async 'the Pedigree from the keyboard'(t) {
     await ready(t);
     await t.js(`FT.app.go('I1', 'pedigree'); document.querySelector('.pbox.root').focus(); 0`);

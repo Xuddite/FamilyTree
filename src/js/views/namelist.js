@@ -278,12 +278,12 @@
       return fold(va).localeCompare(fold(vb));
     };
     shown.sort((a, b) => {
-      for (const s of st.sort.concat([{ col: 'name', dir: 1 }, { col: 'id', dir: 1 }])) {
+      for (const s of st.sort.concat([{ col: 'name', dir: 1 }])) {
         const c = cmp(s.col, a, b);
         if (c === 2 || c === -2) return c; // blanks last regardless of direction
         if (c) return c * s.dir;
       }
-      return 0;
+      return FT.UI.byLife(t, a.p, b.p);
     });
 
     // ---- header and filters

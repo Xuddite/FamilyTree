@@ -56,6 +56,7 @@
     const same = (a, b) => Dates.normalize(a || '') === Dates.normalize(b || '');
     let rows = events.map(e => Object.assign({ was: e }, e));
     const wrap = h('div');
+    let changed = () => {};
     const draw = () => {
       // keep what's typed before redrawing
       clear(wrap);
@@ -112,32 +113,47 @@
         h('span.muted', 'Add:'),
         quick.map(tp => h('button.btn.small', { type: 'button', onclick: () => { rows.push({ type: tp }); draw(); focusLastDate(wrap); } }, FT.EVENT_LABELS[tp])),
         h('button.btn.small', { type: 'button', onclick: () => { rows.push({ type: types[quick.length] || 'EVEN' }); draw(); } }, 'Other…')));
+      changed();
     };
     draw();
+    const toEvents = (list) => list.map(r => {
+      const e = { type: r.type };
+      const date = Dates.normalize(r.date || '');
+      if (date) e.date = date;
+      // What goes with the date (original wording, time) or place (map position) stays while that date or place does
+      if (r.was && same(r.was.date, r.date)) for (const k of ['datePhrase', 'dateExtra']) if (r.was[k]) e[k] = r.was[k];
+      const sortDate = Dates.normalize(r.sortDate || '');
+      if (sortDate) e.sortDate = sortDate;
+      if (sortDate && r.was && r.was.sortExtra && same(r.was.sortDate, r.sortDate)) e.sortExtra = r.was.sortExtra;
+      if (r.private) e.private = true;
+      if (r.resn) e.resn = r.resn;
+      if ((r.place || '').trim()) e.place = r.place.trim();
+      if (r.was && r.was.placeExtra && (r.was.place || '') === (e.place || '')) e.placeExtra = r.was.placeExtra;
+      if ((r.value || '').trim()) e.value = r.value.trim();
+      if ((r.cause || '').trim()) e.cause = r.cause.trim();
+      if ((r.note || '').trim()) e.note = r.note.trim();
+      if ((r.type === 'EVEN' || r.type === 'FACT') && (r.kind || '').trim()) e.kind = r.kind.trim();
+      if (r.citations) e.citations = r.citations;
+      if (r.was && r.was.unsure && r.was.type === e.type && !r.confirmed) e.unsure = true;
+      if (r.extra) e.extra = r.extra;
+      return e;
+    }).filter(e => !FT.isBlankAttribute(e));
+    // A death that only says that they died
+    const bareDeath = (r) => r.type === 'DEAT' && Object.entries(toEvents([r])[0]).every(([k, v]) => k === 'type' || (Array.isArray(v) && !v.length));
+    const withDeath = () => {
+      const i = rows.findIndex(r => r.type === 'DEAT'); // one there already is only "not confirmed"
+      return i < 0 ? rows.concat({ type: 'DEAT' }) : rows.map((r, j) => j === i ? Object.assign({}, r, { confirmed: true }) : r);
+    };
+    const withoutDeath = () => rows.map(r => r.confirmed ? Object.assign({}, r, { confirmed: false }) : r).filter(r => !bareDeath(r));
     return {
       el: wrap,
-      get: () => rows.map(r => {
-        const e = { type: r.type };
-        const date = Dates.normalize(r.date || '');
-        if (date) e.date = date;
-        // What goes with the date (original wording, time) or place (map position) stays while that date or place does
-        if (r.was && same(r.was.date, r.date)) for (const k of ['datePhrase', 'dateExtra']) if (r.was[k]) e[k] = r.was[k];
-        const sortDate = Dates.normalize(r.sortDate || '');
-        if (sortDate) e.sortDate = sortDate;
-        if (sortDate && r.was && r.was.sortExtra && same(r.was.sortDate, r.sortDate)) e.sortExtra = r.was.sortExtra;
-        if (r.private) e.private = true;
-        if (r.resn) e.resn = r.resn;
-        if ((r.place || '').trim()) e.place = r.place.trim();
-        if (r.was && r.was.placeExtra && (r.was.place || '') === (e.place || '')) e.placeExtra = r.was.placeExtra;
-        if ((r.value || '').trim()) e.value = r.value.trim();
-        if ((r.cause || '').trim()) e.cause = r.cause.trim();
-        if ((r.note || '').trim()) e.note = r.note.trim();
-        if ((r.type === 'EVEN' || r.type === 'FACT') && (r.kind || '').trim()) e.kind = r.kind.trim();
-        if (r.citations) e.citations = r.citations;
-        if (r.was && r.was.unsure && r.was.type === e.type) e.unsure = true;
-        if (r.extra) e.extra = r.extra;
-        return e;
-      }).filter(e => !FT.isBlankAttribute(e)),
+      get: () => toEvents(rows),
+      /** Call fn whenever an event is added, removed or changed */
+      watch: (fn) => { changed = fn; wrap.addEventListener('change', fn); },
+      /** For "Living: No" and "Yes": say that they died, or take that back. A death with details is never removed. */
+      setDied: (yes) => { rows = yes ? withDeath() : withoutDeath(); draw(); },
+      /** What the events would be after setDied(false) */
+      ifNotDied: () => toEvents(withoutDeath()),
     };
   }
   function focusLastDate(wrap) {
@@ -161,6 +177,42 @@
     };
     draw();
     return { el: wrap, get: () => list.map(x => x.trim()).filter(Boolean) };
+  }
+
+  let livingSwitches = 0;
+  /** Living: Yes or No. Until someone chooses, it shows what the dates say. "No" is kept as a death with nothing filled in,
+   * so it is always in step with the events. */
+  function livingSwitch(app, person, evs) {
+    const t = app.tree, name = 'living' + (++livingSwitches);
+    let said = !!person.living; // chosen by hand
+    const as = (living, events) => Object.assign({}, person, { living, events: events || evs.get() });
+    const yes = h('input', { type: 'radio', name }), no = h('input', { type: 'radio', name });
+    const why = h('span.muted.living-why');
+    const show = () => {
+      const p = as(said), status = t.livingStatus(p), birth = t.birth(p);
+      yes.checked = status === 'living';
+      no.checked = status === 'dead';
+      why.textContent = t.hasDied(p) ? (t.death(p).date ? '' : 'Add a date or place to the death under Events, if you know one')
+        : status === 'unknown' ? 'Not known: there are no dates to go by'
+        : status === 'living' && said ? ''
+        : (status === 'dead' ? `Assumed: born more than ${FT.MAX_AGE} years ago` : `Assumed: no death recorded, and born in the last ${FT.MAX_AGE} years`)
+          + (birth && Dates.year(birth.date) ? '' : ', going by other dates');
+    };
+    no.addEventListener('change', () => { said = false; evs.setDied(true); show(); });
+    yes.addEventListener('change', () => {
+      const p = as(true, evs.ifNotDied());
+      if (t.livingStatus(p) === 'dead') {
+        FT.UI.toast(t.hasDied(p) ? 'A death or burial is recorded. Remove it under Events first.' : `Born more than ${FT.MAX_AGE} years ago. Check the birth date under Events first.`, true);
+      } else {
+        said = t.livingStatus(as(false, p.events)) !== 'living'; // nothing to keep if the dates say so anyway
+        evs.setDied(false);
+      }
+      show();
+    });
+    evs.watch(show);
+    show();
+    return { el: h('div.form-row.living', { role: 'radiogroup', 'aria-label': 'Living' }, h('span.lab', 'Living'), h('label', yes, ' Yes'), h('label', no, ' No'), why),
+      get: () => said && !t.hasDied(as(said)) };
   }
 
   /** Before Cancel, Escape or × closes a form: ask, if anything was changed. */
@@ -218,6 +270,7 @@
     const sexSel = h('select.f', {}, [['M', 'Male'], ['F', 'Female'], ['X', 'Intersex / other'], ['U', 'Unknown']].map(([v, l]) => h('option', { value: v, selected: (src.sex || 'U') === v }, l)));
     const priv = h('input', { type: 'checkbox', checked: !!src.private });
     const evs = eventTable(app, src.events || [], FT.PERSON_EVENT_TYPES);
+    const living = livingSwitch(app, src, evs);
     const notes = notesEditor(src.notes || []);
 
     const el = h('div',
@@ -226,6 +279,7 @@
           h('label.lab', 'Sex'), sexSel,
           h('label.lab', { style: { marginLeft: '12px' }, title: 'Separate nicknames with commas' }, 'Nicknames'), nick,
           h('label', { style: { marginLeft: '12px' }, title: 'Private people can be left out when exporting' }, priv, ' Private')),
+        living.el,
         h('div.form-row',
           h('label.lab', { title: 'Your own reference number for this person (GEDCOM REFN)' }, 'ID #'), refn,
           h('label.lab', { style: { marginLeft: '12px', minWidth: 0 } }, 'FamilySearch ID'), fsid,
@@ -245,7 +299,7 @@
         names: names.map(n => ({ type: n.type, given: (n.given || '').trim(), surname: (n.surname || '').trim(), prefix: (n.prefix || '').trim(), suffix: (n.suffix || '').trim(), surnameFirst: !!n.surnameFirst, pieces: n.pieces, citations: n.citations, extra: n.extra }))
           .filter((n, i) => i === 0 || n.given || n.surname),
         sex: sexSel.value, nicks: splitList(nick.value, src.nicks), title: title.value.trim(), private: priv.checked,
-        refn: refn.value.trim(), fsid: fsid.value.trim(), description: descr.value.trim(), neverMarried: never.checked,
+        refn: refn.value.trim(), fsid: fsid.value.trim(), description: descr.value.trim(), neverMarried: never.checked, living: living.get(),
         tags: splitList(tags.value, src.tags),
         events: evs.get(), notes: notes.get(),
       }),

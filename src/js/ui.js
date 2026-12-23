@@ -231,10 +231,15 @@
     return fold(parts.filter(Boolean).join(' '));
   }
 
-  /** People in order of surname, then given names. */
+  /** People in order of surname, then given names, then birth. */
   function byName(tree, people) {
     return people.map(p => ({ p, n: tree.sortName(p) }))
-      .sort((a, b) => !a.n.surname - !b.n.surname || collate(a.n.surname, b.n.surname) || collate(a.n.given, b.n.given)).map(x => x.p);
+      .sort((a, b) => !a.n.surname - !b.n.surname || collate(a.n.surname, b.n.surname) || collate(a.n.given, b.n.given) || byLife(tree, a.p, b.p)).map(x => x.p);
+  }
+  /** The order of people with the same name: by birth, then death (those without a date last), then ID. */
+  function byLife(tree, a, b) {
+    const { compare } = FT.Dates;
+    return compare(FT.sortDate(tree.birth(a)), FT.sortDate(tree.birth(b))) || compare(FT.sortDate(tree.death(a)), FT.sortDate(tree.death(b))) || FT.idNum(a.id) - FT.idNum(b.id);
   }
   const collate = new Intl.Collator().compare;
 
@@ -292,5 +297,5 @@
     });
   }
 
-  FT.UI = { h, act, svg, clear, append, personLink, menu, closeMenu, personMenu, dialog, confirm, choose, toast, soundex, fold, byName, findPeople, pickPerson, SEX_MARK };
+  FT.UI = { h, act, svg, clear, append, personLink, menu, closeMenu, personMenu, dialog, confirm, choose, toast, soundex, fold, byName, byLife, findPeople, pickPerson, SEX_MARK };
 })(window);

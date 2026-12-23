@@ -10,6 +10,7 @@
 - New: say where information came from. Describe a source (a register, certificate, book or letter) once, then use it for any number of people, names, events and marriages. Each use has its own page, date, quality, text and comments. Source types, quality levels and all the details are kept when a tree goes to another program and back.
 - "+ source" beside an event adds one there. "Same as last time" fills in the source and details you used last.
 - "Move to a source" turns a long note into a source, so notes can be kept short.
+- The form for a source explains each box as you go, with examples that suit the type of source.
 - The Sources tab lists every source, with its scans and everything it is used for.
 - Sources from other programs' files, which used to be kept but not shown, now appear. They are saved in GEDCOM 7 and in every kind of export.
 - Sources that are only about private or living people are left out when those people are left out of an export.
@@ -31,6 +32,11 @@
 - Mark a single event or a whole family as private. "Leave out everything marked private" in Export then leaves those out too, with sources that are only about them. Private marks from other programs count as well.
 - Give an event a "Sort as" date to place it in the order when its real date is unknown or vague. Use the ⋯ button beside the event. Sort dates from other programs are used too.
 - An occupation, residence or similar with nothing filled in is no longer saved.
+
+### People
+- New: Living, Yes or No, when editing someone. Choose No if you know they have died but not when: this adds a death with no date. Until you choose, it shows what the dates suggest.
+- Someone with no death recorded is now assumed to have died if they were born more than 125 years ago. It was 100 before, so an export that hides living people hides a few more.
+- People with the same name are listed in order of birth, in the list at the side, the Name List and when choosing a person. Those with no birth date come last.
 
 ### Pedigree
 - Up to 7 generations. If the window is too small for them, FamilyTree says so first.

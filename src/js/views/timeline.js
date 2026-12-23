@@ -14,7 +14,7 @@
     let dy = d ? Dates.year(d.date) : null;
     let endKind = 'known';
     if (by && !dy) {
-      if (d) endKind = 'dead-unknown';
+      if (d && FT.happened(d)) endKind = 'dead-unknown';
       else if (t.isLiving(p, NOW)) { dy = NOW; endKind = 'living'; }
       else endKind = 'unknown';
     }

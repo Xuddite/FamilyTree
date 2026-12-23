@@ -181,6 +181,21 @@ test('GEDCOM 7 writes these the standard way', () => {
   assert.match(text, /1 FAMC @F2@\r\n2 PEDI ADOPTED\r\n1 FAMC @F1@\r\n2 PEDI OTHER\r\n3 PHRASE step/);
 });
 
+test('someone said to be living is NO DEAT, and one said to have died is DEAT Y', () => {
+  const t = new Tree();
+  const a = t.addPerson({ living: true }), b = t.addPerson({ events: [{ type: 'DEAT' }] }), c = t.addPerson({ living: false });
+  const text = exportGedcom7(t);
+  assert.deepStrictEqual(text.match(/^1 (NO|DEAT).*$/gm).map(x => x.trim()), ['1 NO DEAT', '1 DEAT Y']);
+  const back = new Tree(readTreeFile(text).data);
+  assert.deepStrictEqual([a, b, c].map(id => back.livingStatus(id)), ['living', 'dead', 'unknown']);
+  assert.deepStrictEqual(back.snapshot(), t.snapshot());
+  // One with more to it, from another program, is kept as it is
+  const more = ['0 HEAD', '1 GEDC', '2 VERS 7.0', '0 @I1@ INDI', '1 NO DEAT', '2 DATE TO 1950', '0 TRLR'].join('\n');
+  const u = new Tree(readTreeFile(more).data);
+  assert.strictEqual(u.livingStatus('I1'), 'unknown');
+  assert.match(exportGedcom7(u), /1 NO DEAT\r\n2 DATE TO 1950/);
+});
+
 test('reads a GEDCOM 7 file written by another program', () => {
   const ged = [
     '0 HEAD', '1 GEDC', '2 VERS 7.0', '1 SCHMA', '2 TAG _SKYPEID http://xmlns.com/foaf/0.1/skypeID',
