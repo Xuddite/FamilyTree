@@ -120,6 +120,24 @@
     pathForFile(file) { return native ? native.pathForFile(file) : null; },
     logError(msg) { if (native) native.logError(msg); },
 
+    // ---------- settings (see settings.js and prefs.js) ----------
+    /** { values, folders, windowsDates, problem } */
+    async settings() {
+      if (native) return native.getSettings();
+      try { return { values: JSON.parse(localStorage.getItem('ft.prefs') || '{}') }; } catch (e) { return { values: {} }; }
+    },
+    /** Returns what went wrong, or '' */
+    async setSetting(key, value) {
+      if (native) return native.setSetting(key, value);
+      const { values } = await Storage.settings();
+      localStorage.setItem('ft.prefs', JSON.stringify(Object.assign({}, values, { [key]: value })));
+      return '';
+    },
+    // Folders are chosen by the Windows program, which hands back { problem, folders }, or null if none was chosen
+    async chooseFolder(kind) { return native ? native.chooseFolder(kind) : null; },
+    async clearFolder(kind) { return native ? native.clearFolder(kind) : null; },
+    async openFolder(kind) { return native ? native.openFolder(kind) : ''; },
+
     // ---------- recovery of unsaved changes (see main.js) ----------
     saveRecovery(text, info) { if (native) native.saveRecovery(text, info); },
     clearRecovery() { if (native) native.clearRecovery(); },

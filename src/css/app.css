@@ -36,6 +36,8 @@ body {
   overflow: hidden;
 }
 body.no-side { grid-template-columns: minmax(0, 1fr) 0; }
+body.side-left { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-areas: "top top" "tabs tabs" "side main" "status status"; }
+body.side-left.no-side { grid-template-columns: 0 minmax(0, 1fr); }
 button, input, select, textarea { font: inherit; color: inherit; }
 input { accent-color: var(--accent); }
 a { color: var(--accent); }
@@ -96,6 +98,8 @@ body:not(.no-side) #quickfind-wrap { display: none; } /* the list at the side ha
 /* ---------- list of names at the side ---------- */
 #side { grid-area: side; position: relative; min-height: 0; display: flex; flex-direction: column; background: var(--beige); border-left: 1px solid var(--line); padding: 8px 0 0 6px; overflow: hidden; }
 body.no-side #side { display: none; }
+body.side-left #side { border-left: 0; border-right: 1px solid var(--line); padding: 8px 6px 0 0; }
+body.side-left .sb-grip { left: auto; right: 0; }
 .sb-grip { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 2; }
 .sb-grip:hover, .sb-grip:focus-visible { background: var(--accent); opacity: .35; outline: none; }
 .sb-lists { display: flex; gap: 2px; margin: 0 8px 6px 6px; }
@@ -158,6 +162,7 @@ body.no-side #side { display: none; }
 .sex-F .sexmark, .sexmark.F { color: var(--female); }
 .sexmark { font-family: "Segoe UI Symbol", sans-serif; font-weight: 700; }
 .years { color: var(--muted); font-size: .9em; white-space: nowrap; }
+.num-after { color: var(--muted); font-size: .9em; font-weight: 400; }
 .home-star { color: #a67c12; }
 
 /* ---------- family ---------- */
@@ -387,7 +392,8 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .ind-head .avatar.M { background: var(--male); }
 .ind-head .avatar.F { background: var(--female); }
 .ind-head h1 { margin: 0; font-size: 1.5em; }
-.ind-cols table.grid td:nth-child(3) { overflow-wrap: anywhere; }
+.ind-cols table.grid td:nth-child(3) { overflow-wrap: anywhere; min-width: 80px; }
+.short-date { white-space: nowrap; } /* a longer one may go on two lines, so the place beside it keeps its room */
 .ind-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
 .panel h3 { margin: 0 0 8px; font-size: .82em; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); display: flex; align-items: center; }
@@ -482,6 +488,24 @@ table.grid.merge .src-option { padding: 0 0 3px; cursor: pointer; }
 .nl-adv span { overflow-wrap: anywhere; min-width: 0; }
 .nl-adv .btn { flex: none; }
 
+/* ---------- settings ---------- */
+.dialog.set-dialog { width: min(760px, 100%); height: min(660px, 90vh); }
+.set-dialog .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 0 0; overflow: hidden; }
+.set-tabs { flex: none; display: flex; gap: 3px; padding: 0 18px; border-bottom: 3px solid var(--beige); }
+.set-tabs button { border: 0; background: none; border-radius: 7px 7px 0 0; padding: 6px 16px; cursor: pointer; }
+.set-tabs button:hover { background: var(--accent-soft); }
+.set-tabs button[aria-selected=true] { background: var(--beige); font-weight: 600; }
+.set-panel { flex: 1; min-height: 0; overflow: auto; padding: 6px 18px 14px; }
+.set-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 2px 16px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.set-control select { max-width: 100%; }
+.set-control input[type=checkbox] { width: 17px; height: 17px; }
+.set-hint { grid-column: 2; color: var(--muted); font-size: .88em; line-height: 1.4; }
+.set-folder { display: flex; align-items: center; gap: 6px; }
+.set-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.set-folder .btn { flex: none; }
+.set-gone { color: var(--warn); }
+.set-note { color: var(--muted); font-size: .88em; margin: 10px 0 0; }
+
 /* ---------- dialogs ---------- */
 .overlay { position: fixed; inset: 0; background: rgba(43,32,24,.45); display: flex; align-items: flex-start; justify-content: center; z-index: 100; padding: 5vh 20px; overflow: auto; }
 .dialog { background: var(--panel); border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.3); width: min(880px, 100%); display: flex; flex-direction: column; max-height: 90vh; }
@@ -508,6 +532,9 @@ table.edit td { padding: 2px 4px; vertical-align: top; }
 table.edit td .f { width: 100%; }
 table.edit .hint { font-size: .78em; color: var(--muted); padding: 1px 2px 0; min-height: 1em; }
 table.edit .hint.bad { color: var(--warn); }
+.src-row .hint { font-size: .88em; color: var(--muted); min-height: 1.2em; }
+.src-row .hint.bad { color: var(--warn); }
+.hint.ask .btn { margin: 2px 4px 2px 0; color: var(--ink); }
 .iconbtn { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 4px 5px; border-radius: 4px; }
 table.edit tr.note-row td { padding: 0 4px 8px; }
 table.edit tr.note-row textarea { min-height: 54px; }

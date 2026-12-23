@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, clear, personLink, toast, confirm, choose, pickPerson } = FT.UI;
+  const { h, clear, personLink, toast, confirm, choose, pickPerson, nameText, ownerText, numberMark } = FT.UI;
   const Storage = FT.Storage;
   const Dates = FT.Dates;
 
@@ -24,6 +24,8 @@
 
     // ---------- start-up ----------
     async init() {
+      let problem = ''; // first, because everything below depends on the settings
+      try { problem = await FT.Prefs.load(); } catch (e) { console.error('Could not read the settings:', e); }
       this.buildChrome();
       this.bindKeys();
       Storage.onMenu((cmd, arg) => this.command(cmd, arg));
@@ -33,8 +35,8 @@
       let rz;
       root.addEventListener('resize', () => { FT.Sidebar.fit(); clearTimeout(rz); rz = setTimeout(() => this.relayout(), 200); });
       try { this.viewState = JSON.parse(localStorage.getItem('ft.viewState') || '{}'); } catch (e) { this.viewState = {}; }
-      const lastView = localStorage.getItem('ft.view');
-      if (VIEW_ORDER.includes(lastView)) this.view = lastView;
+      const { startView } = FT.Prefs.values, first = startView === 'last' ? localStorage.getItem('ft.view') : startView;
+      if (VIEW_ORDER.includes(first)) this.view = first;
       let opened = await this.offerRecovery();
       setInterval(() => this.writeRecovery(), 60000);
       FT.program.version = await Storage.version().catch(() => '');
@@ -43,6 +45,7 @@
         opened = this.loadFile(s);
       } catch (e) { toast('Could not reopen the last file: ' + e.message, true); }
       if (!opened) this.render();
+      if (problem) confirm('Your settings', problem, 'OK');
     },
 
     /** The room for the view has changed: draw again the ones that are made to fit it. */
@@ -192,6 +195,7 @@
         { label: 'Places…', action: () => this.command('places') },
         '-',
         { label: 'Tree title…', action: () => this.command('rename') },
+        { label: 'Settings…', sub: 'Ctrl+,', action: () => this.command('settings') },
       ], r.left, r.bottom + 4);
     },
 
@@ -207,7 +211,7 @@
         if (!results.length) dd.appendChild(h('div.item.muted', 'No one matches'));
         results.forEach((p, i) => dd.appendChild(h('div.item' + (i === active ? '.active' : ''), {
           onmousedown: (e) => { e.preventDefault(); pick(p.id); },
-        }, h('span', h('span.sexmark.' + p.sex, FT.UI.SEX_MARK[p.sex] || '·'), ' ', this.tree.displayName(p)),
+        }, h('span', h('span.sexmark.' + p.sex, FT.UI.SEX_MARK[p.sex] || '·'), ' ', nameText(this.tree, p), numberMark(p, true)),
         h('span.sub', [this.tree.lifespan(p), p.id].filter(Boolean).join(' · ')))));
         this.el.findWrap.appendChild(dd);
       };
@@ -229,7 +233,8 @@
         const ctrl = e.ctrlKey || e.metaKey;
         if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); if (!modal) this.command(e.shiftKey ? 'saveAs' : 'save'); return; }
         if (modal) return;
-        if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); this.command('open'); }
+        if (ctrl && e.key === ',') { e.preventDefault(); this.command('settings'); }
+        else if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); this.command('open'); }
         else if (ctrl && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); this.command('findEverywhere'); }
         else if (ctrl && e.key.toLowerCase() === 'f') { e.preventDefault(); (FT.Sidebar.shown() ? FT.Sidebar.search : this.el.find).focus(); }
         else if (ctrl && !inField && e.key.toLowerCase() === 'b') { e.preventDefault(); this.command('names'); }
@@ -317,8 +322,9 @@
       this._changeSeq = (this._changeSeq || 0) + 1;
       this.history = []; this.histPos = -1; this.famChoice = {}; this.parentChoice = {}; this.highlight = null;
       this.recentPeople = this.loadRecentPeople();
-      // The program always starts on the primary individual
-      const start = tree.meta.homePerson && tree.person(tree.meta.homePerson) ? tree.meta.homePerson : tree.personIds()[0];
+      // A tree opens on the primary individual, or on whoever was looked at last (as chosen in the settings)
+      const last = this.path && FT.Prefs.values.startWith === 'last' && this.recentPeople.find(id => tree.person(id));
+      const start = last || (tree.meta.homePerson && tree.person(tree.meta.homePerson) ? tree.meta.homePerson : tree.personIds()[0]);
       this.current = null;
       if (start) this.go(start); else this.render();
     },
@@ -415,8 +421,8 @@
         title: rec.title || FT.MediaFiles.name(rec.file) || 'Photo',
         onClose: () => { this.removeForm(form); const v = caption.value.trim(); if (v !== (rec.title || '')) t.updatePhoto(mid, { title: v }); },
         buttons: [
-          { label: 'Remove from ' + t.ownerName(pid), danger: true, action: async (close) => {
-            if (await confirm('Remove photo?', 'Take this photo off ' + t.ownerName(pid) + '?' + (users.length ? '' : '\n\nThe picture file itself stays in the media folder.'), 'Remove', true)) { close(); t.removePhoto(pid, mid); }
+          { label: 'Remove from ' + ownerText(t, pid), danger: true, action: async (close) => {
+            if (await confirm('Remove photo?', 'Take this photo off ' + ownerText(t, pid) + '?' + (users.length ? '' : '\n\nThe picture file itself stays in the media folder.'), 'Remove', true)) { close(); t.removePhoto(pid, mid); }
           } },
           isMain || oneUse ? null : { label: 'Make main photo', action: (close) => { close(); t.setMainPhoto(pid, mid); toast('Main photo changed'); } },
           Storage.isNative ? { label: 'Open in Windows', action: async () => { const err = await Storage.openPhoto(this.path, rec.file); if (err) toast(err, true); } } : null,
@@ -554,6 +560,7 @@
       const ae = document.activeElement;
       if ((cmd === 'undo' || cmd === 'redo') && ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) { document.execCommand(cmd); return; }
       // While a dialog is open, ignore menu commands that would change the tree underneath it
+      if (cmd === 'textSize') { FT.Prefs.values.textSize = arg; FT.SettingsWindow.refresh(); return; } // zoomed with the View menu
       if (document.querySelector('.overlay') && !['about', 'print'].includes(cmd)) return;
       switch (cmd) {
         case 'new': {
@@ -579,7 +586,7 @@
         case 'save': case 'saveAs': {
           // Typing in the form on the Individual page is part of what's being saved
           const form = this.inlineForm();
-          if (form && form.changed()) form.save();
+          if (form && form.changed()) { form.save(); if (this.forms.includes(form)) return false; } // it says why it can't be
           return this.save(cmd === 'saveAs');
         }
         case 'importGedcom': return this.command('open');
@@ -607,6 +614,7 @@
           if (this.leavingForm(() => this.command(cmd))) return;
           if (cmd === 'redo') { if (t && t.canRedo()) { const l = t.redoLabel(); t.redo(); toast('Redone: ' + l); } break; }
           if (t && t.canUndo()) { const l = t.undoLabel(); t.undo(); toast('Undone: ' + l); } break;
+        case 'settings': FT.SettingsWindow.open(this); break;
         case 'names': FT.Sidebar.toggle(); break;
         case 'home': if (t && t.meta.homePerson) this.jumpTo(t.meta.homePerson); break;
         case 'back': this.step(-1); break;
@@ -647,7 +655,7 @@
 
     setHome(pid) {
       this.tree.setHome(pid);
-      toast(this.tree.displayName(pid) + ' is now the primary individual. The program will open on them.');
+      toast(nameText(this.tree, pid) + ' is now the primary individual.' + (FT.Prefs.values.startWith === 'home' ? ' The program will open on them.' : ''));
     },
 
     /** Ask for an existing person or create one. Returns {id} (existing), {fields} (new) or null. */
@@ -672,7 +680,7 @@
     async addSpouse(pid) {
       const t = this.tree, p = t.person(pid);
       const sex = p.sex === 'M' ? 'F' : p.sex === 'F' ? 'M' : 'U';
-      const r = await this.getPerson('Add a spouse for ' + t.displayName(p), { sex }, [pid], 'Choose someone already in the tree, or add a new person.');
+      const r = await this.getPerson('Add a spouse for ' + nameText(t, p), { sex }, [pid], 'Choose someone already in the tree, or add a new person.');
       if (!r) return;
       const fid = t.change('Add spouse', () => {
         const sid = r.id || t.addPerson(r.fields);
@@ -692,7 +700,7 @@
         const d = FT.UI.dialog({ title: purpose, narrow: true, onClose: (r) => resolve(r || null), buttons: [{ label: 'Cancel' }] });
         for (const sf of fams) {
           d.body.appendChild(h('div', { style: { margin: '6px 0' } }, h('button.btn', { style: { width: '100%', textAlign: 'left' }, onclick: () => d.close(sf.fam) },
-            'With ', sf.spouse ? t.displayName(sf.spouse) : 'unknown spouse', ' ', h('span.years', t.lifespan(sf.spouse) || ''))));
+            'With ', sf.spouse ? nameText(t, sf.spouse) : 'unknown spouse', ' ', h('span.years', t.lifespan(sf.spouse) || ''))));
         }
         d.body.appendChild(h('div', { style: { margin: '6px 0' } }, h('button.btn', { style: { width: '100%', textAlign: 'left' }, onclick: () => d.close('new') }, 'With another (unknown) parent')));
       });
@@ -736,7 +744,7 @@
       const sex = t.emptySlotSex(pf && pf.family, role);
       const surname = sex === 'M' ? t.primaryName(p).surname : '';
       const label = t.parentLabel({ sex }).toLowerCase();
-      const r = await this.getPerson(`Add ${label} of ${t.displayName(p)}`,
+      const r = await this.getPerson(`Add ${label} of ${nameText(t, p)}`,
         { sex, names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, [pid]);
       if (!r || r.skip) return;
       this.tryChange('Add ' + label, () => {
@@ -758,13 +766,13 @@
       const t = this.tree;
       const pf = t.primaryParents(pid);
       if (pf && pf.family.husband && pf.family.wife) {
-        const ok = await confirm('Add parents', t.displayName(pid) + ' already has both parents. Add another set (for example adoptive parents)?', 'Add another set');
+        const ok = await confirm('Add parents', nameText(t, pid) + ' already has both parents. Add another set (for example adoptive parents)?', 'Add another set');
         if (!ok) return;
       }
       const p = t.person(pid);
-      const fr = await this.getPerson('Father (or first parent) of ' + t.displayName(p), { sex: 'M', names: [{ type: 'birth', given: '', surname: t.primaryName(p).surname }] }, [pid], null, 'Skip (unknown)');
+      const fr = await this.getPerson('Father (or first parent) of ' + nameText(t, p), { sex: 'M', names: [{ type: 'birth', given: '', surname: t.primaryName(p).surname }] }, [pid], null, 'Skip (unknown)');
       if (!fr) return;
-      const mr = await this.getPerson('Mother (or second parent) of ' + t.displayName(p), { sex: 'F' }, [pid], null, 'Skip (unknown)');
+      const mr = await this.getPerson('Mother (or second parent) of ' + nameText(t, p), { sex: 'F' }, [pid], null, 'Skip (unknown)');
       if (!mr) return;
       if (fr.skip && mr.skip) return;
       this.tryChange('Add parents', () => {
@@ -790,12 +798,12 @@
     async deletePerson(pid) {
       const t = this.tree, p = t.person(pid);
       const links = t.spouseFamilies(pid).length + t.parentFamilies(pid).length;
-      const ok = await confirm('Delete person', `Delete ${t.displayName(p)} ${t.lifespan(p) ? '(' + t.lifespan(p) + ')' : ''} from the tree?` +
+      const ok = await confirm('Delete person', `Delete ${nameText(t, p)} ${t.lifespan(p) ? '(' + t.lifespan(p) + ')' : ''} from the tree?` +
         (links ? `\n\nThey will be unlinked from ${links} family group(s). Their relatives are not deleted.` : '') +
         '\n\nYou can undo this with Ctrl+Z.', 'Delete', true);
       if (!ok) return;
       t.deletePerson(pid);
-      toast('Deleted ' + t.displayName(p) + ' — Ctrl+Z to undo');
+      toast('Deleted ' + nameText(t, p) + ' — Ctrl+Z to undo');
     },
 
     /** Choose someone who is the same person as this one, compare the two, and make them one. */
@@ -875,7 +883,7 @@
       const fams = Object.keys(t.data.families).length, sel = this.selected;
       this.el.status.append(
         h('span', `${t.count} people · ${fams} families`),
-        h('span', sel ? 'Selected: ' + t.displayName(sel) + ' (' + sel + ')' : ''),
+        h('span', sel ? 'Selected: ' + nameText(t, sel) + ' (' + sel + ')' : ''),
         h('span.grow'),
         h('span', this.path ? Storage.baseName(this.path) : 'Not saved yet'),
         h('span', t.dirty ? 'Unsaved changes' : 'All changes saved'));

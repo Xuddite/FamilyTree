@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { Tree } = require('../src/js/model.js');
+const { Tree, capitals, formatName } = require('../src/js/model.js');
 
 function sample() {
   const t = new Tree();
@@ -460,4 +460,13 @@ test('sources: add, use, move to another event, change where it is kept, undo', 
   assert.strictEqual(t.citations(kid).length, 0);
   t.undo();
   assert.strictEqual(t.citations(kid).length, 1);
+});
+
+test('surnames in capitals, and nicknames, for showing on the screen', () => {
+  for (const [surname, shown] of [['Hartley', 'HARTLEY'], ['smith', 'SMITH'], ['McDonald', 'McDONALD'], ['MacLeod', 'MacLEOD'], ['Mackie', 'MACKIE'], ['van der Berg', 'van der BERG'], ["O'Brien", "O'BRIEN"],
+    ["d'Arcy", "d'ARCY"], ['Hartley-Müller', 'HARTLEY-MÜLLER'], ['', ''], ['林', '林']]) assert.strictEqual(capitals(surname), shown);
+  const n = { prefix: 'Dr', given: 'John Paul', surname: 'Example', suffix: 'Jr' };
+  assert.strictEqual(formatName(n), 'Dr John Paul Example Jr');
+  assert.strictEqual(formatName(n, { capitals: true, nick: '(Jack)' }), 'Dr John Paul (Jack) EXAMPLE Jr');
+  assert.strictEqual(formatName({ given: 'Mei-ling', surname: 'Lam', surnameFirst: true }, { capitals: true, nick: '“May”' }), 'LAM Mei-ling “May”');
 });

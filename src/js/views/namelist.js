@@ -7,7 +7,10 @@
   const { h, fold, soundex, act } = FT.UI;
   const Dates = FT.Dates;
 
-  // Each column: label, kind (text|date|num), get(row) -> value shown, sortable
+  // How a column writes names and dates. Sorting and exporting use them as they are in the tree; the screen follows the settings.
+  const PLAIN = { name: (t, p) => t.displayName(p), full: (n) => FT.formatName(n), surname: (s) => s, date: (d) => Dates.display(d, 'dmy') };
+  const SCREEN = { name: FT.UI.nameText, full: FT.UI.otherName, surname: FT.UI.surnameText, date: (d) => Dates.display(d) };
+
   function ev(t, p, type) { return t.event(p, type); }
   function firstMarriage(t, p) {
     const ms = [];
@@ -24,15 +27,15 @@
     return out;
   }
   /** "Silas Whitmore, 1986, Port Sable": who comes first, so a narrow column still says who. */
-  function eventLine(t, { e, sf }, label) {
-    return [sf.spouse ? t.displayName(sf.spouse) : 'Unknown spouse', label ? FT.eventLabel(e) : '', Dates.display(e.date), e.place].filter(Boolean).join(', ');
+  function eventLine(t, { e, sf }, label, say) {
+    return [sf.spouse ? say.name(t, sf.spouse) : 'Unknown spouse', label ? FT.eventLabel(e) : '', say.date(e.date), e.place].filter(Boolean).join(', ');
   }
   // A parent of unknown sex counts by the slot they are in (first slot = father)
-  function parentsNamed(t, p, which) {
+  function parentsNamed(t, p, which, say) {
     const pf = t.primaryParents(p.id);
     if (!pf) return '';
     const pick = [[pf.father, 'M'], [pf.mother, 'F']].filter(([x, slotSex]) => x && (x.sex === 'U' ? slotSex : x.sex) === (which === 'father' ? 'M' : 'F'));
-    return pick.map(([x]) => t.displayName(x)).join('; ');
+    return pick.map(([x]) => say.name(t, x)).join('; ');
   }
 
   const yes = (b) => b ? 'Yes' : '';
@@ -50,7 +53,7 @@
   const rawLines = (o) => (o.extra || []).concat(...(o.events || []).map(e => e.extra || []));
   const hasNotes = (o) => !!((o.notes && o.notes.length) || (o.events || []).some(e => e.note));
   const hasSources = (o) => [o, ...(o.names || []), ...(o.events || [])].some(x => x.citations && x.citations.length) || rawLines(o).some(l => /^\d+ SOUR\b/.test(l));
-  const namesOfType = (p, type) => p.names.filter(n => n.type === type).map(n => FT.formatName(n)).filter(Boolean).join('; ');
+  const namesOfType = (p, type, say) => p.names.filter(n => n.type === type).map(say.full).filter(Boolean).join('; ');
   // Birth, else christening, else marriage, else death, else burial
   function bmd(t, p) {
     const b = firstOf(t, p, ['BIRT', 'CHR']);
@@ -104,7 +107,8 @@
   const C = (group, label, kind, get, more) => Object.assign({ group, label, kind, get }, more || {});
   const perFamily = (t, p, fn) => partnerships(t, p).map(sf => fn(sf)).filter(Boolean).join('; ');
 
-  // Each column: group (for the Columns… list), label, kind (name|text|date|num|id), get(tree, person).
+  // Each column: group (for the Columns… list), label, kind (name|text|date|num|id), get(tree, person, say).
+  // Those that write names have `names: true`, and use `say` (PLAIN or SCREEN) for them.
   // The keys are saved in each user's settings, so keep existing ones.
   const COLS = {
     name: C('General', 'Name', 'name'),
@@ -115,7 +119,7 @@
     bmdPlace: C('General', 'Birth/Mar/Death place', 'text', (t, p) => (bmd(t, p) || {}).place),
     kids: C('General', 'Children', 'num', (t, p) => t.allChildren(p.id).length || ''),
 
-    surname: C('Names', 'Surname', 'text', (t, p) => t.primaryName(p).surname),
+    surname: C('Names', 'Surname', 'text', (t, p, say) => say.surname(t.primaryName(p).surname), { names: true }),
     surnameSdx: C('Names', 'Soundex (surname)', 'text', (t, p) => soundex(t.primaryName(p).surname)),
     given: C('Names', 'Given names', 'text', (t, p) => t.primaryName(p).given),
     givenSdx: C('Names', 'Soundex (given)', 'text', (t, p) => soundex((t.primaryName(p).given || '').split(/\s+/)[0])),
@@ -123,10 +127,10 @@
     prefix: C('Names', 'Title (before name)', 'text', (t, p) => t.primaryName(p).prefix),
     suffix: C('Names', 'Title (after name)', 'text', (t, p) => t.primaryName(p).suffix),
     title: C('Names', 'Title (nobility etc.)', 'text', (t, p) => p.title),
-    phonetic: C('Names', 'Name (phonetic)', 'text', (t, p) => namesOfType(p, 'phonetic')),
-    romanized: C('Names', 'Name (romanized)', 'text', (t, p) => namesOfType(p, 'romanized')),
-    married: C('Names', 'Married name', 'text', (t, p) => namesOfType(p, 'married')),
-    aka: C('Names', 'Also known as', 'text', (t, p) => namesOfType(p, 'aka')),
+    phonetic: C('Names', 'Name (phonetic)', 'text', (t, p, say) => namesOfType(p, 'phonetic', say), { names: true }),
+    romanized: C('Names', 'Name (romanized)', 'text', (t, p, say) => namesOfType(p, 'romanized', say), { names: true }),
+    married: C('Names', 'Married name', 'text', (t, p, say) => namesOfType(p, 'married', say), { names: true }),
+    aka: C('Names', 'Also known as', 'text', (t, p, say) => namesOfType(p, 'aka', say), { names: true }),
 
     birthDate: C('Events', 'Birth date', 'date', (t, p) => (ev(t, p, 'BIRT') || {}).date),
     birthPlace: C('Events', 'Birth place', 'text', (t, p) => (ev(t, p, 'BIRT') || {}).place),
@@ -144,22 +148,22 @@
     dbPlace: C('Events', 'Death or burial place', 'text', (t, p) => (firstOf(t, p, ['DEAT', 'BURI']) || {}).place),
     otherEvents: C('Events', 'Has other events', 'text', (t, p) => yes(p.events.some(e => !STD_PERSON.includes(e.type)))),
 
-    father: C('Family', 'Father', 'text', (t, p) => parentsNamed(t, p, 'father')),
-    mother: C('Family', 'Mother', 'text', (t, p) => parentsNamed(t, p, 'mother')),
+    father: C('Family', 'Father', 'text', (t, p, say) => parentsNamed(t, p, 'father', say), { names: true }),
+    mother: C('Family', 'Mother', 'text', (t, p, say) => parentsNamed(t, p, 'mother', say), { names: true }),
     nParents: C('Family', 'Number of parents', 'num', (t, p) => new Set(t.parentFamilies(p.id).flatMap(pf => [pf.father, pf.mother]).filter(Boolean).map(x => x.id)).size || ''),
     nFamilies: C('Family', 'Number of families', 'num', (t, p) => t.spouseFamilies(p.id).length || ''),
     neverMarried: C('Family', 'Never married', 'text', (t, p) => yes(p.neverMarried)),
 
-    marriages: C('Marriage', 'Marriages', 'text', (t, p) => familyEvents(t, p, ['MARR']).map(x => eventLine(t, x, false))
-      .concat(t.spouseFamilies(p.id).filter(sf => sf.family.notMarried && !t.event(sf.family, 'MARR')).map(sf => (sf.spouse ? t.displayName(sf.spouse) : 'Unknown partner') + ', not married')).join('; '), { sortBy: 'marrDate' }),
+    marriages: C('Marriage', 'Marriages', 'text', (t, p, say) => familyEvents(t, p, ['MARR']).map(x => eventLine(t, x, false, say))
+      .concat(t.spouseFamilies(p.id).filter(sf => sf.family.notMarried && !t.event(sf.family, 'MARR')).map(sf => (sf.spouse ? say.name(t, sf.spouse) : 'Unknown partner') + ', not married')).join('; '), { sortBy: 'marrDate', names: true }),
     marrDate: C('Marriage', 'First marriage date', 'date', (t, p) => { const m = firstMarriage(t, p); return m ? m.m.date : ''; }),
     marrPlace: C('Marriage', 'First marriage place', 'text', (t, p) => { const m = firstMarriage(t, p); return m ? m.m.place : ''; }),
     marrAge: C('Marriage', 'Age at first marriage', 'num', ageAtFirstMarriage),
-    spouse: C('Marriage', 'Spouse(s)', 'text', (t, p) => perFamily(t, p, sf => sf.spouse && t.displayName(sf.spouse))),
-    spouseSurname: C('Marriage', 'Spouse surname(s)', 'text', (t, p) => perFamily(t, p, sf => sf.spouse && t.primaryName(sf.spouse).surname)),
+    spouse: C('Marriage', 'Spouse(s)', 'text', (t, p, say) => perFamily(t, p, sf => sf.spouse && say.name(t, sf.spouse)), { names: true }),
+    spouseSurname: C('Marriage', 'Spouse surname(s)', 'text', (t, p, say) => perFamily(t, p, sf => sf.spouse && say.surname(t.primaryName(sf.spouse).surname)), { names: true }),
     marrType: C('Marriage', 'Marriage type', 'text', (t, p) => perFamily(t, p, sf => sf.family.notMarried ? 'Not married' : (t.event(sf.family, 'MARR') || {}).value)),
     marrStatus: C('Marriage', 'Marriage status', 'text', (t, p) => perFamily(t, p, sf => marriageStatus(t, sf.family))),
-    marrEvents: C('Marriage', 'Marriage events', 'text', (t, p) => familyEvents(t, p, MARR_EVENTS).map(x => eventLine(t, x, true)).join('; '), { sortBy: 'marrEventDate' }),
+    marrEvents: C('Marriage', 'Marriage events', 'text', (t, p, say) => familyEvents(t, p, MARR_EVENTS).map(x => eventLine(t, x, true, say)).join('; '), { sortBy: 'marrEventDate', names: true }),
     marrEventDate: C('Marriage', 'Marriage event date', 'date', (t, p) => { const x = familyEvents(t, p, MARR_EVENTS)[0]; return x ? x.e.date : ''; }, { hidden: true }),
     marrOther: C('Marriage', 'Has other marriage events', 'text', (t, p) => yes(t.spouseFamilies(p.id).some(sf => sf.family.events.some(e => e.type !== 'MARR')))),
     noKids: C('Marriage', 'Had no children', 'text', (t, p) => yes(t.spouseFamilies(p.id).some(sf => sf.family.events.some(e => e.type === 'NCHI' && String(e.value).trim() === '0')))),
@@ -222,8 +226,8 @@
     for (const c of [...needed]) if (COLS[c].sortBy) needed.add(COLS[c].sortBy);
     const rows = t.people().map(p => {
       const sn = t.sortName(p);
-      const r = { p, name: [sn.surname.toUpperCase(), sn.given].filter(Boolean).join(', '), nameKey: fold(sn.surname) + '\u0000' + fold(sn.given) };
-      for (const c of needed) if (COLS[c].get) r[c] = COLS[c].get(t, p) || '';
+      const r = { p, nameKey: fold(sn.surname) + '\u0000' + fold(sn.given) };
+      for (const c of needed) if (COLS[c].get) r[c] = COLS[c].get(t, p, PLAIN) || '';
       return r;
     });
 
@@ -383,7 +387,7 @@
      * chosen, moved or resized columns keeps exactly what they set up, and the list scrolls sideways.
      * Measuring a long list is slow, so the answer is kept: moving from person to person uses it again (see reuseFit). */
     const standard = !st.widths && [DEFAULT_COLS, OLD_DEFAULT_COLS].some(c => c.join() === st.cols.join());
-    const fitFor = [root.innerWidth, st.cols.join(), JSON.stringify([st.sort, f]), rows.length, t.edits].join('|');
+    const fitFor = [FT.Prefs.edits, root.innerWidth, st.cols.join(), JSON.stringify([st.sort, f]), rows.length, t.edits].join('|');
     function useFit({ widths, total }) {
       if (!widths) return; // everything fits as it is
       st.cols.forEach((col, i) => { colEls[col].style.width = widths[i] + 'px'; });
@@ -405,7 +409,7 @@
       if (natural.reduce((a, b) => a + b, 0) <= full + 1) return;
       const isDate = (i) => COLS[st.cols[i]].kind === 'date';
       const heading = (th) => { const r = document.createRange(); r.selectNode(th.firstChild); return r.getBoundingClientRect().width + 34; }; // with its padding and sort arrow
-      const least = st.cols.map((col, i) => Math.min(natural[i], Math.max(heading(ths[i]), { name: 170, text: 110, date: 118 }[COLS[col].kind] || natural[i])));
+      const least = st.cols.map((col, i) => Math.min(natural[i], Math.max(heading(ths[i]), { name: 170, text: 110, date: /long/.test(FT.Prefs.values.dateFormat) ? 160 : 118 }[COLS[col].kind] || natural[i])));
       const widthsAt = (cap) => natural.map((w, i) => Math.max(least[i], Math.min(w, isDate(i) ? cap / 2 : cap)));
       const sum = (ws) => ws.reduce((x, y) => x + y, 0);
       let lo = 0, hi = Math.max(...natural) * 2;
@@ -452,6 +456,11 @@
       app.saveViewState();
     }
 
+    /** "HARTLEY, Thomas": the surname has always been in capitals here, so that setting only decides how ("McDONALD") */
+    const nameCell = (p) => {
+      const n = t.primaryName(p), name = FT.UI.listName(t, p);
+      return !n.surname || FT.Prefs.values.capitals ? name : n.surname.toUpperCase() + name.slice(n.surname.length);
+    };
     const body = h('tbody');
     const frag = document.createDocumentFragment();
     for (const r of shown) {
@@ -465,8 +474,9 @@
       });
       for (const col of st.cols) {
         let v;
-        if (col === 'name') v = h('span', h('span.sexmark.' + r.p.sex, FT.UI.SEX_MARK[r.p.sex] || ' '), ' ', r.name || h('span.muted', '(no name)'), t.meta.homePerson === r.p.id ? h('span.home-star', ' ★') : null);
+        if (col === 'name') v = h('span', h('span.sexmark.' + r.p.sex, FT.UI.SEX_MARK[r.p.sex] || ' '), ' ', nameCell(r.p), FT.UI.numberMark(r.p, st.cols.includes('id')), t.meta.homePerson === r.p.id ? h('span.home-star', ' ★') : null);
         else if (COLS[col].kind === 'date') v = Dates.display(r[col]);
+        else if (COLS[col].names) v = COLS[col].get(t, r.p, SCREEN) || '';
         else v = String(r[col]);
         tr.appendChild(h('td', { title: typeof v === 'string' ? v : null }, v));
       }
@@ -559,7 +569,7 @@
     const t = app.tree;
     const esc = (v) => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
     const lines = [st.cols.map(c => COLS[c].label).join(',')];
-    for (const r of shown) lines.push(st.cols.map(c => esc(c === 'name' ? t.displayName(r.p) : COLS[c].kind === 'date' ? Dates.display(r[c]) : String(r[c]))).join(','));
+    for (const r of shown) lines.push(st.cols.map(c => esc(c === 'name' ? t.displayName(r.p) : COLS[c].kind === 'date' ? PLAIN.date(r[c]) : String(r[c]))).join(','));
     FT.Storage.exportText('Name list.csv', '﻿' + lines.join('\r\n') + '\r\n', 'csv');
   }
 
@@ -582,7 +592,7 @@
       app.render();
       tr = find();
       if (!tr) return;
-      FT.UI.toast('Filters cleared to show ' + app.tree.displayName(app.tree.person(app.current)));
+      FT.UI.toast('Filters cleared to show ' + FT.UI.nameText(app.tree, app.current));
     }
     const wrap = tr.closest('.nl-wrap');
     const r = tr.getBoundingClientRect(), w = wrap.getBoundingClientRect();

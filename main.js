@@ -14,7 +14,8 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, shell, session, protocol, net
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
-const { decodeText, writeDurably, keepCopy, stamp, photoPath, windowPlace, PICTURES } = require('./src/files.js');
+const { decodeText, writeDurably, keepCopy, stamp, photoPath, windowPlace, readSettings, PICTURES } = require('./src/files.js');
+const Settings = require('./src/js/settings.js');
 
 // ---------- photos ----------
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
@@ -40,27 +41,108 @@ function copyPhotos(files, base) {
   });
 }
 
-const KEEP_BACKUPS = 100; // per tree file
 let win = null;
 let dirty = false;
 let allowClose = false;
 let pendingOpen = null; // file passed on the command line (a double-clicked .ged)
 
-// ---------- settings (recent files, window size) ----------
+// ---------- settings ----------
+// Kept in one file: recent files and the window's place, what was chosen in File > Settings (`prefs`, see src/js/settings.js),
+// and the folders chosen there (`folders`, and `backupDir` for the second backup folder)
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
-function loadSettings() {
-  try { return JSON.parse(fs.readFileSync(settingsPath(), 'utf8')); } catch (e) { return { recent: [] }; }
+/** Returns what went wrong, or ''. That matters for something that was chosen; for recent files it can be ignored. */
+function saveSettings() {
+  try {
+    fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+    writeDurably(settingsPath(), JSON.stringify(settings, null, 2));
+    return '';
+  } catch (e) {
+    logError('settings', e.message);
+    return 'This could not be saved, so it will be forgotten when FamilyTree closes: ' + e.message;
+  }
 }
-function saveSettings(s) {
-  try { fs.mkdirSync(path.dirname(settingsPath()), { recursive: true }); writeDurably(settingsPath(), JSON.stringify(s, null, 2)); } catch (e) { /* not critical */ }
-}
-let settings = { recent: [] };
+let settings = { recent: [], prefs: {}, folders: {} };
+let settingsProblem = ''; // told once, when the window asks for the settings
+const prefs = () => Settings.tidy(settings.prefs);
 function rememberFile(file) {
   settings.recent = [file].concat((settings.recent || []).filter(f => f.toLowerCase() !== file.toLowerCase())).slice(0, 10);
   settings.lastFile = file;
-  saveSettings(settings);
+  saveSettings();
   buildMenu();
 }
+
+// ---------- folders chosen in the settings ----------
+const isDir = (dir) => { try { return fs.statSync(dir).isDirectory(); } catch (e) { return false; } };
+const folderOf = (kind) => (kind === 'backup' ? settings.backupDir : settings.folders[kind]) || null;
+function setFolder(kind, dir) {
+  if (kind === 'backup') { if (dir) settings.backupDir = dir; else delete settings.backupDir; }
+  else if (dir) settings.folders[kind] = dir;
+  else delete settings.folders[kind];
+  return saveSettings();
+}
+const folderList = () => Object.fromEntries(Settings.FOLDERS.filter(folderOf).map(k => [k, { path: folderOf(k), found: isDir(folderOf(k)) }]));
+const toldMissing = new Set();
+/** Where a file window starts: the chosen folder, or the usual place if none is chosen or it has gone (said once) */
+async function startIn(kind, usual) {
+  const dir = folderOf(kind);
+  if (!dir) return usual;
+  if (isDir(dir)) { toldMissing.delete(kind); return dir; }
+  if (!toldMissing.has(kind)) {
+    toldMissing.add(kind);
+    await dialog.showMessageBox(win, { title: 'Folder not found', type: 'info', message: 'A folder chosen in the settings can\'t be found:\n' + dir,
+      detail: 'It may be on a drive that isn\'t connected. The usual place is used for now. You can choose another folder in File > Settings.', buttons: ['OK'] });
+  }
+  return usual;
+}
+
+// ---------- text size ----------
+/** Makes everything larger or smaller. View > Zoom and the setting are the same thing. */
+function setTextSize(size) {
+  settings.prefs.textSize = size;
+  if (win) win.webContents.setZoomFactor(size / 100);
+  return saveSettings();
+}
+/** From the View menu: the next size up (1) or down (-1), or the usual one (0) */
+function stepTextSize(by) {
+  const sizes = Settings.LIST.textSize.values, now = prefs().textSize;
+  const size = by > 0 ? sizes.find(x => x > now) : by < 0 ? sizes.filter(x => x < now).pop() : 100;
+  if (!size) return;
+  setTextSize(size);
+  send('textSize', size);
+}
+
+/** Which way round Windows writes dates here, from its regional format */
+function windowsDates() {
+  try {
+    const parts = new Intl.DateTimeFormat(app.getSystemLocale()).formatToParts(new Date()).map(p => p.type);
+    return parts.indexOf('month') < parts.indexOf('day') ? 'mdy' : 'dmy';
+  } catch (e) { return 'dmy'; }
+}
+
+ipcMain.handle('getSettings', () => {
+  const problem = settingsProblem;
+  settingsProblem = '';
+  return { values: prefs(), folders: folderList(), windowsDates: windowsDates(), problem };
+});
+ipcMain.handle('setSetting', (e, key, value) => {
+  if (!Settings.valid(key, value)) return 'That can\'t be chosen for this setting.';
+  if (key === 'textSize') return setTextSize(value);
+  settings.prefs[key] = value;
+  return saveSettings();
+});
+// The window only says which of the folders it means: the folder itself is always chosen here
+ipcMain.handle('chooseFolder', async (e, kind) => {
+  if (!Settings.FOLDERS.includes(kind)) return null;
+  const now = folderOf(kind);
+  const r = await dialog.showOpenDialog(win, { title: 'Choose a folder', defaultPath: now && isDir(now) ? now : kind === 'pictures' ? app.getPath('pictures') : defaultDir(), properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled || !r.filePaths.length ? null : { problem: setFolder(kind, r.filePaths[0]), folders: folderList() };
+});
+ipcMain.handle('clearFolder', (e, kind) => (Settings.FOLDERS.includes(kind) ? { problem: setFolder(kind, null), folders: folderList() } : null));
+ipcMain.handle('openFolder', async (e, kind) => {
+  const dir = Settings.FOLDERS.includes(kind) && folderOf(kind);
+  if (!dir || !isDir(dir)) return 'That folder can\'t be found. It may be on a drive that isn\'t connected.';
+  return shell.openPath(dir);
+});
 
 // ---------- error log ----------
 const logPath = () => path.join(app.getPath('userData'), 'logs', 'familytree.log');
@@ -110,11 +192,15 @@ function readTree(file) {
 /** Save: back up the previous version beside the file, write the new one safely, then (if chosen)
  * put a copy in the second backup folder, e.g. on OneDrive or a USB drive. */
 function writeWithBackup(file, text) {
-  const backup = fs.existsSync(file) ? keepCopy(file, path.join(path.dirname(file), BACKUP_FOLDER), KEEP_BACKUPS) : null;
+  const own = path.join(path.dirname(file), BACKUP_FOLDER), keep = prefs().keepBackups;
+  const backup = fs.existsSync(file) ? keepCopy(file, own, keep) : null;
   writeDurably(file, text);
   let backupWarning = null;
-  if (settings.backupDir) {
-    try { keepCopy(file, settings.backupDir, KEEP_BACKUPS); } catch (e) {
+  if (settings.backupDir && fileKey(settings.backupDir) === fileKey(own)) {
+    // Both copies would have the same name, so the second would take the place of the first
+    backupWarning = 'Saved. Your second backup folder is where the first backups already go, so there is no second copy. Choose another one in File > Settings.';
+  } else if (settings.backupDir) {
+    try { keepCopy(file, settings.backupDir, keep); } catch (e) {
       logError('backup', e.message);
       backupWarning = 'Saved, but the copy to your second backup folder failed: ' + e.message;
     }
@@ -127,22 +213,6 @@ function showBackups() {
   if (dir && fs.existsSync(dir)) { shell.openPath(dir); return; }
   dialog.showMessageBox(win, { title: 'Backups', message: 'There are no backups of this tree yet.',
     detail: treeFile ? 'Each time you save, the version before is kept in:\n' + dir : 'Save the tree first. After that, each save keeps the version before.' });
-}
-
-async function chooseBackupDir() {
-  const now = settings.backupDir;
-  const r = await dialog.showMessageBox(win, { title: 'Second backup folder', type: 'question',
-    message: now ? 'Every save is also copied to:\n' + now : 'Every save can also be copied to a second folder.',
-    detail: 'Choose a folder on another drive, a USB stick or a cloud folder such as OneDrive, so your tree survives if this computer\'s disk fails.',
-    buttons: now ? ['Choose another folder…', 'Turn off', 'Cancel'] : ['Choose folder…', 'Cancel'], cancelId: now ? 2 : 1, defaultId: 0 });
-  if (r.response === 0) {
-    const d = await dialog.showOpenDialog(win, { title: 'Second backup folder', defaultPath: now || app.getPath('documents'), properties: ['openDirectory', 'createDirectory'] });
-    if (d.canceled || !d.filePaths.length) return;
-    settings.backupDir = d.filePaths[0];
-  } else if (now && r.response === 1) delete settings.backupDir;
-  else return;
-  saveSettings(settings);
-  buildMenu();
 }
 
 // ---------- recovery of unsaved changes ----------
@@ -174,7 +244,7 @@ function defaultDir() {
 }
 
 ipcMain.handle('openDialog', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Open family tree', defaultPath: defaultDir(), filters: OPEN_FILTER, properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Open family tree', defaultPath: await startIn('trees', defaultDir()), filters: OPEN_FILTER, properties: ['openFile'] });
   return r.canceled ? null : readTree(r.filePaths[0]);
 });
 ipcMain.handle('openPath', (e, file) => readTree(file));
@@ -186,7 +256,7 @@ ipcMain.handle('save', (e, file, text) => {
   return { path: file, ...r };
 });
 ipcMain.handle('saveAsDialog', async (e, name, text) => {
-  const r = await dialog.showSaveDialog(win, { title: 'Save family tree', defaultPath: path.join(defaultDir(), name), filters: TREE_FILTER });
+  const r = await dialog.showSaveDialog(win, { title: 'Save family tree', defaultPath: path.join(await startIn('trees', defaultDir()), name), filters: TREE_FILTER });
   if (r.canceled) return null;
   checkTree(text);
   const saved = writeWithBackup(r.filePath, text);
@@ -205,8 +275,9 @@ ipcMain.handle('saveAsDialog', async (e, name, text) => {
 });
 ipcMain.handle('exportDialog', async (e, name, text, kind) => {
   const filters = kind === 'csv' ? [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }] : GED_FILTER;
+  const dir = await startIn('exports', defaultDir());
   for (;;) {
-    const r = await dialog.showSaveDialog(win, { title: 'Export', defaultPath: path.join(defaultDir(), name), filters });
+    const r = await dialog.showSaveDialog(win, { title: 'Export', defaultPath: path.join(dir, name), filters });
     if (r.canceled) return null;
     // An export can leave people and details out, so it must never replace the tree itself
     if (treeFile && fileKey(r.filePath) === fileKey(treeFile)) {
@@ -214,19 +285,19 @@ ipcMain.handle('exportDialog', async (e, name, text, kind) => {
         detail: 'An export can leave out people and details, so it can\'t replace your tree. Please give the export a different name.', buttons: ['OK'] });
       continue;
     }
-    if (TREE_EXT.test(r.filePath) && fs.existsSync(r.filePath)) keepCopy(r.filePath, path.join(path.dirname(r.filePath), BACKUP_FOLDER), KEEP_BACKUPS);
+    if (TREE_EXT.test(r.filePath) && fs.existsSync(r.filePath)) keepCopy(r.filePath, path.join(path.dirname(r.filePath), BACKUP_FOLDER), prefs().keepBackups);
     writeDurably(r.filePath, text);
     return { path: r.filePath };
   }
 });
 ipcMain.handle('getStartup', () => {
-  const f = pendingOpen || (settings.lastFile && fs.existsSync(settings.lastFile) ? settings.lastFile : null);
+  const f = pendingOpen || (prefs().openLast && settings.lastFile && fs.existsSync(settings.lastFile) ? settings.lastFile : null);
   pendingOpen = null;
   return f ? readTree(f) : null;
 });
 ipcMain.handle('recent', () => (settings.recent || []).filter(f => fs.existsSync(f)));
 ipcMain.handle('printToPDF', async (e, name) => {
-  const r = await dialog.showSaveDialog(win, { title: 'Save as PDF', defaultPath: path.join(defaultDir(), (name || 'Family tree') + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  const r = await dialog.showSaveDialog(win, { title: 'Save as PDF', defaultPath: path.join(await startIn('reports', defaultDir()), (name || 'Family tree') + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (r.canceled) return null;
   const pdf = await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } });
   fs.writeFileSync(r.filePath, pdf);
@@ -237,7 +308,7 @@ ipcMain.on('setTreePath', (e, p) => { treeFile = isAllowed(p) ? p : null; });
 ipcMain.handle('addPhotos', async (e, base, many) => {
   if (!base) return { error: 'Save the tree first.' };
   if (!isAllowed(base)) return { error: 'Save the tree first (use "Save as…").' };
-  const r = await dialog.showOpenDialog(win, { title: many ? 'Add photos' : 'Choose the photo file', defaultPath: app.getPath('pictures'),
+  const r = await dialog.showOpenDialog(win, { title: many ? 'Add photos' : 'Choose the photo file', defaultPath: await startIn('pictures', app.getPath('pictures')),
     filters: [{ name: 'Pictures', extensions: PICTURES }], properties: many ? ['openFile', 'multiSelections'] : ['openFile'] });
   if (r.canceled || !r.filePaths.length) return null;
   try { return { files: copyPhotos(r.filePaths, base) }; } catch (err) { return { error: err.message }; }
@@ -292,7 +363,6 @@ function buildMenu() {
       { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
       { label: 'Save as…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('saveAs') },
       { label: 'Show backups folder', click: () => showBackups() },
-      { label: settings.backupDir ? 'Second backup folder (on)…' : 'Second backup folder…', click: () => chooseBackupDir() },
       { type: 'separator' },
       { label: 'Export (choose GEDCOM version)…', click: () => send('exportGedcom') },
       { type: 'separator' },
@@ -300,6 +370,7 @@ function buildMenu() {
       { label: 'Save page as PDF…', click: () => send('print') },
       { type: 'separator' },
       { label: 'Tree title…', click: () => send('rename') },
+      { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => send('settings') },
       { type: 'separator' },
       { label: 'Exit', click: () => win && win.close() },
     ] },
@@ -335,7 +406,9 @@ function buildMenu() {
       { label: 'Back', accelerator: 'Alt+Left', click: () => send('back') },
       { label: 'Forward', accelerator: 'Alt+Right', click: () => send('forward') },
       { type: 'separator' },
-      { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' },
+      { label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: () => stepTextSize(1) },
+      { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: () => stepTextSize(-1) },
+      { label: 'Actual size', accelerator: 'CmdOrCtrl+0', click: () => stepTextSize(0) },
       { type: 'separator' },
       { role: 'togglefullscreen' },
       ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }, { role: 'reload' }]),
@@ -363,6 +436,15 @@ function createWindow() {
   if (settings.maximized) win.maximize();
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
   win.once('ready-to-show', () => win.show());
+  win.webContents.on('did-finish-load', () => {
+    if (settings.prefs.textSize === undefined) { // zoomed with the View menu before there was a setting for it: keep that
+      const now = Math.round(win.webContents.getZoomFactor() * 100);
+      if (now === 100 || !Settings.valid('textSize', now)) return;
+      settings.prefs.textSize = now;
+      send('textSize', now);
+    }
+    win.webContents.setZoomFactor(prefs().textSize / 100);
+  });
 
   // Stay offline and inside the program: no navigation or pop-up windows
   win.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -377,7 +459,7 @@ function createWindow() {
   win.on('close', (e) => {
     settings.maximized = win.isMaximized();
     settings.bounds = win.getNormalBounds(); // its place when not maximized or minimized
-    saveSettings(settings);
+    saveSettings();
     if (dirty && !allowClose) {
       e.preventDefault();
       win.webContents.send('close-request');
@@ -409,7 +491,8 @@ if (!app.requestSingleInstanceLock()) {
       if (!p || !fs.existsSync(p)) return new Response('not found', { status: 404 });
       return net.fetch(pathToFileURL(p).toString());
     });
-    settings = loadSettings();
+    ({ settings, problem: settingsProblem } = readSettings(settingsPath()));
+    if (settingsProblem) logError('settings', settingsProblem);
     pendingOpen = fileArg(process.argv);
     buildMenu();
     createWindow();

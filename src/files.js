@@ -83,6 +83,31 @@ function keepCopy(file, dir, keep) {
   return copy;
 }
 
+// ---------- settings ----------
+/** Read settings.json: { settings, problem }. A file that is damaged is put aside rather than written over, and `problem` says so. */
+function readSettings(file) {
+  const fresh = { recent: [], prefs: {}, folders: {} };
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+    return { settings: fresh, problem: e.code === 'ENOENT' ? '' : 'Your settings could not be read, so the standard ones are used for now: ' + e.message };
+  }
+  const isObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x), isText = (x) => typeof x === 'string' && x !== '';
+  try {
+    const s = JSON.parse(text);
+    if (!isObject(s)) throw new Error('not a list of settings');
+    s.recent = (Array.isArray(s.recent) ? s.recent : []).filter(isText);
+    for (const k of ['prefs', 'folders']) if (!isObject(s[k])) s[k] = {};
+    for (const k of Object.keys(s.folders)) if (!isText(s.folders[k])) delete s.folders[k];
+    for (const k of ['lastFile', 'backupDir']) if (!isText(s[k])) delete s[k];
+    return { settings: s, problem: '' };
+  } catch (e) {
+    const aside = path.join(path.dirname(file), `settings (damaged ${stamp()}).json`);
+    let kept = true;
+    try { fs.renameSync(file, aside); } catch (err) { kept = false; }
+    return { settings: fresh, problem: 'Your settings file was damaged, so the standard settings are used. Your trees are not affected. Please look through File > Settings, above all the second backup folder.' + (kept ? ' The damaged file was kept as ' + aside : '') };
+  }
+}
+
 // ---------- photos ----------
 const PICTURES = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'tif', 'tiff', 'heic'];
 const networkHost = (p) => { const m = /^[\\/]{2}([^\\/]+)/.exec(p || ''); return m ? m[1].toLowerCase() : ''; };
@@ -117,4 +142,4 @@ function windowPlace(last, areas) {
   return reachable ? { x, y, width, height } : size;
 }
 
-module.exports = { windowPlace, decodeText, writeDurably, stamp, keepCopy, photoPath, PICTURES };
+module.exports = { readSettings, windowPlace, decodeText, writeDurably, stamp, keepCopy, photoPath, PICTURES };

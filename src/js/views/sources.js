@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, clear, dialog, toast, personLink } = FT.UI;
+  const { h, clear, dialog, toast, personLink, nameText, ownerText } = FT.UI;
   const Dates = FT.Dates;
 
   // These words are what other programs' files use, so they must stay exactly as they are
@@ -82,7 +82,7 @@
    * help(key): what to say about the box the cursor is in, for the rows that were given a key. */
   function formDialog(app, { title, what, okLabel, body, read, save, focus, extra, help }) {
     const original = JSON.stringify(read());
-    const finish = () => { if (save(read()) !== false) d.close(); };
+    const finish = () => { if (FT.unansweredDate(d.body)) return; if (save(read()) !== false) d.close(); };
     const entry = app.addForm({ what, changed: () => JSON.stringify(read()) !== original, save: finish, discard: () => d.close() });
     const cancel = async (close) => { if (await FT.PersonEditor.okToDiscard(entry)) close(); };
     const d = dialog({ title, cancel, onEnter: finish, onClose: () => app.removeForm(entry),
@@ -146,7 +146,7 @@
   function partsFor(t, pid) {
     const own = t.citableParts(pid);
     const fams = t.person(pid) ? t.spouseFamilies(pid).flatMap(sf => t.citableParts(sf.fam).map(x => Object.assign({}, x, {
-      label: (x.ref.part === 'record' ? 'The family' : x.label) + ' with ' + (sf.spouse ? t.displayName(sf.spouse) : 'unknown spouse') }))) : [];
+      label: (x.ref.part === 'record' ? 'The family' : x.label) + ' with ' + (sf.spouse ? nameText(t, sf.spouse) : 'unknown spouse') }))) : [];
     return own.concat(fams);
   }
   const sameRef = (a, b) => a.owner === b.owner && a.part === b.part && a.index === b.index;
@@ -164,7 +164,7 @@
     const target = h('select.f', parts.map((x, i) => h('option', { value: String(i), selected: sameRef(x.ref, opts.ref) }, x.label)));
     const page = textBox(c.page, 'e.g. page 12, entry 4');
     const refn = textBox(c.refn, 'Such as a certificate or film number');
-    const date = textBox(Dates.display(c.date || ''), 'When it was written down');
+    const date = FT.dateInput(c.date, false, 'When it was written down');
     const quality = qualityBox(c.quality);
     let given = ''; // the quality filled in from the chosen source, until someone picks another
     const text = bigBox(opts.note ? opts.note.text : c.text, 'Copy the words that matter here', opts.note ? 6 : 3);
@@ -188,7 +188,7 @@
     const last = app.lastCitation && t.source(app.lastCitation.source) ? app.lastCitation : null;
     const useLast = () => {
       choose({ id: last.source });
-      page.value = last.page || ''; refn.value = last.refn || ''; date.value = Dates.display(last.date || ''); quality.value = last.quality || '';
+      page.value = last.page || ''; refn.value = last.refn || ''; date.set(last.date); quality.value = last.quality || '';
       if (!opts.note) text.value = last.text || '';
       note.value = last.note || '';
       pictures.set(app.lastPictures || []);
@@ -213,16 +213,16 @@
 
     const v = (x) => x.value.trim();
     const read = () => {
-      const when = Dates.normalize(date.value);
+      const when = date.get();
       const out = Object.assign({}, c, { source: chosen && chosen.id, page: v(page), refn: v(refn), date: when, quality: quality.value, text: v(text), note: v(note) });
       if (when !== Dates.normalize(c.date || '')) delete out.datePhrase;
       return { cite: out, to: +target.value, fields: chosen && chosen.fields, rest: rest ? v(rest) : '', pictures: pictures.list() };
     };
     formDialog(app, {
-      title: opts.note ? 'Move this note into a source' : changing ? 'Edit source details' : 'Add a source for ' + t.ownerName(pid),
+      title: opts.note ? 'Move this note into a source' : changing ? 'Edit source details' : 'Add a source for ' + ownerText(t, pid),
       what: 'this source', okLabel: opts.note ? 'Move to source' : changing ? 'Save' : 'Add source', focus: chosen ? page : find,
       body: [row('Evidence for', target), h('div.src-row', h('span.lab', 'Source'), pickWrap),
-        h('div.src-two', row('Volume / page / film number', page), row('Reference', refn)), h('div.src-two', row('Entry date', date), row('Quality', quality)),
+        h('div.src-two', row('Volume / page / film number', page), row('Reference', refn)), h('div.src-two', row('Entry date', date.el), row('Quality', quality)),
         row(opts.note ? 'Actual text (from the note)' : 'Actual text', text), row('Comments', note),
         h('div.src-row', h('span.lab', 'Pictures of this entry'), pictures.el), rest ? row('Keep in the notes', rest) : null].filter(Boolean),
       read,
@@ -275,7 +275,7 @@
         if (!has) boxes.push({ box, ref: x.ref });
         return h('label.src-copy-row' + (has ? '.muted' : ''), box, h('span', x.label, has || other ? h('span.muted', has ? ' · already has this' : ' · has this source, with other details') : null));
       });
-      const group = h('details.src-copy', { open: !!open }, h('summary', h('b', t.displayName(id)), h('span.muted', [' ', t.lifespan(id), what ? ' · ' + what : ''].join(''))), rows.length ? rows : h('div.muted', 'Nothing else to choose.'));
+      const group = h('details.src-copy', { open: !!open }, h('summary', h('b', nameText(t, id)), h('span.muted', [' ', t.lifespan(id), what ? ' · ' + what : ''].join(''))), rows.length ? rows : h('div.muted', 'Nothing else to choose.'));
       groups.appendChild(group);
       return group;
     };

@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, personLink } = FT.UI;
+  const { h, personLink, nameText, numberMark, otherName } = FT.UI;
   const Dates = FT.Dates;
 
   /** Make the edit form shown on this page. It stays open, and keeps its typing, until it's saved or discarded. */
@@ -11,9 +11,9 @@
     const original = JSON.stringify(form.getFields());
     const close = () => { app.removeForm(entry); app.render(); };
     const entry = {
-      inline: true, pid, what: t.displayName(pid),
+      inline: true, pid, what: nameText(t, pid),
       changed: () => JSON.stringify(form.getFields()) !== original,
-      save: () => { app.removeForm(entry); if (entry.changed()) t.updatePerson(pid, form.getFields()); app.render(); },
+      save: () => { if (FT.unansweredDate(form.el)) return; app.removeForm(entry); if (entry.changed()) t.updatePerson(pid, form.getFields()); app.render(); },
       discard: close,
       focus: (sec) => {
         const s = sec && form.el.querySelector('[data-sec="' + sec + '"]');
@@ -50,7 +50,7 @@
     el.appendChild(h('div.ind-head',
       main ? h('button.avatar-photo', { title: 'Main photo: click to see it', onclick: () => app.viewPhoto(pid, main.id) }, FT.V.photoImg(app, main.rec, 'avatar-img'))
         : h('div.avatar.' + p.sex, initials),
-      h('div', h('h1', t.displayName(p), t.meta.homePerson === pid ? h('span.home-star', { title: 'Primary individual' }, ' ★') : null,
+      h('div', h('h1', nameText(t, p), numberMark(p, true), t.meta.homePerson === pid ? h('span.home-star', { title: 'Primary individual' }, ' ★') : null,
         p.private ? h('span.tagpill', 'private') : null),
       h('div.muted', [{ M: 'Male', F: 'Female', X: 'Intersex / other' }[p.sex] || 'Sex unknown', t.lifespan(p), 'ID ' + pid].filter(Boolean).join(' · '),
         (p.nicks || []).length ? ' · known as ' + p.nicks.map(x => '“' + x + '”').join(', ') : ''),
@@ -73,7 +73,7 @@
     left.appendChild(h('div.panel', h('h3', 'Events', editBtn('events')),
       evs.length ? h('table.grid', { style: { border: 0 } }, h('tbody', evs.map(({ e, fam, ref }) => h('tr',
         h('td', { style: { fontWeight: 500 } }, FT.eventLabel(e), e.private || (fam && fam.family.private) ? [' ', h('span.tagpill', 'private')] : null),
-        h('td', h('span', { style: { whiteSpace: 'nowrap' } }, Dates.display(e.date) || h('span.muted', '—')), e.datePhrase ? h('div.muted', { title: 'How the date was written originally' }, '“' + e.datePhrase + '”') : null),
+        h('td', h('span' + (Dates.display(e.date).length > 12 ? '' : '.short-date'), Dates.display(e.date) || h('span.muted', '—')), e.datePhrase ? h('div.muted', { title: 'How the date was written originally' }, '“' + e.datePhrase + '”') : null),
         h('td', e.value && e.value !== 'Y' ? h('div', e.value) : null, e.place ? h('div', e.place) : null,
           FT.happened(e) ? null : h('div.muted', { title: 'The file this came from doesn\'t say that this definitely happened. Adding a date or place confirms it.' }, 'Not confirmed'),
           e.cause ? h('div', h('span.muted', 'Cause: '), e.cause) : null,
@@ -87,7 +87,7 @@
     if (others.length || (p.nicks || []).length) {
       left.appendChild(h('div.panel.other-names', h('h3', 'Other names', editBtn('names')),
         (p.nicks || []).length ? h('div.rel', h('span.lbl', p.nicks.length > 1 ? 'Nicknames' : 'Nickname'), p.nicks.join(', ')) : null,
-        others.map(o => h('div.rel', h('span.lbl', FT.NAME_TYPES[o.type] || o.type), FT.formatName(o)))));
+        others.map(o => h('div.rel', h('span.lbl', FT.NAME_TYPES[o.type] || o.type), otherName(o)))));
     }
 
     // ---- Less important details
@@ -124,8 +124,8 @@
 
     // ---- Siblings
     const sibs = t.siblingList(pid);
-    const sibTip = (x) => x.kind === 'half' ? 'Shares one parent: ' + t.displayName(x.via)
-      : (x.kind === 'step' ? 'Step-sibling' : 'Foster sibling') + (x.via ? ': no parent in common, linked through ' + t.displayName(x.via) : ': no parent in common');
+    const sibTip = (x) => x.kind === 'half' ? 'Shares one parent: ' + nameText(t, x.via)
+      : (x.kind === 'step' ? 'Step-sibling' : 'Foster sibling') + (x.via ? ': no parent in common, linked through ' + nameText(t, x.via) : ': no parent in common');
     right.appendChild(h('div.panel', h('h3', 'Brothers and sisters (' + sibs.length + ')'),
       sibs.length ? sibs.map(x => h('div.rel', personLink(app, x.person),
         x.kind !== 'full' ? h('span.tagpill', { title: sibTip(x) }, x.kind) : null))
@@ -166,9 +166,9 @@
     if (!home || home === pid || !t.person(home)) return null;
     const r = t.relationship(home, pid);
     const go = (e) => { e.preventDefault(); const st = app.viewState.relationship || (app.viewState.relationship = {}); delete st.other; app.saveViewState(); app.go(pid, 'relationship'); };
-    if (r.kind === 'none') return h('div.rel-line.muted', h('a', { href: '#', onclick: go, title: 'How are they related?' }, 'No relationship found to ★ ' + t.displayName(home)));
+    if (r.kind === 'none') return h('div.rel-line.muted', h('a', { href: '#', onclick: go, title: 'How are they related?' }, 'No relationship found to ★ ' + nameText(t, home)));
     return h('div.rel-line', h('a', { href: '#', onclick: go, title: 'How are they related? Click for the details' },
-      'Relationship to ★ ', t.displayName(home), ': ', h('b', r.term)),
+      'Relationship to ★ ', nameText(t, home), ': ', h('b', r.term)),
       r.blood ? null : h('span.tagpill.warn', 'not blood'));
   }
 

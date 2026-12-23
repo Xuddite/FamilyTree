@@ -20,7 +20,7 @@ for (const kind of ['showSaveDialog', 'showOpenDialog', 'showMessageBox']) {
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 const finish = (err) => { console.log(err ? 'FAILED ' + (err.stack || err) : 'PASSED'); app.exit(err ? 1 : 0); };
 app.on('browser-window-created', (e, win) => win.webContents.once('did-finish-load', async () => {
-  const js = (code) => win.webContents.executeJavaScript(code);
+  const js = (code) => win.webContents.executeJavaScript(code).catch(e => { throw new Error(e.message + '\n' + code); });
   /** Wait until a condition in the page (as text) or here (a function) holds */
   const until = async (cond) => {
     for (let i = 0; i < 100; i++) { if (typeof cond === 'function' ? cond() : await js(`!!(${cond})`)) return; await wait(50); }

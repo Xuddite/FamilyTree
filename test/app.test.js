@@ -7,10 +7,11 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
+const STEPS = require('../test-app/steps.js');
 let electron = null;
 try { electron = require('electron'); } catch (e) { /* not installed: these are skipped */ }
 
-describe('in the program', { concurrency: 3 }, () => { for (const name of Object.keys(require('../test-app/steps.js'))) {
+describe('in the program', { concurrency: 3 }, () => { for (const name of Object.keys(STEPS)) {
   test(name, { skip: !electron && 'Electron is not installed', timeout: 60000 }, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-app-'));
     try {
@@ -18,7 +19,8 @@ describe('in the program', { concurrency: 3 }, () => { for (const name of Object
       fs.mkdirSync(path.dirname(tree));
       fs.mkdirSync(user);
       fs.copyFileSync(path.join(__dirname, 'test-tree.ged'), tree);
-      fs.writeFileSync(path.join(user, 'settings.json'), JSON.stringify({ recent: [tree], lastFile: tree }));
+      const settings = { recent: [tree], lastFile: tree }, own = STEPS[name].settings; // settings: some of its own, or the whole text of the file
+      fs.writeFileSync(path.join(user, 'settings.json'), typeof own === 'string' ? own : JSON.stringify(Object.assign(settings, own)));
       if (name.startsWith('recovery')) {
         fs.mkdirSync(path.join(user, 'recovery'));
         fs.writeFileSync(path.join(user, 'recovery', 'unsaved.ged'), '0 HEAD\r\n1 GEDC\r\n2 VERS 7.0\r\n0 @I1@ INDI\r\n1 NAME Ann /Example/\r\n0 TRLR\r\n');

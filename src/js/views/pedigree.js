@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, act, svg, personLink } = FT.UI;
+  const { h, act, svg, personLink, nameText, numberMark } = FT.UI;
 
   const GENS = [3, 4, 5, 6, 7];
   const GAPX = 26;     // between a box and the next generation
@@ -92,7 +92,7 @@
     const HEAD = 66;
     const under = xs.findIndex((x, k) => k > 0 && H / Math.pow(2, k + 1) - hs[k] / 2 < HEAD);
     box.appendChild(h('div.ped-head', { style: { width: Math.min(620, (under < 0 ? W : xs[under]) - 14) + 'px' } },
-      h('h1', { title: 'Pedigree of ' + t.displayName(pid) }, 'Pedigree of ', t.displayName(pid)),
+      h('h1', { title: 'Pedigree of ' + nameText(t, pid) }, 'Pedigree of ', nameText(t, pid), numberMark(t.person(pid))),
       h('div', h('span.muted', 'Generations '),
         GENS.map(n => h('button.btn.small' + (n === G ? '.primary' : ''), { title: 'Show ' + n + ' generations', onclick: () => setGens(app, st, n, space) }, String(n))))));
 
@@ -154,7 +154,7 @@
       if (!p) {
         const role = n % 2 === 0 ? 'husband' : 'wife';
         const cpf = shownParents(child);
-        box.appendChild(h('div.pbox.blank' + (BH < 18 ? '.tiny' : ''), { ...act(() => app.addParent(child.id, role, cpf && cpf.fam)), 'data-slot': n, style, title: 'Add this parent of ' + t.displayName(child) },
+        box.appendChild(h('div.pbox.blank' + (BH < 18 ? '.tiny' : ''), { ...act(() => app.addParent(child.id, role, cpf && cpf.fam)), 'data-slot': n, style, title: 'Add this parent of ' + nameText(t, child) },
           '+ Add ' + t.parentLabel({ sex: t.emptySlotSex(cpf && cpf.family, role) }).toLowerCase()));
         continue;
       }
@@ -171,8 +171,8 @@
         onblur: hideCard,
         oncontextmenu: (e) => { e.preventDefault(); FT.UI.personMenu(app, p.id, e.clientX, e.clientY); },
       },
-      h('div.n', lbl ? h('span.tagpill.ped-tag', { title: FT.V.pediLabel(via[childN].pedi) + ' parent of ' + t.displayName(slots[childN]) }, lbl) : null,
-        t.displayName(p), t.meta.homePerson === p.id ? h('span.home-star', ' ★') : null),
+      h('div.n', lbl ? h('span.tagpill.ped-tag', { title: FT.V.pediLabel(via[childN].pedi) + ' parent of ' + nameText(t, slots[childN]) }, lbl) : null,
+        nameText(t, p), numberMark(p), t.meta.homePerson === p.id ? h('span.home-star', ' ★') : null),
       boxDetail(t, p, BH),
       npf > 1 && !last ? h('button.ped-switch', {
         title: 'Has ' + npf + ' sets of parents. Showing: ' + parentsName(t, shownParents(p)) + '. Click to switch.',
@@ -264,7 +264,7 @@
 
   function parentsName(t, pf) {
     if (!pf) return 'none';
-    const who = [pf.father, pf.mother].filter(Boolean).map(x => t.displayName(x)).join(' & ') || 'unknown';
+    const who = [pf.father, pf.mother].filter(Boolean).map(x => nameText(t, x)).join(' & ') || 'unknown';
     return who + (FT.V.pediLabel(pf.pedi) ? ' (' + FT.V.pediLabel(pf.pedi).toLowerCase() + ')' : '');
   }
 
@@ -280,7 +280,7 @@
     else fams = t.spouseFamilies(p.id);
     for (const sf of fams) {
       const m = t.event(sf.family, 'MARR');
-      const who = sf.spouse ? ' (' + t.displayName(sf.spouse) + ')' : '';
+      const who = sf.spouse ? ' (' + nameText(t, sf.spouse) + ')' : '';
       if (m && (m.date || m.place)) add('M', when(m) + who);
       else if (sf.family.notMarried) add('M', 'not married' + who);
     }

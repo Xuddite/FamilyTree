@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, personLink } = FT.UI;
+  const { h, personLink, nameText } = FT.UI;
 
   const cap = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 
@@ -36,21 +36,21 @@
       h('button.btn.small.rel-swap', { title: 'Swap the two people', onclick: swap, disabled: !aId }, '⇄'),
       who(aId, 'related to', changeA),
       aId && aId !== t.meta.homePerson && bId !== t.meta.homePerson && t.person(t.meta.homePerson)
-        ? h('button.btn.small', { onclick: () => { delete st.other; app.saveViewState(); app.render(); } }, 'Back to ★ ' + t.displayName(t.meta.homePerson)) : null));
+        ? h('button.btn.small', { onclick: () => { delete st.other; app.saveViewState(); app.render(); } }, 'Back to ★ ' + nameText(t, t.meta.homePerson)) : null));
 
     if (!aId) {
       const recent = (app.recentPeople || []).filter(id => id !== bId && t.person(id)).slice(0, 6);
       el.appendChild(h('div.panel',
-        h('p', { style: { marginTop: 0 } }, 'Choose someone to see how ', h('b', t.displayName(bId)), ' is related to them.'),
+        h('p', { style: { marginTop: 0 } }, 'Choose someone to see how ', h('b', nameText(t, bId)), ' is related to them.'),
         h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' } },
           h('button.btn.primary', { onclick: changeA }, 'Choose a person…'),
           recent.length ? h('span.muted', { style: { marginLeft: '8px' } }, 'or') : null,
-          recent.map(id => h('button.btn', { onclick: () => { st.other = id; app.saveViewState(); app.render(); } }, t.displayName(id))))));
+          recent.map(id => h('button.btn', { onclick: () => { st.other = id; app.saveViewState(); app.render(); } }, nameText(t, id))))));
       return;
     }
 
     const r = t.relationship(aId, bId);
-    const A = t.displayName(aId), B = t.displayName(bId);
+    const A = nameText(t, aId), B = nameText(t, bId);
     const panel = h('div.panel.rel-result');
     el.appendChild(panel);
 
@@ -77,7 +77,7 @@
   function explain(app, r, aId, bId) {
     const t = app.tree;
     const out = [];
-    const name = (p) => t.displayName(p);
+    const name = (p) => nameText(t, p);
     const names = (list) => list.map(name).join(' and ');
     const parentWord = (p) => t.parentLabel(p).toLowerCase();
     if (r.kind === 'blood' && r.gA > 0 && r.gB > 0) {
@@ -124,7 +124,7 @@
       // entry is the parent end of the link; its .link says how it is a parent of the one below
       const kind = entry.link;
       if (!kind || kind === 'blood') return h('div.rel-link');
-      const label = kind === 'marriage' ? 'step (married ' + t.displayName(entry.through) + ')' : kind;
+      const label = kind === 'marriage' ? 'step (married ' + nameText(t, entry.through) + ')' : kind;
       return h('div.rel-link.step', h('span.tagpill.warn', label));
     };
 

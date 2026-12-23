@@ -3,13 +3,14 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, clear, dialog, toast, act, fold, SEX_MARK } = FT.UI;
+  const { h, clear, dialog, toast, act, fold, nameText, numberMark, SEX_MARK } = FT.UI;
   const { Merge, Match } = FT;
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
-  const who = (t, id) => { const p = t.person(id); return [h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || '·'), ' ', t.displayName(p), ' ', h('span.years', [t.lifespan(p), id].filter(Boolean).join(' · '))]; };
+  const who = (t, id) => { const p = t.person(id); return [h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || '·'), ' ', nameText(t, p), numberMark(p, true), ' ', h('span.years', [t.lifespan(p), id].filter(Boolean).join(' · '))]; };
 
   // ---------------- merging two people ----------------
-  /** What there is to see about both, side by side: [{ label, a, b, keys }]. a, b: lists of text; keys: the questions about it. */
+  /** What there is to see about both, side by side. Names are as they are in the tree, whatever the settings say, so differences show.
+   * [{ label, a, b, keys }]. a, b: lists of text; keys: the questions about it. */
   function sideBySide(t, ids, questions) {
     const people = ids.map(id => t.person(id)), rows = [], placed = new Set(), about = new Map(questions.map(q => [q.key, q]));
     const add = (label, get, key) => {
@@ -135,7 +136,7 @@
         h('p.muted', { style: { marginTop: 0 } }, open.length ? `${plural(open.length, 'pair')} of people may be the same person, most likely first. Nothing is merged until you have compared them and said so.` : 'Nobody looks like they are in the tree twice.'),
         ...shown.slice(0, 200).map(x => h('div.dup' + (marked.has(x.key) ? '.off' : ''), { 'data-pair': x.a + ' ' + x.b },
           h('div.dup-who', h('div', who(t, x.a)), h('div', who(t, x.b)), h('div.muted', h('b', x.level), ': ' + x.reasons.join(', '))),
-          h('div.dup-do', h('button.btn.primary.small', { type: 'button', onclick: () => mergeForm(app, x.a, x.b, (id) => { last = doneLine(t, 'Merged: ' + t.displayName(id) + '.', draw); draw(); }) }, 'Compare…'),
+          h('div.dup-do', h('button.btn.primary.small', { type: 'button', onclick: () => mergeForm(app, x.a, x.b, (id) => { last = doneLine(t, 'Merged: ' + nameText(t, id) + '.', draw); draw(); }) }, 'Compare…'),
             marked.has(x.key) ? h('button.btn.small', { type: 'button', onclick: () => { setDifferent(x.key, false); draw(); } }, 'Put back')
               : h('button.btn.small', { type: 'button', title: 'Don\'t suggest these two again', onclick: () => { setDifferent(x.key, true); draw(); } }, 'Different people')))),
         shown.length > 200 ? h('p.muted', `The first 200 of ${shown.length} are shown.`) : null,

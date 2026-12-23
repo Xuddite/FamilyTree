@@ -692,9 +692,10 @@ module.exports = {
 
     // Born before 1850, and no death date
     await set(0, 0, 'birthDate');
-    await set(0, 2, '5/10/1849');
-    await t.until(`/Check the date/.test(${count})`);
-    assert.match(await t.js(`document.querySelector('.adv-problem').textContent`), /year or a date/);
+    for (const [typed, why] of [['long ago', /year or a date/], ['5/10/1849', /5 Oct 1849 or 10 May 1849/]]) {
+      await set(0, 2, typed);
+      await t.until(`/Check the date/.test(${count}) && ${why}.test(document.querySelector('.adv-problem').textContent)`);
+    }
     await set(0, 2, '1850');
     await t.click('+ Add a condition');
     await set(1, 0, 'deathDate');
@@ -915,4 +916,229 @@ module.exports = {
     assert.match(await t.js(`document.querySelector('.toast').textContent`), /is an ancestor of/);
     assert.strictEqual(await t.js(`JSON.stringify(T.data)`), before);
   },
+
+  async 'the settings window'(t) {
+    await ready(t);
+    const { Menu } = require('electron');
+    const menu = (top, label) => Menu.getApplicationMenu().items.find(i => i.label.replace('&', '') === top).submenu.items.find(i => i.label === label).click();
+    const box = (key) => `document.querySelector('.set-dialog [data-key="${key}"]')`;
+    const choose = (key, text) => t.js(`{ const x = ${box(key)}; x.focus(); x.selectedIndex = [...x.options].findIndex(o => o.textContent.startsWith(${JSON.stringify(text)})); if (x.selectedIndex < 0) throw new Error('No choice: ' + ${JSON.stringify(text)}); x.dispatchEvent(new Event('change', { bubbles: true })); 0 }`);
+    const kept = (key) => (JSON.parse(fs.readFileSync(path.join(t.dir, 'user', 'settings.json'), 'utf8')).prefs || {})[key];
+    const row = (pid) => t.js(`document.querySelector('.sb-row[data-pid="${pid}"] .nm').textContent.trim()`);
+    const tree = await t.js(`JSON.stringify(FT.app.tree.data)`), text = `FT.Gedcom7.exportGedcom7(FT.app.tree).replace(/^[12] (DATE|TIME) .*$/m, '').replace(/^2 TIME .*$/gm, '')`, file = await t.js(text);
+    const csv = `new Promise(done => { const real = FT.Storage.exportText; FT.Storage.exportText = async (n, text) => { FT.Storage.exportText = real; done(text); return null; };
+      FT.app.setView('namelist'); [...document.querySelectorAll('#main button')].find(b => b.textContent === 'Export list (CSV)…').click(); })`;
+    const list = await t.js(csv);
+    await t.js(`FT.app.go('I1', 'individual'); 0`);
+    assert.strictEqual(await t.js(`document.querySelector('.home-star') && document.querySelectorAll('.num-after').length`), 0);
+
+    menu('File', 'Settings…');
+    await t.until(`document.querySelector('.set-dialog')`);
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.set-tabs button')].map(b => b.textContent)`), ['Program', 'Folders', 'General', 'Display']);
+
+    // Fewer backups asks first, because it deletes some
+    await choose('keepBackups', '25');
+    assert.deepStrictEqual(await t.dialogs(), ['Settings', 'Keep fewer backups?']);
+    await t.click('Cancel');
+    await t.until(`${box('keepBackups')}.value === '100'`);
+    assert.strictEqual(kept('keepBackups'), undefined);
+    await choose('keepBackups', '25');
+    await t.click('Keep 25');
+    await t.until(() => kept('keepBackups') === 25);
+
+    // Names and dates on the screen
+    await t.click('General');
+    await t.js(`${box('capitals')}.click(); 0`);
+    await choose('nicknames', 'John (Jack)');
+    await choose('number', 'Person number');
+    await choose('dateFormat', 'January 10, 1959');
+    await t.until(() => kept('dateFormat') === 'mdy-long');
+    assert.strictEqual(await row('I91'), '♂SANDYWELL, Henry James (Harry) III, OBE [I91]');
+    assert.match(await t.js(`document.querySelector('#main').textContent`), /Edith HARTLEY[^]*September 28, 1962/);
+    await choose('nicknames', 'John “Jack”');
+    await choose('number', 'ID #');
+    await t.until(() => kept('number') === 'refn');
+    assert.deepStrictEqual([await row('I91'), await row('I90')].map(x => x.replace(/^\S*?(?=[A-Z])/, '')).map(x => /“Harry”|\[27\]$/.test(x)), [true, true]);
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data) === ${JSON.stringify(tree)} && !FT.app.tree.dirty`), true);
+
+    // The size of everything: the same as Zoom in the View menu
+    await t.click('Display');
+    await choose('textSize', '125%');
+    await t.until(() => Math.round(t.win.webContents.getZoomFactor() * 100) === 125);
+    menu('View', 'Zoom in');
+    await t.until(`${box('textSize')}.selectedOptions[0].textContent === '150%'`);
+    assert.deepStrictEqual([Math.round(t.win.webContents.getZoomFactor() * 100), kept('textSize')], [150, 150]);
+    menu('View', 'Actual size');
+    await t.until(`${box('textSize')}.selectedOptions[0].textContent === '100%'`);
+
+    // The list of names on the left, where dragging its edge to the right makes it wider
+    await choose('sideList', 'Left');
+    const at = (id) => t.js(`{ const r = document.querySelector('${id}').getBoundingClientRect(); [r.left, r.width].map(Math.round) }`);
+    assert.ok((await at('#side'))[0] < (await at('#main'))[0]);
+    const was = (await at('#side'))[1];
+    await t.js(`{ const ev = (type, x) => new MouseEvent(type, { clientX: x, button: 0, bubbles: true }), g = document.querySelector('.sb-grip');
+      g.dispatchEvent(ev('mousedown', 300)); document.dispatchEvent(ev('mousemove', 340)); document.dispatchEvent(ev('mouseup', 340)); 0 }`);
+    assert.strictEqual((await at('#side'))[1], was + 40);
+
+    // Back to the standard settings, one tab at a time
+    await t.click('Put back the standard settings…');
+    await t.click('Put back');
+    await t.until(() => kept('sideList') === 'right');
+    assert.ok((await at('#side'))[0] > (await at('#main'))[0]);
+    assert.strictEqual(kept('capitals'), true);
+
+    // What is exported and saved has names and dates as they are in the tree
+    await t.click('Done');
+    assert.strictEqual(await t.js(csv), list);
+    assert.ok(await t.js(text) === file, 'the file is the same');
+  },
+
+  async 'folders chosen in the settings'(t) {
+    await ready(t);
+    const { shell } = require('electron');
+    const opened = [], dirs = {};
+    shell.openPath = async (p) => { opened.push(p); return ''; };
+    for (const d of ['trees', 'exports', 'copies', 'reports', 'pictures']) fs.mkdirSync(dirs[d] = path.join(t.dir, 'My ' + d));
+    const own = path.join(path.dirname(t.tree), 'FamilyTree backups');
+    const pick = async (kind, dir) => {
+      t.answers.push({ filePaths: [dir] });
+      await t.js(`document.querySelector('[data-folder="${kind}"] [data-do=choose]').click(); 0`);
+      await t.until(`document.querySelector('[data-folder="${kind}"] .set-path').textContent === ${JSON.stringify(dir)}`);
+    };
+    const last = async (code, count) => { const n = t.asked.length; await t.js(code + '; 0'); await t.until(() => t.asked.length >= n + (count || 1)); await t.wait(100); return t.asked.slice(n).map(a => a.options.defaultPath || a.options.message); };
+
+    // Where the file windows start when nothing is chosen: beside the last tree
+    assert.deepStrictEqual(await last(`FT.Storage.exportText('x.csv', 'a', 'csv')`), [path.join(path.dirname(t.tree), 'x.csv')]);
+
+    await t.js(`FT.app.command('settings'); 0`);
+    await t.click('Folders');
+    for (const [kind, d] of [['trees', 'trees'], ['exports', 'exports'], ['reports', 'reports'], ['pictures', 'pictures'], ['backup', 'copies']]) await pick(kind, dirs[d]);
+    await t.js(`document.querySelector('[data-folder=exports] [data-do=open]').click(); 0`);
+    await t.until(() => opened.length);
+    assert.deepStrictEqual(opened, [dirs.exports]);
+    await t.click('Done');
+    assert.deepStrictEqual(await last(`FT.Storage.exportText('x.csv', 'a', 'csv')`), [path.join(dirs.exports, 'x.csv')]);
+    assert.deepStrictEqual(await last(`FT.app.command('open')`), [dirs.trees]);
+    assert.deepStrictEqual(await last(`FT.Storage.addPhotos(FT.app.path, true)`), [dirs.pictures]);
+    assert.ok((await last(`FT.app.command('print')`))[0].startsWith(dirs.reports));
+
+    // Saving copies to the second backup folder too
+    await t.js(`FT.app.tree.toggleBookmark('I2'); FT.app.command('save'); 0`);
+    await t.until(() => fs.readdirSync(dirs.copies).length === 1);
+    await t.until(`!FT.app.tree.dirty`);
+
+    // The folder the first backups go to can't also be the second one: that would overwrite them
+    await t.js(`FT.app.command('settings'); 0`);
+    await pick('backup', own);
+    await t.click('Done');
+    const before = fs.readdirSync(own).length;
+    await t.wait(1100); // backups are named by the second
+    await t.js(`FT.app.tree.toggleBookmark('I2'); FT.app.command('save'); 0`);
+    await t.until(`[...document.querySelectorAll('.toast')].some(x => /there is no second copy/.test(x.textContent))`);
+    const copies = fs.readdirSync(own).filter(f => f.endsWith('.ged')).sort();
+    assert.strictEqual(fs.readdirSync(own).length, before + 1);
+    assert.notStrictEqual(fs.readFileSync(path.join(own, copies.pop()), 'utf8'), fs.readFileSync(t.tree, 'utf8'), 'the backup is the version before');
+
+    // A folder that has gone: said once, and the usual place is used
+    fs.rmdirSync(dirs.exports);
+    const gone = await last(`FT.Storage.exportText('x.csv', 'a', 'csv')`, 2);
+    assert.ok(gone[0].includes(dirs.exports) && gone[1] === path.join(path.dirname(t.tree), 'x.csv'), gone.join());
+    assert.strictEqual((await last(`FT.Storage.exportText('x.csv', 'a', 'csv')`)).length, 1);
+    await t.js(`FT.app.command('settings'); 0`);
+    await t.until(`document.querySelector('[data-folder=exports] .set-gone')`);
+
+    // Putting back the standard settings forgets them all, and deletes nothing
+    await t.click('Put back the standard settings…');
+    await t.click('Put back');
+    await t.until(`document.querySelectorAll('.set-path.muted').length === 5`);
+    const s = JSON.parse(fs.readFileSync(path.join(t.dir, 'user', 'settings.json'), 'utf8'));
+    assert.deepStrictEqual([s.folders, s.backupDir, fs.readdirSync(dirs.copies).length], [{}, undefined, 1]);
+  },
+
+  async 'starting as chosen in the settings'(t) {
+    await ready(t);
+    const look = `[FT.app.current, FT.app.view, FT.Sidebar.st.list, document.body.classList.contains('no-side'), document.body.classList.contains('side-left')]`;
+    assert.deepStrictEqual(await t.js(look), ['I1', 'timeline', 'bookmarks', true, true]);
+    assert.strictEqual(Math.round(t.win.webContents.getZoomFactor() * 100), 125);
+    const restart = async () => { const loaded = new Promise(done => t.win.webContents.once('did-finish-load', done)); t.win.webContents.reload(); await loaded; };
+    // The primary individual, unless it is to be the last person
+    await t.js(`FT.app.go('I19', 'family'); 0`);
+    await restart();
+    await ready(t);
+    assert.deepStrictEqual((await t.js(look)).slice(0, 2), ['I1', 'timeline']);
+    await t.js(`FT.app.go('I19'); FT.Prefs.set('startWith', 'last')`);
+    await restart();
+    await ready(t);
+    assert.strictEqual(await t.js(`FT.app.current`), 'I19');
+    // Without the last tree: the list of recent files
+    await t.js(`FT.Prefs.set('openLast', false)`);
+    await restart();
+    await t.until(`document.querySelector('#main').textContent.includes('test-tree.ged')`);
+    assert.strictEqual(await t.js(`!!FT.app.tree`), false);
+    // The settings can be opened without a tree, on every tab
+    await t.js(`FT.app.command('settings'); 0`);
+    for (const tab of ['Program', 'Folders', 'General', 'Display']) await t.click(tab);
+    await t.click('Done');
+  },
+
+  async 'a settings file that is damaged'(t) {
+    await t.until(`document.querySelector('.overlay')`);
+    assert.match(await t.js(`document.querySelector('.overlay').textContent`), /settings file was damaged/);
+    await t.click('OK');
+    const user = path.join(t.dir, 'user');
+    assert.strictEqual(fs.readdirSync(user).filter(f => f.startsWith('settings (damaged')).length, 1);
+    await t.js(`FT.Prefs.set('capitals', true)`);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(user, 'settings.json'), 'utf8')).prefs.capitals, true);
+    // Nor can a wrong value get in
+    assert.match(await t.js(`FT.Storage.setSetting('capitals', 'x')`), /can't be chosen/);
+    // A change that can't be saved says so
+    const real = fs.renameSync;
+    fs.renameSync = () => { throw new Error('disk full'); };
+    try { assert.match(await t.js(`FT.Prefs.set('capitals', false)`), /could not be saved/); } finally { fs.renameSync = real; }
+  },
+
+  async 'dates typed in numbers'(t) {
+    await ready(t);
+    const birth = `FT.app.tree.birth(FT.app.tree.person('I1')).date`, box = '#main table.edit input[placeholder^="e.g."]';
+    const buttons = `[...document.querySelectorAll('.hint.ask button')].map(b => b.textContent)`;
+    await editInline(t);
+    await t.type(box, '');
+    await t.js(`{ const x = document.querySelector('${box}'); x.focus(); x.value = '5/10/1959'; x.dispatchEvent(new Event('input', { bubbles: true })); 0 }`);
+    assert.deepStrictEqual(await t.js(buttons), ['5 Oct 1959', '10 May 1959', 'As typed']);
+
+    // It can't be saved, in any way, until that is answered
+    for (const save of [() => t.click('Save changes'), () => t.js(`FT.app.command('save'); 0`)]) {
+      await save();
+      assert.deepStrictEqual(await t.js(`[!!document.querySelector('${box}'), ${birth}, /Choose which date/.test(document.querySelector('.toast').textContent)]`), [true, '28 SEP 1962', true]);
+      await t.js(`document.querySelector('.toast').remove()`);
+    }
+    await t.click('10 May 1959');
+    assert.deepStrictEqual(await t.js(buttons), []);
+    await t.click('Save changes');
+    await t.until(`${birth} === '10 MAY 1959'`);
+
+    // Kept as it was typed. Afterwards it stays like that, whatever the settings say, as nobody has typed it again.
+    await editInline(t);
+    await t.js(`{ const x = document.querySelector('${box}'); x.focus(); x.value = '5/10/1959'; x.dispatchEvent(new Event('input', { bubbles: true })); 0 }`);
+    await t.click('As typed');
+    await t.click('Save changes');
+    await t.until(`${birth} === '5/10/1959'`);
+    await t.js(`FT.Prefs.set('typedDates', 'mdy').then(() => FT.Prefs.set('dateFormat', 'dmy-long'))`);
+    await editInline(t);
+    await t.type(GIVEN, 'Typed');
+    await t.js(`document.querySelector('${box}').focus(); document.querySelector('${GIVEN}').focus(); 0`);
+    await t.click('Save changes');
+    await t.until(`${given} === 'Typed'`);
+    assert.strictEqual(await t.js(birth), '5/10/1959');
+
+    // Typed now, it is read the chosen way without a question
+    await editInline(t);
+    await t.js(`{ const x = document.querySelector('${box}'); x.focus(); x.value = '6/10/1959'; x.dispatchEvent(new Event('input', { bubbles: true })); 0 }`);
+    assert.deepStrictEqual(await t.js(`[${buttons}, document.querySelector('${box}').parentNode.querySelector('.hint').textContent]`), [[], '= 10 June 1959']);
+    await t.click('Save changes');
+    await t.until(`${birth} === '10 JUN 1959'`);
+  },
 };
+
+module.exports['starting as chosen in the settings'].settings = { prefs: { startView: 'timeline', sideStart: 'bookmarks', namesAtStart: 'closed', sideList: 'left', textSize: 125, capitals: 'nonsense' } };
+module.exports['a settings file that is damaged'].settings = '{ "recent": [';

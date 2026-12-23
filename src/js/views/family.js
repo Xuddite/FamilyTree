@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, clear, SEX_MARK } = FT.UI;
+  const { h, clear, nameText, numberMark, SEX_MARK } = FT.UI;
 
   function render(app, el) {
     const t = app.tree;
@@ -52,7 +52,7 @@
       },
       oncontextmenu: (e) => { e.preventDefault(); FT.UI.personMenu(app, x.id, e.clientX, e.clientY); },
     });
-    const goBtn = (x, mark) => h('button.fam-go', { title: 'Show ' + t.displayName(x) + ' and their family', onclick: () => app.go(x.id) }, mark);
+    const goBtn = (x, mark) => h('button.fam-go', { title: 'Show ' + nameText(t, x) + ' and their family', onclick: () => app.go(x.id) }, mark);
     const box = (x, more) => h('div.fam-box.sex-' + x.sex, pick(x), nameOf(app, x), h('span.years', t.lifespan(x)), more);
 
     // ---- the person, and their parents to the right
@@ -67,7 +67,7 @@
       h('div.fam-parents', parent(pf && pf.father, 'husband'), parent(pf && pf.mother, 'wife')),
       h('div.fam-under',
         pf && FT.V.pediLabel(pf.pedi) ? h('span.tagpill', FT.V.pediLabel(pf.pedi)) : null,
-        pf ? pf.added.map(a => h('span.fam-added', pick(a.parent), h('span.muted', FT.V.addedParentLabel(app, a) + ': '), t.displayName(a.parent))) : null,
+        pf ? pf.added.map(a => h('span.fam-added', pick(a.parent), h('span.muted', FT.V.addedParentLabel(app, a) + ': '), nameText(t, a.parent))) : null,
         sets.length > 1 ? h('button.btn.small', { title: 'Show the other set of parents', onclick: () => { app.parentChoice[pid] = sets[(at + 1) % sets.length].fam; app.render(); } }, `Other parents (${at + 1} of ${sets.length})`) : null,
         h('button.btn.small', { onclick: () => app.addParents(pid) }, '+ Parents')));
 
@@ -104,7 +104,7 @@
           kids.appendChild(h('div.fam-notes', fam.notes.map(x => h('div.notes-text', x)), evNotes.map(x => h('div.notes-text', h('span.lbl', x.label + ' note: '), x.text))));
         }
       }
-      kids.appendChild(h('div.view-head', h('h2', 'Children ', h('span.muted', '(' + list.length + ')'), fams.length > 1 ? h('span.muted', ' with ' + (spouse ? t.displayName(spouse) : 'unknown')) : null),
+      kids.appendChild(h('div.view-head', h('h2', 'Children ', h('span.muted', '(' + list.length + ')'), fams.length > 1 ? h('span.muted', ' with ' + (spouse ? nameText(t, spouse) : 'unknown')) : null),
         h('div.tools',
           list.length > 1 ? h('button.btn.small', { onclick: () => t.sortChildrenByBirth(fid), title: 'Put the children in order of birth' }, 'Sort by birth') : null,
           h('button.btn.small', { onclick: () => fam ? app.addChildToFamily(fid) : app.addChildTo(pid) }, '+ Add child'))));
@@ -144,7 +144,7 @@
   }
 
   function nameOf(app, p) {
-    return h('span.fam-name', SEX_MARK[p.sex] ? h('span.sexmark.' + p.sex, SEX_MARK[p.sex] + ' ') : null, app.tree.displayName(p),
+    return h('span.fam-name', SEX_MARK[p.sex] ? h('span.sexmark.' + p.sex, SEX_MARK[p.sex] + ' ') : null, nameText(app.tree, p), numberMark(p),
       app.tree.meta.homePerson === p.id ? h('span.home-star', { title: 'Primary individual' }, ' ★') : null);
   }
   function ageAt(t, pid, e) {
@@ -170,15 +170,15 @@
     const nSources = FT.Sources.count(t, p.id);
     return h('div.card.sex-' + p.sex,
       photo ? h('button.card-photo', { title: 'Main photo: click to see it', onclick: () => app.viewPhoto(p.id, photo.id) }, FT.V.photoImg(app, photo.rec, 'avatar-img')) : null,
-      h('div.name', t.displayName(p), h('span.years', '  ' + [t.lifespan(p), p.id].filter(Boolean).join(' · ')),
+      h('div.name', nameText(t, p), numberMark(p, true), h('span.years', '  ' + [t.lifespan(p), p.id].filter(Boolean).join(' · ')),
         p.private ? h('span.tagpill', 'private') : null),
       h('div.fam-facts',
         h('table.facts', line(shortLabel(b, 'Birth'), b),
-          weddings.slice(0, 2).map(({ m, sf }) => line('Marriage', m, [age(m), weddings.length > 1 && sf.spouse ? h('span.muted', ' · ' + t.displayName(sf.spouse)) : null])),
+          weddings.slice(0, 2).map(({ m, sf }) => line('Marriage', m, [age(m), weddings.length > 1 && sf.spouse ? h('span.muted', ' · ' + nameText(t, sf.spouse)) : null])),
           line(shortLabel(d, 'Death'), d, age(d))),
         h('table.facts',
-          h('tr', h('th', 'Father'), h('td', pf && pf.father ? t.displayName(pf.father) : h('span.muted', 'not recorded'))),
-          h('tr', h('th', 'Mother'), h('td', pf && pf.mother ? t.displayName(pf.mother) : h('span.muted', 'not recorded'))),
+          h('tr', h('th', 'Father'), h('td', pf && pf.father ? nameText(t, pf.father) : h('span.muted', 'not recorded'))),
+          h('tr', h('th', 'Mother'), h('td', pf && pf.mother ? nameText(t, pf.mother) : h('span.muted', 'not recorded'))),
           h('tr', h('th', ''), h('td.muted', [p.notes.length ? p.notes.length + ' note' + (p.notes.length > 1 ? 's' : '') : '', nSources ? nSources + ' source' + (nSources > 1 ? 's' : '') : '', weddings.length > 2 ? 'married ' + weddings.length + ' times' : ''].filter(Boolean).join(' · '))))),
       h('div.card-tools',
         h('button.btn.small', { onclick: () => app.editPerson(p.id) }, 'Edit…'),

@@ -4,6 +4,39 @@
   const FT = root.FT;
   const { fold, soundex } = FT;
 
+  // ---------- names on the screen ----------
+  /* How people's names are shown, as chosen in the settings: capitals, nicknames, and a number after them. Everything on the
+   * screen uses these. tree.displayName gives the name as it is in the tree, for undo labels, searching and exports. */
+  const shown = () => FT.Prefs.values;
+  function nickOf(p, n) {
+    const how = shown().nicknames, nick = how === 'none' ? '' : ((p.nicks || [])[0] || '').trim().replace(/^["'“”‘(]+|["'“”’)]+$/g, '');
+    if (!nick || ` ${fold(n.given).replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${fold(nick)} `)) return ''; // already part of the given names
+    return how === 'quotes' ? '“' + nick + '”' : '(' + nick + ')';
+  }
+  /** "Thomas (Tom) HARTLEY III" */
+  function nameText(tree, p) {
+    if (typeof p === 'string') p = tree.person(p);
+    if (!p) return '';
+    const n = tree.primaryName(p);
+    return FT.formatName(n, { capitals: shown().capitals, nick: nickOf(p, n) }) || '(no name)';
+  }
+  /** For lists sorted by surname: "HARTLEY, Thomas (Tom) III" */
+  function listName(tree, p) {
+    const n = tree.primaryName(p);
+    return [surnameText(n.surname), [n.given, nickOf(p, n), n.suffix].filter(Boolean).join(' ')].filter(Boolean).join(', ') || '(no name)';
+  }
+  function surnameText(surname) { return shown().capitals ? FT.capitals(surname || '') : surname || ''; }
+  /** One of someone's other names */
+  function otherName(n) { return FT.formatName(n, { capitals: shown().capitals }); }
+  /** As tree.ownerName: a person, couple or source */
+  function ownerText(tree, id) { return tree.ownerName(id, (x) => nameText(tree, x)); }
+  /** The number shown after a name: " [I12]", or ''. hasId: the person's ID is already shown there */
+  function numberText(p, hasId) {
+    const key = shown().number;
+    return p && key !== 'none' && p[key] && !(hasId && key === 'id') ? ' [' + p[key] + ']' : '';
+  }
+  function numberMark(p, hasId) { const n = numberText(p, hasId); return n ? h('span.num-after', n) : null; }
+
   /** h('div.card.sex-M', {onclick}, child, 'text', [more]) */
   function h(sel, attrs, ...kids) {
     const m = /^([a-z0-9]+)?((?:[.#][\w-]+)*)$/i.exec(sel) || [];
@@ -58,12 +91,13 @@
     if (!p) return h('span.muted', opts.blank || '—');
     const isHome = app.tree.meta.homePerson === p.id;
     const a = h('a.plink', {
-      href: '#', title: 'Go to ' + app.tree.displayName(p) + ' (right-click for more)',
+      href: '#', title: 'Go to ' + nameText(app.tree, p) + ' (right-click for more)',
       onclick: (e) => { e.preventDefault(); app.go(p.id, opts.view); },
       oncontextmenu: (e) => { e.preventDefault(); personMenu(app, p.id, e.clientX, e.clientY); },
-    }, app.tree.displayName(p));
+    }, nameText(app.tree, p));
     const out = [a];
     if (opts.sex !== false && SEX_MARK[p.sex]) out.unshift(h('span.sexmark.' + p.sex, SEX_MARK[p.sex] + ' '));
+    out.push(numberMark(p));
     if (isHome && opts.star !== false) out.push(h('span.home-star', { title: 'Primary individual' }, ' ★'));
     if (opts.years !== false) { const y = app.tree.lifespan(p); if (y) out.push(' ', h('span.years', y)); }
     return h('span', out);
@@ -112,7 +146,7 @@
     if (!p) return;
     const bm = t.data.bookmarks.includes(pid);
     menu([
-      { label: 'Go to ' + t.displayName(p), action: () => app.go(pid) },
+      { label: 'Go to ' + nameText(t, p), action: () => app.go(pid) },
       { label: 'Edit…', sub: 'F2', action: () => app.editPerson(pid) },
       '-',
       { label: 'Family', action: () => app.go(pid, 'family') },
@@ -263,7 +297,7 @@
         if (!results.length) list.appendChild(h('div.item.muted', 'Nobody matches. Use "New person" to add them.'));
         results.forEach((p, i) => {
           list.appendChild(h('div.item' + (i === active ? '.active' : ''), { onclick: () => d.close({ id: p.id }) },
-            h('span', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || '·'), ' ', app.tree.displayName(p)),
+            h('span', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || '·'), ' ', nameText(app.tree, p), numberMark(p, true)),
             h('span.sub', [app.tree.lifespan(p), p.id].filter(Boolean).join(' · '))));
         });
       };
@@ -281,5 +315,5 @@
     });
   }
 
-  FT.UI = { h, act, svg, clear, append, personLink, menu, closeMenu, personMenu, dialog, confirm, choose, toast, soundex, fold, byName, byLife, findPeople, pickPerson, SEX_MARK };
+  FT.UI = { nameText, listName, surnameText, otherName, ownerText, numberText, numberMark, h, act, svg, clear, append, personLink, menu, closeMenu, personMenu, dialog, confirm, choose, toast, soundex, fold, byName, byLife, findPeople, pickPerson, SEX_MARK };
 })(window);

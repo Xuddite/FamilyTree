@@ -75,11 +75,18 @@ test('what isn\'t filled in is left out, and what can\'t be understood finds nob
   assert.deepStrictEqual(find(t, [cond('name', 'contains', ' ')]), []);
   same(t, find(t, [men, cond('name', 'contains', ''), cond('birthDate', 'between', '1850', '')]), p => p.sex === 'M');
   assert.deepStrictEqual(find(t, [men, cond('nonsense', 'is', 'x'), cond('sex', 'before', '1850'), cond('toString', 'is', 'x')]), find(t, [men]));
-  for (const typed of ['5/10/1959', 'long ago', '12 May', 'before 1850']) {
+  for (const typed of ['long ago', '12 May', 'before 1850']) {
     const r = Search.prepare(t, { all: false, conds: [men, cond('birthDate', 'before', typed)] });
     assert.ok(!r.problems[0] && /year or a date/.test(r.problems[1]), typed);
     assert.ok(!t.people().some(r.test));
   }
+  // Numbers that could be two dates, unless the settings say which way round they are typed
+  const unsure = () => Search.prepare(t, { all: true, conds: [cond('birthDate', 'before', '5/10/1959')] }).problems[0];
+  assert.match(unsure(), /5 Oct 1959 or 10 May 1959/);
+  Dates.setTyped('mdy');
+  assert.ok(!unsure());
+  assert.deepStrictEqual(find(t, [cond('birthDate', 'before', '5/10/1959')]), find(t, [cond('birthDate', 'before', '10 May 1959')]));
+  Dates.setTyped('ask');
 });
 
 test('names, places and other text', () => {

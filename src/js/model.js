@@ -201,11 +201,12 @@
       if (id && id.ref) return ((this.citedPart(id.ref) || {}).citations || [])[id.index] || null;
       return this.person(id) || this.family(id) || this.source(id);
     }
-    ownerName(id) {
+    /** say: how to write a person's name, if not as displayName does */
+    ownerName(id, say) {
       if (id && id.ref) return 'this entry';
-      const f = this.family(id);
-      if (f) return [f.husband, f.wife].filter(Boolean).map(x => this.displayName(x)).join(' & ') || 'this family';
-      return this.person(id) ? this.displayName(id) : this.source(id) ? this.sourceTitle(id) : '';
+      const f = this.family(id), name = say || ((x) => this.displayName(x));
+      if (f) return [f.husband, f.wife].filter(Boolean).map(name).join(' & ') || 'this family';
+      return this.person(id) ? name(id) : this.source(id) ? this.sourceTitle(id) : '';
     }
     personIds() { return Object.keys(this.data.people).sort(byIdNum); }
     familyIds() { return Object.keys(this.data.families).sort(byIdNum); }
@@ -214,7 +215,8 @@
 
     primaryName(p) { return (p && p.names && p.names.find(n => n.type === 'birth')) || (p && p.names && p.names[0]) || { given: '', surname: '' }; }
 
-    /** "Thomas Edward Hartley III" (or "Lam Mei-ling" for a surname-first name) */
+    /** "Thomas Edward Hartley III" (or "Lam Mei-ling" for a surname-first name). As it is in the tree, for undo labels,
+     * searching and exports: the screens use nameText in ui.js, which follows the settings. */
     displayName(p) {
       if (typeof p === 'string') p = this.person(p);
       if (!p) return '';
@@ -1519,16 +1521,29 @@
   /**
    * One name as text. Western order "Thomas Edward Hartley III"; with surnameFirst "Lam Mei-ling",
    * and "林美玲" (no space) when both parts are written in CJK characters.
+   * how: only for showing it on screen (see nameText in ui.js): { capitals: surname in capitals, nick: goes after the given names }
    */
-  function formatName(n) {
+  function formatName(n, how) {
     if (!n) return '';
-    const given = (n.given || '').trim(), surname = (n.surname || '').trim();
+    const given = [n.given, how && how.nick].map(x => (x || '').trim()).filter(Boolean).join(' ');
+    const surname = how && how.capitals ? capitals((n.surname || '').trim()) : (n.surname || '').trim();
     let core;
     if (n.surnameFirst) {
       const tight = given && surname && CJK.test(surname.slice(-2)) && CJK.test(given.slice(0, 2));
       core = [surname, given].filter(Boolean).join(tight ? '' : ' ');
     } else core = [given, surname].filter(Boolean).join(' ');
     return [n.prefix, core, n.suffix].map(x => (x || '').trim()).filter(Boolean).join(' ');
+  }
+
+  /** A surname in capitals, as family historians write them: "HARTLEY", "McDONALD", "van der BERG", "O'BRIEN". */
+  function capitals(surname) {
+    const mixed = /\p{Lu}/u.test(surname); // "van der Berg", but not "smith", where the small letters mean nothing
+    return surname.replace(/[\p{L}\p{M}]+/gu, (word, at) => {
+      const start = /^(Mc|Mac|Fitz)(?=\p{Lu})/u.exec(word);
+      if (start) return start[1] + word.slice(start[1].length).toUpperCase();
+      const small = mixed && (at === 0 || /\s/.test(surname[at - 1])) ? /^\p{Ll}+/u.exec(word) : null; // van, der; the h of "hUiginn"
+      return small ? small[0] + word.slice(small[0].length).toUpperCase() : word.toUpperCase();
+    });
   }
 
   const isCjk = (s) => CJK.test(s || '');
@@ -1610,7 +1625,7 @@
     return true;
   }
 
-  const api = { program, MAX_AGE, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, clean, fold, soundex, rawBlocks, joinRaw, dropRaw, relinkRaw, sameContent };
+  const api = { program, MAX_AGE, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, capitals, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, clean, fold, soundex, rawBlocks, joinRaw, dropRaw, relinkRaw, sameContent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

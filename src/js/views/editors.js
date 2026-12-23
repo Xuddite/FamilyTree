@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, clear, dialog } = FT.UI;
+  const { h, clear, dialog, nameText } = FT.UI;
   const Dates = FT.Dates;
 
   function placesList(app) {
@@ -14,24 +14,59 @@
     return dl;
   }
 
-  /** A date box that tidies what you type and shows how it was understood. */
-  function dateInput(value) {
-    const inp = h('input.f', { type: 'text', value: Dates.display(value || ''), placeholder: 'e.g. 17 Sep 1947, abt 1850' });
+  /** A date box that tidies what you type and shows how it was understood. value: the date as it is stored.
+   * One like 5/10/1959 could be two dates: it asks which (see typedDates in settings.js), and the form can't be saved until that
+   * is answered. asking: value is one of those, typed before the box was drawn again. */
+  function dateInput(value, asking, placeholder) {
+    // Text whose meaning is known: what was in the box to start with, so a date nobody touches never changes, and what was chosen since
+    const known = new Map();
+    const start = (v) => { const text = Dates.display(v || ''); if (!asking) known.set(text.trim(), v || ''); return text; };
+    const inp = h('input.f', { type: 'text', value: start(value), placeholder: placeholder || 'e.g. ' + Dates.display('17 SEP 1947') + ', abt 1850' });
     const hint = h('div.hint');
+    const read = () => { const v = inp.value.trim(); return known.has(v) ? { date: known.get(v), ask: null } : Dates.read(v); };
+    const put = (text, date) => {
+      known.set(text.trim(), date);
+      inp.value = text;
+      for (const ev of ['input', 'change']) inp.dispatchEvent(new Event(ev, { bubbles: true }));
+      inp.focus();
+    };
+    const say = (...what) => { clear(hint).append(...what); };
+    let last = null; // drawn for this text: the buttons must stay put while they are being clicked
     const update = () => {
-      const v = inp.value.trim();
-      const p = Dates.parse(v);
-      inp.classList.toggle('bad', p.kind === 'text' || !p.valid);
-      hint.classList.toggle('bad', p.kind === 'text' || !p.valid);
-      if (!v) hint.textContent = '';
-      else if (p.kind === 'text') hint.textContent = 'Not a recognised date — will be kept as text';
-      else if (!p.valid) hint.textContent = 'That day does not exist in that month';
-      else hint.textContent = Dates.display(v) === v ? '' : '= ' + Dates.display(v);
+      const v = inp.value.trim(), r = read(), p = Dates.parse(r.date), state = v + '|' + r.date + '|' + !!r.ask;
+      if (state === last) return;
+      last = state;
+      const bad = !!r.ask || p.kind === 'text' || !p.valid;
+      inp.classList.toggle('bad', bad);
+      hint.classList.toggle('bad', bad);
+      hint.classList.toggle('ask', !!r.ask);
+      const shown = Dates.display(r.date);
+      if (r.ask) {
+        say('Which date is it?', h('div', r.ask.map(d => h('button.btn.small', { type: 'button', onclick: () => put(Dates.display(d), d) }, Dates.display(d))),
+          h('button.btn.small', { type: 'button', title: 'Keep it as text. It will not count as a date.', onclick: () => put(v, v) }, 'As typed')));
+      } else if (!v) say('');
+      else if (p.kind === 'text') say('Not a recognised date — will be kept as text');
+      else if (!p.valid) say('That day does not exist in that month');
+      else say(shown === v ? '' : '= ' + shown);
     };
     inp.addEventListener('input', update);
-    inp.addEventListener('blur', () => { const p = Dates.parse(inp.value); if (p.kind !== 'text' && p.kind !== 'empty') inp.value = Dates.display(inp.value); update(); });
+    inp.addEventListener('blur', () => {
+      const r = read(), p = Dates.parse(r.date), text = Dates.display(r.date);
+      if (!r.ask && p.kind !== 'text' && p.kind !== 'empty') { known.set(text.trim(), r.date); inp.value = text; }
+      update();
+    });
     update();
-    return { inp, hint, el: h('div', inp, hint), get: () => Dates.normalize(inp.value) };
+    return { inp, hint, el: h('div', inp, hint), get: () => Dates.normalize(read().date), asks: () => !!read().ask,
+      set: (v) => { inp.value = start(v); update(); } };
+  }
+
+  /** Before a form is saved: is there a date in it that could be two dates, still to be answered? Then say so and go to it. */
+  function unansweredDate(el) {
+    const at = [...el.querySelectorAll('.hint.ask')].find(x => x.offsetParent);
+    if (!at) return false;
+    FT.UI.toast('Choose which date is meant first', true);
+    at.querySelector('button').focus();
+    return true;
   }
 
   /** The items typed in a comma-separated box. Items that were there before and have a comma of their own
@@ -68,10 +103,8 @@
         const kind = h('input.f', { type: 'text', value: r.kind || '', placeholder: 'What kind of event?', style: { marginTop: '3px', display: r.type === 'EVEN' || r.type === 'FACT' ? '' : 'none' } });
         sel.addEventListener('change', () => { r.type = sel.value; kind.style.display = r.type === 'EVEN' || r.type === 'FACT' ? '' : 'none'; });
         kind.addEventListener('input', () => { r.kind = kind.value; });
-        const d = dateInput(r.date);
-        d.inp.addEventListener('input', () => { r.date = d.inp.value; });
-        d.inp.addEventListener('change', () => { r.date = d.inp.value; });
-        d.inp.addEventListener('blur', () => { r.date = d.inp.value; });
+        const d = dateInput(r.date, r.dateAsks);
+        for (const ev of ['input', 'change', 'blur']) d.inp.addEventListener(ev, () => { r.date = d.get(); r.dateAsks = d.asks(); });
         const place = h('input.f', { type: 'text', value: r.place || '', list: 'ft-places', placeholder: 'Town, County, Country' });
         place.addEventListener('input', () => { r.place = place.value; });
         const value = h('input.f', { type: 'text', value: r.value || '', placeholder: { OCCU: 'Occupation', RESI: 'Address', EDUC: 'School', RELI: 'Religion', TITL: 'Title' }[r.type] || 'Details' });
@@ -86,8 +119,8 @@
         const noteRow = h('tr.note-row', { style: { display: r.note ? '' : 'none' } }, h('td', { colspan: '5' }, note));
         note.addEventListener('input', () => { r.note = note.value; });
         // Rarely needed: where it goes in the order, and whether it is private
-        const sort = dateInput(r.sortDate);
-        for (const ev of ['input', 'change', 'blur']) sort.inp.addEventListener(ev, () => { r.sortDate = sort.inp.value; });
+        const sort = dateInput(r.sortDate, r.sortAsks);
+        for (const ev of ['input', 'change', 'blur']) sort.inp.addEventListener(ev, () => { r.sortDate = sort.get(); r.sortAsks = sort.asks(); });
         sort.el.style.width = '200px';
         const priv = h('input', { type: 'checkbox', checked: !!r.private, onchange: () => { r.private = priv.checked; } });
         const moreRow = h('tr.note-row.more-row', { style: { display: r.sortDate || r.private ? '' : 'none' } }, h('td', { colspan: '5' },
@@ -316,12 +349,12 @@
       const form = buildForm(app, person, opts.defaults);
       const original = JSON.stringify(form.getFields());
       return new Promise((resolve) => {
-        const finish = (close) => close(!person || entry.changed() ? form.getFields() : null);
-        const entry = app.addForm({ what: person ? t.displayName(person) : 'the new person', changed: () => JSON.stringify(form.getFields()) !== original,
+        const finish = (close) => FT.unansweredDate(form.el) || close(!person || entry.changed() ? form.getFields() : null);
+        const entry = app.addForm({ what: person ? nameText(t, person) : 'the new person', changed: () => JSON.stringify(form.getFields()) !== original,
           save: () => finish(d.close), discard: () => d.close(null) });
         const cancel = async (close) => { if (await okToDiscard(entry)) close(null); };
         const d = dialog({
-          title: opts.title || (person ? 'Edit ' + t.displayName(person) : 'New person'),
+          title: opts.title || (person ? 'Edit ' + nameText(t, person) : 'New person'),
           onClose: (r) => { app.removeForm(entry); resolve(r || null); },
           onEnter: finish,
           cancel,
@@ -359,7 +392,7 @@
           const id = role === 'husband' ? husband : wife;
           const label = id ? t.spouseLabel(t.person(id)) : 'Spouse';
           spouseWrap.appendChild(h('div.form-row',
-            h('label.lab', label), id ? h('span', { style: { minWidth: '260px' } }, t.displayName(id), ' ', h('span.years', t.lifespan(id))) : h('span.muted', { style: { minWidth: '260px' } }, 'none'),
+            h('label.lab', label), id ? h('span', { style: { minWidth: '260px' } }, nameText(t, id), ' ', h('span.years', t.lifespan(id))) : h('span.muted', { style: { minWidth: '260px' } }, 'none'),
             h('button.btn.small', { type: 'button', onclick: async () => {
               const r = await FT.UI.pickPerson(app, { title: 'Choose the ' + label.toLowerCase(), allowNew: false, exclude: [husband, wife, ...kids.map(k => k.id)].filter(Boolean) });
               if (r && r.id) { if (role === 'husband') husband = r.id; else wife = r.id; drawSpouses(); }
@@ -375,7 +408,7 @@
           sel.addEventListener('change', () => { k.pedi = sel.value; });
           kidsWrap.appendChild(h('div.form-row',
             h('span', { style: { width: '2em' }, class: 'muted' }, (i + 1) + '.'),
-            h('span', { style: { minWidth: '280px' } }, t.displayName(k.id), ' ', h('span.years', t.lifespan(k.id))),
+            h('span', { style: { minWidth: '280px' } }, nameText(t, k.id), ' ', h('span.years', t.lifespan(k.id))),
             sel,
             h('button.iconbtn', { type: 'button', title: 'Move up', disabled: i === 0, onclick: () => { kids.splice(i - 1, 0, kids.splice(i, 1)[0]); drawKids(); } }, '▲'),
             h('button.iconbtn', { type: 'button', title: 'Move down', disabled: i === kids.length - 1, onclick: () => { kids.splice(i + 1, 0, kids.splice(i, 1)[0]); drawKids(); } }, '▼'),
@@ -390,6 +423,7 @@
       const fields = () => ({ events: evs.get(), notes: notes.get(), notMarried: notMarried.checked, private: priv.checked, husband, wife, children: kids });
       return new Promise((resolve) => {
         const finish = (close) => {
+          if (FT.unansweredDate(evs.el)) return;
           if (!husband && !wife && !kids.length) {
             FT.UI.toast('A family needs at least one person. Use "Delete family" instead.', true);
             return;
@@ -402,7 +436,7 @@
         const entry = app.addForm({ what: 'this family', changed: () => JSON.stringify(fields()) !== original, save: () => finish(d.close), discard: () => d.close(null) });
         const cancel = async (close) => { if (await okToDiscard(entry)) close(null); };
         const d = dialog({
-          title: 'Edit family: ' + [husband, wife].filter(Boolean).map(id => t.displayName(id)).join(' & '),
+          title: 'Edit family: ' + [husband, wife].filter(Boolean).map(id => nameText(t, id)).join(' & '),
           onClose: (r) => { app.removeForm(entry); resolve(r || null); }, onEnter: finish, cancel,
           buttons: [
             { label: 'Delete family…', danger: true, left: true, action: async (close) => {
@@ -425,6 +459,8 @@
     },
   };
 
+  FT.dateInput = dateInput;
+  FT.unansweredDate = unansweredDate;
   FT.PersonEditor = PersonEditor;
   FT.FamilyEditor = FamilyEditor;
 })(window);

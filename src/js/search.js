@@ -96,9 +96,11 @@
   const ABOUT = 5 * 365.25; // days: how far off an "about" date may be, when dates that might fit are wanted
   /** What to look for between, as [first, last] day; { problem } if what was typed isn't a date */
   function wantedDays(op, a, b) {
-    const read = (s) => { const d = Dates.span(s); return d && isFinite(d[0]) && isFinite(d[1]) ? d : null; };
+    const either = [a, op === 'between' ? b : a].map(s => Dates.read(s).ask).find(Boolean);
+    if (either) return { problem: `Is that ${either.map(d => Dates.display(d)).join(' or ')}? Type the month as a word` };
+    const read = (s) => { const d = Dates.span(Dates.read(s).date); return d && isFinite(d[0]) && isFinite(d[1]) ? d : null; };
     const x = read(a), y = op === 'between' ? read(b) : x;
-    if (!x || !y) return { problem: 'Type a year or a date, such as 1850 or 5 Mar 1850' };
+    if (!x || !y) return { problem: 'Type a year or a date, such as 1850 or ' + Dates.display('5 MAR 1850') };
     return op === 'before' ? [-Infinity, x[0] - 1] : op === 'after' ? [x[1] + 1, Infinity] : [Math.min(x[0], y[0]), Math.max(x[1], y[1])];
   }
 
@@ -158,7 +160,7 @@
   /** A search in words: "Birth date is before 1850, and Death date is blank" */
   function describe(query) {
     const parts = ((query && query.conds) || []).filter(c => !compile(null, c).empty).map(c => {
-      const f = FIELDS[c.field], say = (v) => (f.choices ? (f.choices.find(([k]) => k === v) || [0, v])[1] : f.kind === 'date' ? Dates.display(v) : f.kind === 'name' || f.kind === 'text' ? '“' + v.trim() + '”' : v);
+      const f = FIELDS[c.field], say = (v) => (f.choices ? (f.choices.find(([k]) => k === v) || [0, v])[1] : f.kind === 'date' ? Dates.display(Dates.read(v).date) : f.kind === 'name' || f.kind === 'text' ? '“' + v.trim() + '”' : v);
       return f.label + (f.kind === 'yesno' ? ': ' : ' ') + OPS[f.kind][c.op] + (boxes(c.op) ? ' ' + say(c.a) : '') + (boxes(c.op) > 1 ? ' and ' + say(c.b) : '');
     });
     return parts.join(query && query.all === false ? ', or ' : ', and ');

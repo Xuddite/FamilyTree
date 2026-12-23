@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, act, clear, SEX_MARK } = FT.UI;
+  const { h, act, clear, nameText, SEX_MARK } = FT.UI;
   const Dates = FT.Dates;
 
   const MIN_W = 190, START_W = 290, KEY = 'ft.sidebar';
@@ -18,6 +18,9 @@
     build(app) {
       this.app = app;
       try { Object.assign(this.st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* start with the standard ones */ }
+      const { namesAtStart, sideStart } = FT.Prefs.values;
+      if (namesAtStart !== 'last') this.st.hidden = namesAtStart === 'closed';
+      if (sideStart !== 'last') this.st.list = sideStart;
       this.el = document.getElementById('side');
       this.search = h('input#sb-search', { type: 'search', placeholder: 'Find a person…  (Ctrl+F)', autocomplete: 'off' });
       this.search.addEventListener('input', () => this.draw());
@@ -37,11 +40,13 @@
       const grip = h('div.sb-grip', { role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': 'Width of the list of names',
         title: 'Drag to change the width · double-click for the standard width',
         onmousedown: (e) => this.drag(e), ondblclick: () => this.setWidth(START_W, true),
-        onkeydown: (e) => { const by = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (by) { e.preventDefault(); this.setWidth(this.width() + by, true); } } });
+        onkeydown: (e) => { const by = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (by) { e.preventDefault(); this.setWidth(this.width() + by * this.side(), true); } } });
       this.el.append(grip, h('div.sb-lists', this.tabs), this.search, h('div.sb-head', h('span', 'Name'), h('span', 'Born'), h('span', 'Died')), this.list, this.buildSummary());
       this.setWidth(this.st.w);
     },
 
+    /** 1 if the list is on the right, -1 on the left: which way its edge moves to make it wider */
+    side() { return FT.Prefs.values.sideList === 'left' ? -1 : 1; },
     save() { localStorage.setItem(KEY, JSON.stringify(this.st)); },
     /** The width used: what was chosen, as far as the window has room for it. */
     width() { return Math.max(MIN_W, Math.min(this.st.w, Math.round(root.innerWidth * 0.45))); },
@@ -56,7 +61,7 @@
       e.preventDefault();
       const x0 = e.clientX, w0 = this.width();
       document.body.classList.add('col-resizing');
-      const move = (ev) => this.setWidth(w0 + x0 - ev.clientX);
+      const move = (ev) => this.setWidth(w0 + (x0 - ev.clientX) * this.side());
       const up = () => {
         document.removeEventListener('mousemove', move);
         document.removeEventListener('mouseup', up);
@@ -107,7 +112,7 @@
       const row = (label, ...what) => h('tr', h('th', label), h('td', what));
       const count = (n, one, many) => (n ? n + ' ' + (n === 1 ? one : many || one + 's') : '');
       const events = FT.V.lifeEvents(t, p.id).map(({ e, fam }) => row(FT.eventLabel(e),
-        FT.happened(e) ? FT.V.eventText(e) : h('span.muted', 'not confirmed'), fam && fam.spouse ? h('span.muted', ' · with ' + t.displayName(fam.spouse)) : null));
+        FT.happened(e) ? FT.V.eventText(e) : h('span.muted', 'not confirmed'), fam && fam.spouse ? h('span.muted', ' · with ' + nameText(t, fam.spouse)) : null));
       const pf = t.parentSets(p.id)[0], sibs = t.siblingList(p.id).length;
       const family = [
         ...(pf ? [pf.father, pf.mother] : []).filter(Boolean).map(x => row(t.parentLabel(x), link(x))),
@@ -128,7 +133,7 @@
       const app = this.app, t = app.tree, mode = this.st.list, q = this.search.value.trim();
       for (const b of this.tabs) b.setAttribute('aria-pressed', String(b.dataset.list === mode));
       const ids = mode === 'all' ? null : (mode === 'recent' ? app.recentPeople || [] : t.data.bookmarks).filter(id => t.person(id));
-      const key = [t.edits, mode, q, ids].join('|');
+      const key = [t.edits, FT.Prefs.edits, mode, q, ids].join('|');
       const same = this.drawn && this.drawn.tree === t && this.drawn.key === key;
       if (!same) {
         const people = q ? FT.UI.findPeople(t, q) : mode === 'all' ? FT.UI.byName(t, t.people()) : ids.map(id => t.person(id));
@@ -152,12 +157,11 @@
     },
 
     row(p) {
-      const app = this.app, t = app.tree, n = t.sortName(p);
+      const app = this.app, t = app.tree;
       const year = (e) => { const y = e && Dates.year(e.date); return y ? Dates.yearText(y) : ''; };
-      const name = [n.surname, n.given].filter(Boolean).join(', ') || '(no name)';
-      return h('div.sb-row', { ...act(() => app.jumpTo(p.id)), role: 'option', tabindex: '-1', 'data-pid': p.id, title: [t.displayName(p), t.lifespan(p), p.id].filter(Boolean).join(' · '),
+      return h('div.sb-row', { ...act(() => app.jumpTo(p.id)), role: 'option', tabindex: '-1', 'data-pid': p.id, title: [nameText(t, p), t.lifespan(p), p.id].filter(Boolean).join(' · '),
         oncontextmenu: (e) => { e.preventDefault(); FT.UI.personMenu(app, p.id, e.clientX, e.clientY); } },
-      h('span.nm', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || ' '), name, t.meta.homePerson === p.id ? h('span.home-star', ' ★') : null),
+      h('span.nm', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || ' '), FT.UI.listName(t, p), FT.UI.numberMark(p), t.meta.homePerson === p.id ? h('span.home-star', ' ★') : null),
       h('span', year(t.birth(p))), h('span', year(t.death(p))));
     },
   };

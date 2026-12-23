@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, personLink } = FT.UI;
+  const { h, personLink, nameText, numberMark } = FT.UI;
 
   function render(app, el) {
     const t = app.tree;
@@ -15,7 +15,7 @@
     const tools = h('div.tools', h('span.muted', 'Generations'),
       [2, 3, 4, 6, 10, 99].map(n => h('button.btn.small' + (n === st.gens ? '.primary' : ''), { onclick: () => { st.gens = n; collapsed.clear(); app.saveViewState(); app.render(); } }, n === 99 ? 'All' : String(n))),
       h('button.btn.small', { onclick: () => { collapsed.clear(); app.render(); } }, 'Expand all'));
-    el.appendChild(h('div.view-head', h('h1', 'Descendants of ', t.displayName(pid)), tools));
+    el.appendChild(h('div.view-head', h('h1', 'Descendants of ', nameText(t, pid), numberMark(t.person(pid))), tools));
 
     function node(p, gen, via, tags) {
       const loop = seen.has(p.id);

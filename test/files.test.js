@@ -4,7 +4,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { decodeText, keepCopy, photoPath, windowPlace, writeDurably } = require('../src/files.js');
+const { decodeText, keepCopy, photoPath, readSettings, windowPlace, writeDurably } = require('../src/files.js');
+const Settings = require('../src/js/settings.js');
 const { Tree } = require('../src/js/model.js');
 const { readTreeFile } = require('../src/js/gedcom7.js');
 
@@ -65,4 +66,35 @@ test('the window opens where it was, unless that screen is gone', () => {
   assert.deepStrictEqual(windowPlace({ x: -8, y: -8, width: 1936, height: 1056 }, [main]), { x: -8, y: -8, width: 1936, height: 1056 });
   assert.deepStrictEqual(windowPlace({ x: 3000, y: 0, width: 2500, height: 1400 }, [main]), { width: 1920, height: 1040 });
   assert.deepStrictEqual(windowPlace(undefined, [main]), { width: 1360, height: 880 });
+});
+
+test('settings: none yet, as saved, and damaged', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-settings-')), file = path.join(dir, 'settings.json');
+  const fresh = { recent: [], prefs: {}, folders: {} };
+  try {
+    assert.deepStrictEqual(readSettings(file), { settings: fresh, problem: '' });
+    // From before there were settings, and with parts that make no sense
+    fs.writeFileSync(file, JSON.stringify({ recent: ['a.ged', 5], lastFile: 'a.ged', backupDir: 'E:\\Copies', prefs: [], folders: { trees: 'D:\\Trees', exports: 7 }, later: 1 }));
+    assert.deepStrictEqual(readSettings(file), { settings: { recent: ['a.ged'], lastFile: 'a.ged', backupDir: 'E:\\Copies', prefs: {}, folders: { trees: 'D:\\Trees' }, later: 1 }, problem: '' });
+    // Damaged: put aside, not lost
+    for (const text of ['{"recent": [', '', 'null', '[]']) {
+      fs.writeFileSync(file, text);
+      const r = readSettings(file);
+      assert.deepStrictEqual(r.settings, fresh);
+      const kept = fs.readdirSync(dir).filter(f => /^settings \(damaged .*\)\.json$/.test(f));
+      assert.ok(/damaged/.test(r.problem) && !fs.existsSync(file) && kept.length === 1, text);
+      assert.strictEqual(fs.readFileSync(path.join(dir, kept[0]), 'utf8'), text);
+      fs.rmSync(path.join(dir, kept[0]));
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('settings: only values that are allowed are used', () => {
+  const standard = Settings.tidy({});
+  for (const bad of [null, undefined, 'x', { capitals: 'yes', number: 'toString', textSize: 1000, keepBackups: 0, constructor: 1 }]) assert.deepStrictEqual(Settings.tidy(bad), standard);
+  for (const [key, s] of Object.entries(Settings.LIST)) {
+    assert.ok(Settings.valid(key, s.std), key);
+    for (const v of s.values) assert.strictEqual(Settings.tidy({ [key]: v })[key], v);
+  }
+  assert.ok(Settings.valid('textSize', 120) && !Settings.valid('textSize', 120.5) && !Settings.valid('toString', true));
 });

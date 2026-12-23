@@ -3,7 +3,7 @@
   'use strict';
   const FT = root.FT;
   FT.Views = FT.Views || {};
-  const { h } = FT.UI;
+  const { h, nameText } = FT.UI;
   const Dates = FT.Dates;
 
   /** An event's date, with its original wording if it has one: '24 Jun 1852 (“midsummer feast”)' */
@@ -86,7 +86,7 @@
     for (const id of parentIds) for (const a of t.addedParents(c.id, id)) if (!added.some(x => x.fam === a.fam)) added.push(a);
     const pedi = added.some(a => a.fam === fid) ? '' : pediLabel(t.childPedi(c.id, fid));
     return [pedi ? h('span.tagpill', pedi) : null,
-      added.map(a => h('span.tagpill', addedParentLabel(app, a) + ': ' + t.displayName(a.parent)))];
+      added.map(a => h('span.tagpill', addedParentLabel(app, a) + ': ' + nameText(t, a.parent)))];
   }
 
   /** Age text like "aged 72" or "aged abt 72" */

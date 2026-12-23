@@ -8,6 +8,20 @@
 - A list of names stays beside every view except the Name List. Search it, or switch it to recent people or bookmarks. Drag its edge to make it wider or narrower. The Names button or Ctrl+B hides it.
 - New: a life summary under the list of names, about whoever is highlighted: their events, parents, spouses, children, and how many notes, sources and photos they have. Click its heading to hide it.
 
+### Settings
+- New: File > Settings… (Ctrl+comma) has one window for how FamilyTree starts, where it keeps things and how it shows names and dates. Changes count straight away, and each tab can be put back to the standard settings. Until you change something, FamilyTree works as it did before.
+- Starting: open the last tree or not, on the primary individual or the last person you looked at, in the view you like, with the list of names open or closed.
+- Folders: choose where trees, pictures, exports and PDFs start. The second backup folder is now here instead of in the File menu; the one you chose before is kept. If a folder has gone, such as one on a USB stick, FamilyTree says so and uses the usual place.
+- Choose how many backups of each tree to keep, from 10 to 500. It is 100 unless you change it.
+- Names: show surnames in capitals, nicknames in the name, and a number after it (person number, ID # or FamilySearch ID).
+- Dates: eight ways to show them, such as 10 Jan 1959 or January 10, 1959.
+- Names and dates are only shown this way. Your tree and anything you export keep them as they were.
+- Put the list of names on the left or the right, and choose the size of the text. The size is the same as Zoom in the View menu.
+
+### Typing dates
+- A date typed in numbers, such as 25/12/1959, is now understood instead of being kept as plain text. If it could be two dates, like 5/10/1959, FamilyTree asks which you mean, or you can choose in the settings to have them always read the same way. Dates in numbers that are already in a tree are not changed.
+- Fixed: a date typed as 5/5/1959 lost its month and became "5/59".
+
 ### Sources
 - New: say where information came from. Describe a source (a register, certificate, book or letter) once, then use it for any number of people, names, events and marriages. Each use has its own page, date, quality, text and comments. Source types, quality levels and all the details are kept when a tree goes to another program and back.
 - "+ source" beside an event adds one there. "Same as last time" fills in the source and details you used last.
@@ -51,6 +65,7 @@
 - Give an event a "Sort as" date to place it in the order when its real date is unknown or vague. Use the ⋯ button beside the event. Sort dates from other programs are used too.
 - An occupation, residence or similar with nothing filled in is no longer saved.
 - On the Individual page, a burial or baptism with only a year now comes after a death or birth in that same year.
+- On the Individual page, a long date no longer squeezes the place beside it into a very narrow column.
 
 ### People
 - New: Living, Yes or No, when editing someone. Choose No if you know they have died but not when: this adds a death with no date. Until you choose, it shows what the dates suggest.

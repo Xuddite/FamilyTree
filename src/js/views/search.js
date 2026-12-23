@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, clear, dialog, act, SEX_MARK } = FT.UI;
+  const { h, clear, dialog, act, nameText, ownerText, listName, numberMark, SEX_MARK } = FT.UI;
   const { Search, Dates } = FT;
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
   function debounce(fn, ms) { let tm; return () => { clearTimeout(tm); tm = setTimeout(fn, ms); }; }
@@ -49,14 +49,14 @@
       if (x.group === 'places') return 'Used for ' + plural(x.uses, 'event');
       if (x.group === 'people') return '';
       if (x.source && !x.owner) return '';
-      const who = t.person(x.owner) ? [t.displayName(x.owner), t.lifespan(x.owner)].filter(Boolean).join(' ') : t.source(x.owner) ? t.sourceTitle(x.owner) : t.ownerName(x.owner);
+      const who = t.person(x.owner) ? [nameText(t, x.owner), t.lifespan(x.owner)].filter(Boolean).join(' ') : t.source(x.owner) ? t.sourceTitle(x.owner) : ownerText(t, x.owner);
       return [who, x.label, x.source && t.sourceTitle(x.source)].filter(Boolean).join(' · ');
     };
     const row = (x, q) => {
       const go = () => { app.findText = find.value; d.close(); goTo(app, x); };
       if (x.group === 'people') {
         const p = t.person(x.person);
-        return h('div.item', act(go), h('span', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || '·'), ' ', t.displayName(p)), h('span.sub', [t.lifespan(p), p.id].filter(Boolean).join(' · ')));
+        return h('div.item', act(go), h('span', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || '·'), ' ', nameText(t, p), numberMark(p, true)), h('span.sub', [t.lifespan(p), p.id].filter(Boolean).join(' · ')));
       }
       const line = about(x);
       return h('div.item.find-item', act(go), h('div', Search.excerpt(x.text, q).map(s => (s.hit ? h('mark', s.text) : s.text))), line ? h('div.muted', line) : null);
@@ -152,9 +152,8 @@
       if (!found.length) return;
       result.append(h('div.nl-wrap', h('table.grid', h('thead', h('tr', ['Name', 'Born', 'Died', 'ID'].map(x => h('th', x)))),
         h('tbody', found.slice(0, 500).map(p => {
-          const n = t.sortName(p);
-          return h('tr', { ...act(() => { d.close(); app.jumpTo(p.id); }), role: 'row', 'data-pid': p.id, title: 'Go to ' + t.displayName(p) },
-            h('td', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || ' '), ' ', [n.surname, n.given].filter(Boolean).join(', ') || '(no name)'), h('td', year(t.birth(p))), h('td', year(t.death(p))), h('td.muted', p.id));
+          return h('tr', { ...act(() => { d.close(); app.jumpTo(p.id); }), role: 'row', 'data-pid': p.id, title: 'Go to ' + nameText(t, p) },
+            h('td', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || ' '), ' ', listName(t, p), numberMark(p, true)), h('td', year(t.birth(p))), h('td', year(t.death(p))), h('td.muted', p.id));
         })))));
       if (found.length > 500) result.append(h('p.muted', 'The first 500 are shown here. Use "Show in Name List" to see everyone.'));
     };

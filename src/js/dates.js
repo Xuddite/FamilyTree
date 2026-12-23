@@ -93,7 +93,7 @@
     let key = dayNumber(astro, month || (end ? 12 : 1), day || (end ? 28 : 1)) + behind;
     const days = openEnded(qual, [dayNumber(astro, month || 1, day || 1) + behind, dayNumber(astro, month || 12, day || daysIn(month || 12, astro)) + behind]);
     if (end) key += 0.5; else if (qual === 'BEF') key -= 0.5;
-    const shown = [qual ? QUAL_DISPLAY[qual] : '', simpleToDisplay({ day, month, year: y }) + (m[6] ? ' BCE' : ''), m[2] ? '(Julian)' : ''].filter(Boolean).join(' ');
+    const shown = (how) => [qual ? QUAL_DISPLAY[qual] : '', simpleToDisplay({ day, month, year: y }, how) + (m[6] ? ' BCE' : ''), m[2] ? '(Julian)' : ''].filter(Boolean).join(' ');
     return { text: s, shown, qual, year: m[6] ? -y : y, sortKey: key, days };
   }
 
@@ -104,7 +104,7 @@
     return s.toUpperCase()
       .replace(/(\d)(ST|ND|RD|TH)\b/g, '$1')
       .replace(/[.,]/g, ' ')
-      .replace(/\b(\d{1,2})\/\1\b/g, '$1') // some programs write "11/11 FEB 1680/1681"
+      .replace(/\b(\d{1,2})\/\1\b(?!\/)/g, '$1') // some programs write "11/11 FEB 1680/1681" (but "5/5/1959" is something else)
       .trim().split(/\s+/).filter(Boolean);
   }
 
@@ -264,17 +264,50 @@
     return parts.join(' ');
   }
 
-  function simpleToDisplay(d) {
+  // How dates are shown and typed: chosen in File > Settings (see prefs.js). Neither changes how they are stored.
+  let format = 'dmy', typed = 'ask';
+  /** 'dmy' (10 Jan 1959) or 'mdy' (Jan 10, 1959), with '-long' for January and '-caps' for JAN */
+  function setFormat(f) { format = f; }
+  /** How to read 5/10/1959: 'dmy', 'mdy', or 'ask' */
+  function setTyped(order) { typed = order; }
+
+  function simpleToDisplay(d, how) {
     if (!d) return '';
-    const parts = [];
-    if (d.day) parts.push(String(d.day));
-    if (d.month) parts.push(MONTHS[d.month - 1][0] + MONTHS[d.month - 1].slice(1).toLowerCase());
-    if (d.year != null) {
-      let y = String(d.year);
-      if (d.dual) y += '/' + String(d.dual).slice(-2);
-      parts.push(y);
-    }
-    return parts.join(' ');
+    let month = '', year = '';
+    if (d.month) month = how.includes('long') ? MONTH_NAMES[d.month - 1] : MONTH_NAMES[d.month - 1].slice(0, 3);
+    if (how.includes('caps')) month = month.toUpperCase();
+    if (d.year != null) year = String(d.year) + (d.dual ? '/' + String(d.dual).slice(-2) : '');
+    if (how.startsWith('mdy') && d.day && month) return month + ' ' + d.day + (year ? ', ' + year : '');
+    return [d.day, month, year].filter(Boolean).join(' ');
+  }
+
+  // ---------- reading what someone typed ----------
+  const MONTH_WORD = '(' + MONTH_NAMES.concat('Sept', MONTHS).join('|') + ')';
+  const MONTH_FIRST = new RegExp('(?<!\\d,? )\\b' + MONTH_WORD + '\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:, ?(?=\\d)| (?=\\d{3,4}\\b)|(?= (?:and|to)\\b|$))', 'gi');
+  const YEAR_FIRST = /(?<![\d/.-])(\d{4})([/.-])(\d{1,2})\2(\d{1,2})(?![\d/.-])/g;
+  const NUMBERS = /(?<![\d/.-])(\d{1,2})([/.-])(\d{1,2})\2(\d{3,4})(?![\d/.-])/g;
+  /**
+   * A date as someone typed it -> { date, ask }. date: as it is stored. Reads everything display() can show, and dates in
+   * numbers. ask: for one like 5/10/1959, the two dates it could be, when the settings say to ask (date is then as typed).
+   * Only for typing: dates already in a tree go through parse(), which leaves numbers alone, since nobody can say what was meant.
+   */
+  function read(input, order) {
+    const raw = (input == null ? '' : String(input)).trim(), how = order || typed;
+    let unclear = false;
+    const as = (dayFirst) => {
+      const s = raw.replace(YEAR_FIRST, (all, y, sep, m, d) => (+m >= 1 && +m <= 12 ? d + ' ' + MONTHS[m - 1] + ' ' + y : all))
+        .replace(NUMBERS, (all, a, sep, b, y) => {
+          if (+a <= 12 && +b <= 12 && +a !== +b) unclear = true;
+          const [d, m] = +b > 12 || (!dayFirst && +a <= 12) ? [+b, +a] : [+a, +b];
+          return m >= 1 && m <= 12 ? d + ' ' + MONTHS[m - 1] + ' ' + y : all;
+        })
+        .replace(MONTH_FIRST, (all, m, d) => (+d >= 1 && +d <= 31 ? d + ' ' + m + ' ' : all))
+        .replace(new RegExp('\\b' + MONTH_WORD + '\\b\\.?', 'gi'), (all, m) => m.slice(0, 3).toUpperCase()).replace(/ +/g, ' ');
+      return parse(s).kind === 'text' ? normalize(raw) : normalize(s); // not a date: exactly as it was typed
+    };
+    const day = as(true), month = as(false);
+    if (unclear && how === 'ask' && day !== month) return { date: raw, ask: [day, month] };
+    return { date: how === 'mdy' ? month : day, ask: null };
   }
 
   /** Normalise any typed or imported date to tidy GEDCOM text. Free text is returned unchanged. */
@@ -292,19 +325,19 @@
     return (p.qual ? p.qual + ' ' : '') + simpleToGed(p.d1);
   }
 
-  /** Human-friendly display: "17 Sep 1947", "abt 1850", "bet 1850 and 1860". */
-  function display(input) {
-    const p = parse(input);
+  /** Human-friendly display: "17 Sep 1947", "abt 1850", "bet 1850 and 1860". how: a format (see setFormat), if not the chosen one. */
+  function display(input, how) {
+    const p = parse(input), one = (d) => simpleToDisplay(d, how || format);
     if (p.kind === 'empty') return '';
     if (p.kind === 'text') return p.raw;
-    if (p.kind === 'other') return p.shown;
-    if (p.kind === 'range') return 'bet ' + simpleToDisplay(p.d1) + ' and ' + simpleToDisplay(p.d2);
+    if (p.kind === 'other') return p.shown(how || format);
+    if (p.kind === 'range') return 'bet ' + one(p.d1) + ' and ' + one(p.d2);
     if (p.kind === 'period') {
-      if (p.d1 && p.d2) return 'from ' + simpleToDisplay(p.d1) + ' to ' + simpleToDisplay(p.d2);
-      if (p.d1) return 'from ' + simpleToDisplay(p.d1);
-      return 'to ' + simpleToDisplay(p.d2);
+      if (p.d1 && p.d2) return 'from ' + one(p.d1) + ' to ' + one(p.d2);
+      if (p.d1) return 'from ' + one(p.d1);
+      return 'to ' + one(p.d2);
     }
-    return (p.qual ? QUAL_DISPLAY[p.qual] + ' ' : '') + simpleToDisplay(p.d1);
+    return (p.qual ? QUAL_DISPLAY[p.qual] + ' ' : '') + one(p.d1);
   }
 
   /** Compare two date strings for sorting. Blank and free-text dates go last. */
@@ -436,7 +469,7 @@
     return phrase && s ? 'INT ' + s + ' (' + phrase + ')' : s;
   }
 
-  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, normalize, display, compare, sortKey, span, year, ageBetween, daysBetween, today, dayNumber, toGed7, fromGed7, isGed7Date };
+  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, read, setFormat, setTyped, normalize, display, compare, sortKey, span, year, ageBetween, daysBetween, today, dayNumber, toGed7, fromGed7, isGed7Date };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Dates = api; }
 })(typeof window !== 'undefined' ? window : globalThis);
