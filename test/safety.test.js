@@ -11,7 +11,7 @@ const Dates = require('../src/js/dates.js');
 const TEXT = fs.readFileSync(path.join(__dirname, 'test-tree.ged'), 'utf8');
 const open = (text) => new Tree(readTreeFile(text).data);
 const person = (given, more) => Object.assign({ names: [{ type: 'birth', given, surname: 'Example', prefix: '', suffix: '' }] }, more);
-const formats = { 'GEDCOM 7': exportGedcom7, '5.5.1': (t, o) => exportGedcom(t, { aqCompat: false, ...o }), 'Ancestral Quest': (t, o) => exportGedcom(t, o) };
+const formats = { 'GEDCOM 7': exportGedcom7, '5.5.1': (t, o) => exportGedcom(t, { simplified: false, ...o }), '5.5.1 simplified': (t, o) => exportGedcom(t, o) };
 
 test('unusual line breaks in pasted text can be saved and opened again', () => {
   const t = new Tree(), note = 'one\u2028two\u2029three\u0085four';
@@ -19,7 +19,7 @@ test('unusual line breaks in pasted text can be saved and opened again', () => {
   t.person('I1').extra = ['0 _OTHER five\u2028six'];
   for (const [name, write] of Object.entries(formats)) {
     const p = open(write(t)).person('I1');
-    assert.deepStrictEqual([p.notes, p.extra], [[note], ['0 _OTHER five\u2028six']], name);
+    assert.deepStrictEqual([p.notes, p.extra], [[note.replace('\u0085', '\n')], ['0 _OTHER five\u2028six']], name);
   }
 });
 

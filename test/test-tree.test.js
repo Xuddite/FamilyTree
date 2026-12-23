@@ -16,7 +16,7 @@ const oneName = (n) => { const t = new Tree(); t.addPerson({ names: [Object.assi
 test('a "/" inside a name survives every format, and the surname stays the surname', () => {
   for (const surnameFirst of [false, true]) {
     const t = oneName({ given: 'Ann/Anna', surname: 'Hart/Harte', prefix: 'Dr/Rev', suffix: 'I/II', surnameFirst });
-    for (const text of [exportGedcom7(t), exportGedcom(t), exportGedcom(t, { aqCompat: false })]) {
+    for (const text of [exportGedcom7(t), exportGedcom(t), exportGedcom(t, { simplified: false })]) {
       assert.strictEqual((/^1 NAME (.*)$/m.exec(text)[1].match(/\//g) || []).length, 2);
       const n = open(text).person('I1').names[0];
       assert.deepStrictEqual([n.given, n.surname, n.prefix, n.suffix, !!n.surnameFirst], ['Ann/Anna', 'Hart/Harte', 'Dr/Rev', 'I/II', surnameFirst]);
@@ -25,7 +25,7 @@ test('a "/" inside a name survives every format, and the surname stays the surna
 });
 
 test('GEDCOM 5.5.1 keeps every event with its date wording, map position and type', () => {
-  const t = open(TEXT), back = open(exportGedcom(t, { aqCompat: false }));
+  const t = open(TEXT), back = open(exportGedcom(t, { simplified: false }));
   for (const p of t.people()) {
     const b = back.person(p.id);
     assert.deepStrictEqual(b.events, p.events, p.id);
@@ -44,7 +44,8 @@ test('reads other programs\' 5.5.1 details: event types, places on the map, cale
     assert.strictEqual(p.private, true);
     assert.deepStrictEqual(p.events[0], { type: 'BIRT', date: 'JULIAN 5 MAR 1700', place: 'Elmsworth', placeExtra: ['0 MAP', '1 LATI N50', '1 LONG W1'] });
     assert.strictEqual(p.events[1].datePhrase, 'about sixty');
-    assert.deepStrictEqual(p.events[1].extra, ['0 SOUR @S1@', '1 NOTE Shared', '2 CONT note']);
+    assert.deepStrictEqual(p.events[1].citations, [{ source: 'S1', note: 'Shared\nnote' }]);
+    assert.strictEqual(x.source('S1').title, 'Register');
     assert.strictEqual(p.events[2].type, 'NATI');
     assert.deepStrictEqual(p.notes, ['Shared\nnote']);
     assert.strictEqual(x.family('F1').events[0].value, 'Civil');
@@ -116,4 +117,88 @@ test('a step-parent who married a birth parent is listed once, without repeating
   // With the step family as the main set, both sets are kept
   hazel.famc.forEach(fc => { fc.primary = fc.fam === step.fam; });
   assert.deepStrictEqual(t.parentSets(hazel.id).map(s => s.fam), [step.fam, birth.fam]);
+});
+
+test('sources are read, and survive every format', () => {
+  const t = open(TEXT), who = tagged(t, 'sources, addresses and other kept details');
+  const cite = { source: 'S1', page: 'p. 12, entry 4', date: '5 MAY 1881', text: 'Transcribed text of the entry', quality: '3' };
+  assert.deepStrictEqual([who.names[0].citations, who.events[0].citations, who.citations], [[cite], [cite], [cite]]);
+  const s = t.source('S1');
+  assert.deepStrictEqual([s.title, s.author, s.publ, s.abbr, s.text, s.callno], ['Parish register of Elmsworth', 'The (fictional) vicar', 'Never published', 'Elmsworth PR', 'A register.\nWith two lines.', '123-A']);
+  assert.strictEqual(t.repository(s.repo).name, 'Fictland Record Office');
+  assert.deepStrictEqual(t.sourceUses().get('S1').map(u => [u.owner, u.label]), [[who.id, 'This person in general'], [who.id, 'Name'], [who.id, 'Birth']]);
+
+  for (const [format, text] of [['7', exportGedcom7(t)], ['5.5.1', exportGedcom(t, { simplified: false })], ['5.5.1 simplified', exportGedcom(t)]]) {
+    const back = open(text), b = back.person(who.id), id = back.sources()[0].id;
+    const same = Object.assign({}, cite, { source: id });
+    // (In the older formats a source on a note comes back as one more for the person, so only the first is compared)
+    assert.deepStrictEqual([b.names[0].citations, b.events[0].citations, b.citations.slice(0, 1)], [[same], [same], [same]], format);
+    const x = back.source(id);
+    assert.deepStrictEqual([x.title, x.author, x.publ, x.text, x.callno, back.repository(x.repo).name], [s.title, s.author, s.publ, s.text, s.callno, 'Fictland Record Office'], format);
+  }
+});
+
+test('a deleted source is gone from everywhere, and nothing in the saved file still points to it', () => {
+  const t = open(TEXT), before = JSON.stringify(t.data);
+  t.deleteSource('S1');
+  assert.strictEqual(t.sourceUses().size, 0);
+  for (const text of [exportGedcom7(t), exportGedcom(t), exportGedcom(t, { simplified: false })]) assert.ok(!/SOUR @/.test(text), text.match(/.*SOUR @.*/));
+  t.undo();
+  assert.strictEqual(JSON.stringify(t.data), before);
+});
+
+test('sources that are only about people left out of an export are left out too', () => {
+  const t = open(TEXT), hidden = tagged(t, 'private person'), dead = t.people().find(p => !t.isLiving(p) && !p.private), living = t.people().find(p => t.isLiving(p) && !p.private);
+  const add = (title) => t.addSource({ title, repoName: 'Kept with ' + title });
+  const secret = add('Certificate of the private person'), alive = add('Certificate of the living person'), both = add('Register with several people'), unused = add('Not used yet');
+  for (const [id, sources] of [[hidden.id, [secret, both]], [living.id, [alive]], [dead.id, [both]]]) {
+    for (const source of sources) t.addCitation({ owner: id, part: 'record', index: 0 }, { source });
+  }
+  for (const write of [exportGedcom7, exportGedcom]) {
+    const shared = write(t, { excludePrivate: true }), noLiving = write(t.privatizedCopy(), { excludePrivate: true });
+    assert.ok(!shared.includes('private person') && shared.includes('Certificate of the living person'));
+    assert.ok(!noLiving.includes('Certificate of'));
+    for (const text of [shared, noLiving]) assert.ok(text.includes('Register with several people') && text.includes('Not used yet'));
+  }
+  assert.ok(t.source(secret) && t.source(unused), 'the tree itself is unchanged');
+});
+
+test('a source written out beside an event becomes a source of its own, once', () => {
+  const t = open(['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '0 @I1@ INDI', '1 NAME Ann /Example/', '1 BIRT', '2 DATE 1900', '2 SOUR Family Bible', '3 PAGE 4',
+    '1 DEAT', '2 DATE 1980', '2 SOUR Family Bible', '0 TRLR'].join('\n'));
+  assert.strictEqual(t.sources().length, 1);
+  const [birth, death] = t.person('I1').events.map(e => e.citations[0]);
+  assert.strictEqual(birth.source, death.source);
+  assert.deepStrictEqual(open(exportGedcom7(t)).person('I1').events, t.person('I1').events);
+});
+
+test('the kind of source is kept in every format, and quality "U" is the same as none', () => {
+  const t = open(['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '0 @I1@ INDI', '1 NAME Ann /Example/', '1 BIRT', '2 DATE 1900', '2 SOUR @S1@', '3 QUAY U',
+    '0 @S1@ SOUR', '1 TITL Register', '1 _TYPE Church Record', '0 TRLR'].join('\n'));
+  t.addSource({ title: 'Other', type: 'Diary/Journal (Manu.)' });
+  assert.deepStrictEqual(t.person('I1').events[0].citations, [{ source: 'S1' }]);
+  for (const text of [exportGedcom7(t), exportGedcom(t), exportGedcom(t, { simplified: false })]) {
+    assert.deepStrictEqual(open(text).sources().map(s => [s.title, s.type, s.extra]), [['Other', 'Diary/Journal (Manu.)', []], ['Register', 'Church Record', []]]);
+  }
+  assert.match(exportGedcom7(t), /2 TAG _TYPE https:/);
+});
+
+test('sources with every box another program has: read, shown and written back the same way', () => {
+  const t = open(['0 HEAD', '1 SOUR AncestQuest', '1 GEDC', '2 VERS 5.5.1', '0 @I1@ INDI', '1 NAME Ann /Example/', '1 BIRT', '2 DATE 1 JAN 1901',
+    '2 SOUR @S1@', '3 PAGE 1', '3 REFN 123', '3 NOTE A comment', '3 DATA', '4 TEXT The words', '4 DATE 1 JAN 1902', '3 QUAY 2',
+    '0 @S1@ SOUR', '1 REPO @REPO1@', '2 CALN 456', '1 _TYPE Birth Record', '1 TITL Births 1901', '1 AUTH Elmsworth City Archives', '2 ABBR City Archives',
+    '1 PUBL 1901', '1 _OTHER Water damage', '1 ABBR Births', '1 QUAY 2', '1 NOTE Remarks', '1 TEXT January', '0 @REPO1@ REPO', '1 NAME Archive', '0 TRLR'].join('\n'));
+  const check = (x) => {
+    const s = x.source('S1');
+    assert.deepStrictEqual([s.type, s.title, s.author, s.authorExtra, s.publ, s.other, s.abbr, s.text, s.notes, s.callno, x.repository(s.repo).name, s.quality, s.extra],
+      ['Birth Record', 'Births 1901', 'Elmsworth City Archives', ['0 ABBR City Archives'], '1901', 'Water damage', 'Births', 'January', ['Remarks'], '456', 'Archive', '2', []]);
+    assert.deepStrictEqual(x.person('I1').events[0].citations, [{ source: 'S1', page: '1', refn: '123', date: '1 JAN 1902', text: 'The words', quality: '2', note: 'A comment' }]);
+  };
+  check(t);
+  for (const write of [exportGedcom7, exportGedcom]) check(open(write(t)));
+  const back = exportGedcom(t);
+  for (const l of ['1 AUTH Elmsworth City Archives\r\n2 ABBR City Archives', '1 _OTHER Water damage', '3 REFN 123', '1 _TYPE Birth Record']) assert.ok(back.includes(l), l);
+  assert.match(back, /\r\n1 QUAY 2\r\n/);
+  t.updateSource('S1', { author: 'Someone else' });
+  assert.ok(!exportGedcom(t).includes('City Archives'));
 });

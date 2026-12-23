@@ -13,6 +13,8 @@ const Dates = require('../src/js/dates.js');
 
 /** Check text against the GEDCOM 7 rules the program relies on. Returns a list of problems. */
 function check7(text) {
+  const marked = text.startsWith('\uFEFF');
+  text = text.replace(/^\uFEFF/, '');
   const problems = [];
   const bad = (n, msg) => problems.push(`line ${n}: ${msg}`);
   const raw = text.split(/\r\n/);
@@ -42,7 +44,7 @@ function check7(text) {
   const roots = parseLines(text);
   const head = roots[0];
   const schema = new Set((head.children.find(c => c.tag === 'SCHMA') || { children: [] }).children.map(c => c.value.split(' ')[0]));
-  const ONE = { INDI: ['SEX', 'RESN'], NAME: ['TYPE', 'NPFX', 'GIVN', 'SURN', 'NSFX'], EVENT: ['DATE', 'PLAC', 'CAUS', 'TYPE'], FAM: ['HUSB', 'WIFE', 'RESN'] };
+  const ONE = { INDI: ['SEX', 'RESN'], NAME: ['TYPE'], EVENT: ['DATE', 'SDATE', 'PLAC', 'CAUS', 'TYPE', 'RESN'], FAM: ['HUSB', 'WIFE', 'RESN'] };
   const EVENTS = new Set(['ADOP', 'BAPM', 'BARM', 'BASM', 'BIRT', 'BLES', 'BURI', 'CENS', 'CHR', 'CHRA', 'CONF', 'CREM', 'DEAT', 'EMIG', 'FCOM', 'GRAD',
     'IMMI', 'NATU', 'ORDN', 'PROB', 'RETI', 'WILL', 'EVEN', 'FACT', 'CAST', 'DSCR', 'EDUC', 'IDNO', 'NATI', 'NCHI', 'NMR', 'OCCU', 'PROP', 'RELI', 'RESI',
     'SSN', 'TITL', 'ANUL', 'DIV', 'DIVF', 'ENGA', 'MARB', 'MARC', 'MARL', 'MARR', 'MARS']);
@@ -60,6 +62,13 @@ function check7(text) {
     if (node.tag === 'PEDI' && !['ADOPTED', 'BIRTH', 'FOSTER', 'SEALING', 'OTHER'].includes(node.value)) bad(node.line, 'PEDI ' + node.value);
     if (node.tag === 'RESN' && !node.value.split(/, */).every(v => ['CONFIDENTIAL', 'LOCKED', 'PRIVACY'].includes(v))) bad(node.line, 'RESN ' + node.value);
     if (node.tag === 'TYPE' && parent && parent.tag === 'NAME' && !['AKA', 'BIRTH', 'IMMIGRANT', 'MAIDEN', 'MARRIED', 'PROFESSIONAL', 'OTHER'].includes(node.value)) bad(node.line, 'NAME.TYPE ' + node.value);
+    const foreign = parent && parent.foreign || node.tag[0] === '_';
+    node.foreign = foreign;
+    if (!foreign && ['AFN', 'RFN', 'RIN', 'RELA', 'SUBN'].includes(node.tag)) bad(node.line, node.tag + ' is not in GEDCOM 7');
+    if (!foreign && node.tag === 'AGE' && node.value && !/^([<>] )?\d+[ymwd]( \d+[mwd])*$/.test(node.value)) bad(node.line, 'AGE ' + node.value);
+    if (!foreign && node.tag === 'ASSO' && !node.children.some(c => c.tag === 'ROLE')) bad(node.line, 'ASSO without ROLE');
+    if (!foreign && node.tag === 'IDNO' && !node.children.some(c => c.tag === 'TYPE')) bad(node.line, 'IDNO without TYPE');
+    if (!foreign && ['NCHI', 'NMR'].includes(node.tag) && !/^\d+$/.test(node.value)) bad(node.line, node.tag + ' ' + node.value);
     if (node.tag === 'NO' && !EVENTS.has(node.value)) bad(node.line, 'NO ' + node.value);
     if ((node.tag === 'EVEN' || node.tag === 'FACT') && parent && ['INDI', 'FAM'].includes(parent.tag) && !node.children.some(c => c.tag === 'TYPE')) bad(node.line, node.tag + ' without TYPE');
     if (parent && parent.tag === 'INDI' && ['ADDR', 'PHON', 'EMAIL', 'WWW', 'FAX'].includes(node.tag)) bad(node.line, node.tag + ' is not allowed directly on a person');
@@ -69,6 +78,7 @@ function check7(text) {
     for (const c of node.children) walk(c, node);
   };
   for (const r of roots) walk(r, null);
+  if (!marked) problems.push('no byte-order mark');
   if (!head.children.some(c => c.tag === 'GEDC' && c.children.some(v => v.tag === 'VERS' && v.value === '7.0'))) problems.push('no GEDC.VERS 7.0');
   return problems;
 }
@@ -114,8 +124,8 @@ function everything() {
       { type: 'EVEN', date: '1701' },
       { type: 'FACT', kind: 'Hobby', value: 'Mahjong' },
       { type: 'CREM', value: 'Ashes scattered at sea' },
-      { type: 'DEAT', date: 'NOT KNOWN', cause: 'Fever' },
-      { type: 'RESI' }] });
+      { type: 'DEAT', date: 'NOT KNOWN', cause: 'Fever', private: true, sortDate: '1712' },
+      { type: 'IDNO', value: '12' }, { type: 'NCHI', value: 'three or four' }, { type: 'NMR', value: '2' }] });
   const dad = t.addPerson({ sex: 'M', names: [{ type: 'birth', prefix: 'Dr', given: 'Henry James', surname: 'Whitmore', suffix: 'Jr' }], neverMarried: false, title: 'Duke of York' });
   const x = t.addPerson({ sex: 'X', names: [{ type: 'birth', given: 'Sam', surname: '' }], neverMarried: true });
   const f1 = t.addFamily(dad, lily);
@@ -150,7 +160,7 @@ test('GEDCOM 7 writes these the standard way', () => {
   has('1 RESN CONFIDENTIAL');
   has('1 SEX X');
   has('1 NO MARR');
-  has('1 EXID ABCD-123\n2 TYPE https://www.familysearch.org/tree/person/');
+  has('1 EXID ABCD-123\n2 TYPE https://gedcom.io/exid-type/FamilySearch-PersonId');
   has('1 REFN 27');
   has('1 DSCR Short\n2 CONT black hair');
   has('1 BIRT\n2 DATE 11 FEB 1681\n3 PHRASE 11 FEB 1680/81');
@@ -158,8 +168,11 @@ test('GEDCOM 7 writes these the standard way', () => {
   has('1 CHR\n2 DATE\n3 PHRASE 27 AUG');
   has('1 EVEN Army\n2 TYPE Military service');
   has('1 EVEN\n2 TYPE Divorce');
-  has('1 DEAT\n2 DATE\n3 PHRASE NOT KNOWN\n2 CAUS Fever');
-  has('1 CREM\n2 TYPE Ashes scattered at sea');
+  has('1 DEAT\n2 DATE\n3 PHRASE NOT KNOWN\n2 SDATE 1712\n2 RESN CONFIDENTIAL\n2 CAUS Fever');
+  has('1 IDNO 12\n2 TYPE ID number');
+  has('1 FACT three or four\n2 TYPE Number of children');
+  has('1 NMR 2');
+  has('1 CREM Y\n2 TYPE Ashes scattered at sea');
   has('1 EVEN\n2 TYPE Separation');
   has('1 MARR Y');
   has('1 _TAG Elmsworth');
@@ -214,7 +227,7 @@ test('opens older files: GEDCOM 5.5.1', () => {
   assert.throws(() => readTreeFile('hello'), /not a family tree file/);
 });
 
-test('Ancestral Quest contact details become a valid GEDCOM 7 residence', () => {
+test('contact details from older files become a valid GEDCOM 7 residence', () => {
   const t = new Tree({ people: { I1: { id: 'I1', names: [{ type: 'birth', given: 'A', surname: 'B' }],
     extra: ['0 ADDR', '1 _NAME Test', '1 ADR1 4-123 Test Street', '1 CITY Elmsworth', '1 STAE ON', '1 POST X0X 0X0', '1 CTRY Canada', '0 PHON +1-234-567-8900', '0 _EMAIL a@b.c', '0 _URL x.y'] } } });
   const text = exportGedcom7(t);
@@ -261,6 +274,242 @@ test('a couple who did not marry is written NO MARR, and older "not married" mar
   assert.strictEqual(back.family(fid).notMarried, true);
 });
 
+/** A file from another program, and what comes of it */
+const foreign = (...body) => ['0 HEAD', '1 GEDC', '2 VERS 7.0', '1 SOUR OTHER', ...body, '0 TRLR'].join('\n');
+const open = (text) => new Tree(readTreeFile(text).data);
+const PEOPLE = ['0 @I1@ INDI', '1 NAME Ann /Example/', '1 FAMS @F1@', '2 NOTE Lived apart', '0 @I2@ INDI', '1 NAME Bob /Example/',
+  '1 FAMC @F1@', '2 PEDI BIRTH', '3 PHRASE as he told it', '2 STAT CHALLENGED', '3 PHRASE by a cousin', '2 NOTE Raised by an aunt'];
+
+test('details from other programs\' GEDCOM 7 files are written back, and stay after editing', () => {
+  const lines = [...PEOPLE,
+    '0 @I3@ INDI', '1 RESN CONFIDENTIAL, LOCKED', '1 NAME Jan Pieter /van der Berg/', '2 GIVN Jan', '2 GIVN Pieter', '2 SPFX van der', '2 SURN Berg',
+    '1 NAME Ana /García López/', '2 TYPE AKA', '2 SURN García', '2 SURN López', '1 OBJE @O1@', '1 CHAN', '2 DATE 1 JAN 2020', '3 TIME 10:00:00Z', '2 NOTE Checked by hand',
+    '0 @I4@ INDI', '1 RESN PRIVACY', '1 NAME Di /Example/',
+    '0 @I5@ INDI', '1 RESN LOCKED', '1 NAME Ed /Example/',
+    '0 @F1@ FAM', '1 HUSB @VOID@', '2 PHRASE John Unknown', '1 WIFE @I1@', '2 PHRASE Mother', '1 CHIL @I2@', '2 PHRASE Only son', '1 CHIL @VOID@', '2 PHRASE A stillborn boy',
+    '0 @O1@ OBJE', '1 FILE media/a.jpg', '2 FORM image/jpeg', '3 MEDI OTHER', '4 PHRASE Sketch', '2 TRAN media/a.png', '3 FORM image/png'];
+  const t = open(foreign(...lines));
+  assert.strictEqual(t.displayName('I3'), 'Jan Pieter van der Berg');
+  const check = (t) => {
+    const { text, back } = roundTrip(t), out = text.split('\r\n');
+    assert.deepStrictEqual(check7(text), []);
+    assert.deepStrictEqual(differences(t, back), []);
+    // every line that was there is still there, as many times
+    const left = out.slice();
+    for (const l of lines) { const i = left.indexOf(l.replace('@O1@', '@M1@')); assert.ok(i >= 0, 'kept: ' + l); left.splice(i, 1); }
+  };
+  check(t);
+  // editing something else, the way the editors do, keeps them
+  const p = t.person('I3');
+  t.updatePerson('I3', { title: 'Sir', names: JSON.parse(JSON.stringify(p.names)), private: true });
+  t.saveFamily('F1', { husband: null, wife: 'I1', children: [{ id: 'I2', pedi: 'birth' }], notes: ['x'], events: [] });
+  p.changed = '2020-01-01T10:00:00Z';
+  check(t);
+});
+
+test('kept details go when what they describe changes', () => {
+  const t = open(foreign(...PEOPLE, '0 @I3@ INDI', '1 NAME Jan /van der Berg/', '2 SPFX van der', '2 SURN Berg',
+    '0 @F1@ FAM', '1 HUSB @VOID@', '2 PHRASE John Unknown', '1 WIFE @I1@', '1 CHIL @I2@'));
+  t.updatePerson('I3', { names: [Object.assign({}, t.person('I3').names[0], { surname: 'Smith' })] });
+  t.addChild('F1', 'I2', 'adopted');
+  t.setSpouse('F1', 'husband', 'I3');
+  const text = exportGedcom7(t);
+  assert.deepStrictEqual(check7(text), []);
+  assert.doesNotMatch(text, /SPFX|SURN|as he told it|HUSB @VOID@/);
+  assert.match(text, /1 NOTE Husband: John Unknown/); // the name isn't thrown away when a person takes that place
+});
+
+test('a family that still names someone without a record isn\'t dropped', () => {
+  const t = open(foreign('0 @I1@ INDI', '1 NAME Ann /Example/', '1 FAMS @F1@', '0 @I2@ INDI', '1 NAME Bob /Example/', '1 FAMC @F1@',
+    '0 @F1@ FAM', '1 HUSB @VOID@', '2 PHRASE John Unknown', '1 WIFE @I1@', '1 CHIL @I2@'));
+  t.removeChild('F1', 'I2');
+  assert.match(exportGedcom7(t), /1 HUSB @VOID@\r\n2 PHRASE John Unknown/);
+});
+
+test('shared notes keep their language and sources, still show, and one that points round in a circle is no trouble', () => {
+  const file = foreign('0 @I1@ INDI', '1 NAME Ann /Example/', '1 SNOTE @N1@', '1 BIRT Y', '2 NOTE plain', '2 SNOTE @N1@', '0 @I2@ INDI', '1 NAME Bob /Example/', '1 SNOTE @N1@',
+    '0 @N1@ SNOTE Bonjour', '1 CONT tous', '1 LANG fr', '1 TRAN Hello', '2 LANG en', '1 SOUR @S1@', '2 PAGE 4', '2 SNOTE @N1@',
+    '0 @N2@ SNOTE Nobody uses this', '0 @S1@ SOUR', '1 TITL Letters');
+  const r = readTreeFile(file), t = new Tree(r.data);
+  assert.strictEqual(r.report.lost.length, 1);
+  assert.deepStrictEqual(t.person('I1').notes, ['Bonjour\ntous']);
+  assert.strictEqual(t.person('I1').events[0].note, 'plain\nBonjour\ntous');
+  const { text, back } = roundTrip(t);
+  assert.deepStrictEqual(check7(text), []);
+  assert.deepStrictEqual(differences(t, back), []);
+  assert.strictEqual(text.split('1 NOTE Bonjour\r\n2 CONT tous\r\n2 LANG fr\r\n2 TRAN Hello\r\n3 LANG en\r\n2 SOUR @S1@\r\n3 PAGE 4').length, 3);
+  assert.match(text, /2 NOTE plain\r\n2 NOTE Bonjour\r\n3 CONT tous\r\n3 LANG fr/);
+  assert.match(text, /0 @N2@ SNOTE Nobody uses this/);
+  t.updatePerson('I1', { notes: ['Bonjour'] }); // rewritten: the translation no longer fits
+  assert.match(exportGedcom7(t), /1 NOTE Bonjour\r\n1 CHAN/);
+});
+
+test('notes with the same words but different details are not mixed up', () => {
+  const t = open(foreign('0 @I1@ INDI', '1 NAME Ann /Example/', '1 NOTE Same', '2 LANG en', '0 @I2@ INDI', '1 NAME Bob /Example/', '1 NOTE Same', '2 LANG de', '0 @I3@ INDI', '1 NAME Cy /Example/', '1 NOTE Same'));
+  const { text, back } = roundTrip(t);
+  assert.deepStrictEqual(differences(t, back), []);
+  assert.deepStrictEqual(['I1', 'I2', 'I3'].map(id => new RegExp('0 @' + id + '@ INDI[^]*?1 NOTE Same\\r\\n(2 LANG \\w+|1 CHAN)').exec(text)[1]), ['2 LANG en', '2 LANG de', '1 CHAN']);
+});
+
+test('the source of a note goes when it is deleted, or when the note is left out of an export', () => {
+  const make = () => open(foreign('0 @I1@ INDI', '1 NAME Ann /Example/', '1 RESN CONFIDENTIAL', '1 NOTE Secret', '2 SOUR @S1@', '0 @I2@ INDI', '1 NAME Bob /Example/', '1 NOTE Open', '2 SOUR @S2@',
+    '0 @S1@ SOUR', '1 TITL Her diary', '0 @S2@ SOUR', '1 TITL Newspaper'));
+  const { exportGedcom } = require('../src/js/gedcom-export.js');
+  const shared = exportGedcom7(make(), { excludePrivate: true });
+  assert.deepStrictEqual(check7(shared), []);
+  for (const text of [shared, exportGedcom(make(), { simplified: false, excludePrivate: true })]) {
+    assert.doesNotMatch(text, /Secret|Her diary/);
+    assert.match(text, /Newspaper/);
+  }
+  const t = make();
+  t.deleteSource('S2');
+  const text = exportGedcom7(t);
+  assert.deepStrictEqual(check7(text), []);
+  assert.match(text, /1 NOTE Open\r\n1 CHAN/);
+});
+
+test('an export without living people doesn\'t give them away in kept details', () => {
+  const t = open(foreign(...PEOPLE, '0 @F1@ FAM', '1 HUSB @VOID@', '2 PHRASE John Unknown', '1 WIFE @I1@', '2 PHRASE Mother', '1 CHIL @I2@', '2 PHRASE Only son', '1 CHAN', '2 DATE 1 JAN 2020', '2 NOTE phoned her'));
+  const text = exportGedcom7(t.privatizedCopy());
+  assert.deepStrictEqual(check7(text), []);
+  assert.doesNotMatch(text, /John|Mother|Only son|phoned|apart|aunt|cousin|told/);
+  // nor when only the child is living
+  t.updatePerson('I1', { events: [{ type: 'DEAT', date: '1900' }] });
+  assert.doesNotMatch(exportGedcom7(t.privatizedCopy()), /John|Only son|aunt|cousin|told/);
+});
+
+test('an event says it happened, unless the file it came from didn\'t', () => {
+  const t = new Tree();
+  const id = t.addPerson({ events: [{ type: 'DEAT', cause: 'Fever' }, { type: 'BURI', note: 'n' }, { type: 'CREM', date: '1900' }, { type: 'GRAD', place: 'Here' }, { type: 'WILL', date: 'NOT KNOWN' }] });
+  const { text, back } = roundTrip(t);
+  assert.match(text, /1 DEAT Y\r\n2 CAUS Fever\r\n1 BURI Y\r\n2 NOTE n\r\n1 CREM\r\n2 DATE 1900\r\n1 GRAD\r\n2 PLAC Here\r\n1 WILL\r\n2 DATE\r\n/);
+  assert.deepStrictEqual(check7(text), []);
+  assert.deepStrictEqual(differences(t, back), []);
+  assert.strictEqual(back.livingStatus(id), 'dead');
+
+  const body = ['0 @I1@ INDI', '1 NAME Ann /Example/', '1 DEAT', '2 NOTE Perhaps in the war?', '0 @I2@ INDI', '1 NAME Bob /Example/', '1 DEAT Y', '2 NOTE In the war'];
+  const u = open(foreign(...body)), again = roundTrip(u);
+  assert.deepStrictEqual([u, again.back].map(x => [x.livingStatus('I1'), x.livingStatus('I2')]), [['unknown', 'dead'], ['unknown', 'dead']]);
+  assert.match(again.text, /1 DEAT\r\n2 NOTE Perhaps/);
+  assert.match(again.text, /1 DEAT Y\r\n2 NOTE In the war/);
+  const { exportGedcom } = require('../src/js/gedcom-export.js');
+  assert.match(exportGedcom(u, { simplified: false }), /1 DEAT\r\n2 NOTE Perhaps[^]*1 DEAT Y\r\n2 NOTE In the war/);
+  // a date settles it
+  u.updatePerson('I1', { events: [Object.assign({}, u.person('I1').events[0], { date: '1916' })] });
+  assert.strictEqual(u.livingStatus('I1'), 'dead');
+  // files saved by FamilyTree before it wrote the "Y"
+  const old = open(foreign(...body).replace('1 SOUR OTHER', '1 SOUR FamilyTree\n2 VERS 1.0'));
+  assert.ok(!old.person('I1').events[0].unsure);
+  assert.match(exportGedcom7(old), /1 DEAT Y\r\n2 NOTE Perhaps/);
+});
+
+test('GEDCOM 5.5.1 exports put someone known only by name in a note', () => {
+  const { exportGedcom } = require('../src/js/gedcom-export.js');
+  const t = open(foreign(...PEOPLE, '0 @F1@ FAM', '1 HUSB @VOID@', '2 PHRASE John Unknown', '1 WIFE @I1@', '1 CHIL @I2@'));
+  for (const simplified of [true, false]) {
+    const text = exportGedcom(t, { simplified });
+    assert.match(text, /1 NOTE Husband: John Unknown/);
+    assert.doesNotMatch(text, /VOID/);
+  }
+});
+
+test('what GEDCOM 5.5.1 wrote differently becomes standard GEDCOM 7, and goes back the old way', () => {
+  const { exportGedcom } = require('../src/js/gedcom-export.js');
+  const r = readTreeFile(['0 HEAD', '1 SOUR OTHER', '1 SUBM @sub-1@', '1 GEDC', '2 VERS 5.5.1', '0 @I1@ INDI', '1 NAME Ann /Example/', '1 RESN locked', '1 AFN 1A2B', '1 RIN 77', '1 RFN Reg:5431',
+    '1 BIRT', '2 AGE INFANT', '2 RESN confidential', '1 DEAT', '2 DATE 1950', '2 AGE 42y3m', '1 BURI', '2 AGE 50', '1 CENS', '2 AGE about forty', '1 OCCU', '1 IDNO 5', '1 SUBM @sub-1@',
+    '1 ASSO @I2@', '2 RELA Godfather', '1 ASSO @I2@', '2 RELA Honorary uncle', '3 CONT and lodger', '1 ASSO @I2@', '1 _OLD x', '2 RIN mine',
+    '0 @I2@ INDI', '1 NAME Bob /Example/', '1 FAMS @F1@', '0 @F1@ FAM', '1 HUSB @I2@', '1 RESN privacy',
+    '0 @sub-1@ SUBM', '1 NAME Sam', '1 LANG English', '0 @SUB_1@ SUBN', '1 FAMF x', '0 TRLR'].join('\n'));
+  const t = new Tree(r.data), text = exportGedcom7(t), has = (s) => assert.ok(text.includes('\r\n' + s.replace(/\n/g, '\r\n') + '\r\n'), 'expected:\n' + s + '\nin\n' + text);
+  assert.deepStrictEqual(check7(text), []);
+  has('1 RESN LOCKED');
+  has('1 EXID 1A2B\n2 TYPE https://gedcom.io/terms/v7/AFN');
+  has('1 EXID 77\n2 TYPE https://gedcom.io/terms/v7/RIN');
+  has('1 EXID 5431\n2 TYPE https://gedcom.io/terms/v7/RFN#Reg');
+  has('2 AGE < 1y\n3 PHRASE INFANT');
+  has('2 AGE 42y 3m');
+  has('2 AGE 50y');
+  has('2 AGE\n3 PHRASE about forty');
+  has('1 ASSO @I2@\n2 ROLE GODP\n3 PHRASE Godfather');
+  has('1 ASSO @I2@\n2 ROLE OTHER\n3 PHRASE Honorary uncle\n4 CONT and lodger');
+  has('1 _OLD x\n2 RIN mine'); // another program's own structure: not ours to change
+  has('1 NAME Sam\n1 LANG en');
+  assert.doesNotMatch(text, /SUBN|FAMF|OCCU|sub-1/);
+  assert.strictEqual((text.match(/SUBM @SUB_1_2@/g) || []).length, 2);
+  assert.strictEqual(t.family('F1').private, true);
+  const again = open(text);
+  assert.strictEqual(exportGedcom7(again), text, 'the same when saved again');
+  const old = exportGedcom(again, { simplified: false });
+  for (const l of ['1 RESN locked', '1 AFN 1A2B', '1 RIN 77', '1 RFN Reg:5431', '2 RELA Godfather']) assert.ok(old.includes('\r\n' + l + '\r\n'), l);
+  assert.doesNotMatch(old, /ROLE|EXID/);
+});
+
+test('events, families and photos marked private are left out of an export without private people', () => {
+  const { exportGedcom } = require('../src/js/gedcom-export.js');
+  const file = foreign('0 @I1@ INDI', '1 NAME Ann /Example/', '1 BIRT', '2 DATE 1900', '1 EVEN Secret', '2 TYPE Trial', '2 RESN CONFIDENTIAL, LOCKED', '2 SOUR @S1@', '1 OBJE @O1@', '1 FAMS @F1@', '1 FAMS @F2@',
+    '0 @I2@ INDI', '1 NAME Bob /Example/', '1 FAMC @F1@', '0 @I3@ INDI', '1 NAME Cy /Example/', '1 FAMC @F2@',
+    '0 @F1@ FAM', '1 RESN PRIVACY', '1 WIFE @I1@', '1 CHIL @I2@', '1 NOTE Hushed up', '0 @F2@ FAM', '1 WIFE @I1@', '1 CHIL @I3@', '1 MARR', '2 DATE 1920', '2 RESN PRIVACY',
+    '0 @O1@ OBJE', '1 RESN CONFIDENTIAL', '1 FILE media/x.jpg', '2 FORM image/jpeg', '0 @S1@ SOUR', '1 TITL Court file');
+  const t = open(file), before = JSON.stringify(t.data), { text, back } = roundTrip(t);
+  assert.deepStrictEqual(check7(text), []);
+  assert.deepStrictEqual(differences(t, back), []);
+  assert.match(text, /2 RESN CONFIDENTIAL, LOCKED/);
+  assert.match(text, /1 RESN PRIVACY/);
+  for (const make of [exportGedcom7, (x, o) => exportGedcom(x, Object.assign({ simplified: false }, o)), exportGedcom]) {
+    const all = make(t), some = make(t, { excludePrivate: true });
+    for (const s of ['Secret', 'Hushed up', '1920', 'Court file', 'x.jpg', '@F1@']) assert.ok(all.includes(s) && !some.includes(s), s);
+    for (const s of ['Bob', 'Cy', '1900', '@F2@']) assert.ok(some.includes(s), s);
+  }
+  assert.deepStrictEqual(check7(exportGedcom7(t, { excludePrivate: true })), []);
+  assert.strictEqual(JSON.stringify(t.data), before, 'the tree itself is not changed');
+  // hiding living people as well
+  assert.doesNotMatch(exportGedcom7(t.privatizedCopy(), { excludePrivate: true }), /Secret|Hushed|Court|@F1@/);
+});
+
+test('a sort date is kept with all it had, in every format, and never counts as the date', () => {
+  const { exportGedcom } = require('../src/js/gedcom-export.js');
+  const { sortDate } = require('../src/js/model.js');
+  const t = open(foreign('0 @I1@ INDI', '1 NAME Ann /Example/', '1 BIRT', '2 SDATE 3 MAR 1900', '3 TIME 10:00', '3 PHRASE a guess', '2 NOTE n', '1 GRAD', '2 DATE 1920', '2 SDATE 1921'));
+  const p = t.person('I1'), { text, back } = roundTrip(t);
+  assert.strictEqual(p.events[0].sortDate, '3 MAR 1900');
+  assert.ok(!p.events[0].date && p.events[0].unsure);
+  assert.strictEqual(t.estimatedBirthYear(p), 1905);
+  assert.deepStrictEqual(p.events.map(sortDate), ['3 MAR 1900', '1921']);
+  assert.match(text, /2 SDATE 3 MAR 1900\r\n3 TIME 10:00\r\n3 PHRASE a guess/);
+  assert.deepStrictEqual(check7(text), []);
+  assert.deepStrictEqual(differences(t, back), []);
+  assert.strictEqual(open(exportGedcom(t, { simplified: false })).person('I1').events[0].sortDate, '3 MAR 1900');
+});
+
+test('another program\'s tag with the same name as one of ours stays theirs', () => {
+  for (const schema of [[], ['1 SCHMA', '2 TAG _TAG https://example.com/colour']]) {
+    const t = open(foreign(...schema, '0 @I1@ INDI', '1 NAME Ann /Example/', '1 _TAG Blue'));
+    assert.ok(!t.person('I1').tags);
+    t.updatePerson('I1', { tags: ['Mine'] });
+    const { text, back } = roundTrip(t);
+    assert.deepStrictEqual(differences(t, back), []);
+    assert.deepStrictEqual([back.person('I1').tags, back.person('I1').extra], [['Mine'], ['0 _TAG Blue']]);
+    assert.match(text, /2 TAG _FT_TAG https:\/\/familytree/);
+    if (schema.length) assert.match(text, /2 TAG _TAG https:\/\/example\.com\/colour/);
+  }
+});
+
+test('characters GEDCOM does not allow never reach the file', () => {
+  const t = new Tree();
+  t.addPerson({ fsid: 'AB\nCD', notes: ['one\x0Btwo\x07\uD800 \u{1F600}'], extra: ['0 _X a\x01b'] });
+  const text = exportGedcom7(t), p = open(text).person('I1');
+  assert.deepStrictEqual(check7(text), []);
+  assert.deepStrictEqual([p.fsid, p.notes, p.extra], ['AB CD', ['one\ntwo \u{1F600}'], ['0 _X ab']]);
+});
+
+test('the older FamilySearch ID and empty entries in FamilyTree\'s own files are understood', () => {
+  const t = open(['0 HEAD', '1 GEDC', '2 VERS 7.0', '1 SOUR FamilyTree', '2 VERS 1.0', '0 @I1@ INDI', '1 NAME Ann /Example/', '1 OCCU Occupation', '1 RESI', '2 DATE 1900',
+    '1 EXID ABCD-123', '2 TYPE https://www.familysearch.org/tree/person/', '0 TRLR'].join('\n'));
+  assert.strictEqual(t.person('I1').fsid, 'ABCD-123');
+  assert.deepStrictEqual(t.person('I1').events, [{ type: 'RESI', date: '1900' }]);
+  assert.strictEqual(open(foreign('0 @I1@ INDI', '1 NAME Ann /Example/', '1 OCCU Occupation')).person('I1').events.length, 1); // someone else's word is their word
+});
+
 const TREE = process.env.FT_TREE || path.join(__dirname, 'test-tree.ged');
 test('a whole family tree survives GEDCOM 7 unchanged and is valid', () => {
   const r = readTreeFile(fs.readFileSync(TREE, 'utf8'));
@@ -289,22 +538,22 @@ test('photos are standard GEDCOM 7 multimedia records and come back the same', (
   assert.deepStrictEqual(check7(shared), []);
 });
 
-test('Ancestral Quest photo links: read, main photo first, and written back the AQ way', () => {
+test('photo links in older files: read, main photo first, and written back the same way', () => {
   const { exportGedcom } = require('../src/js/gedcom-export.js');
-  const aq = ['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '1 CHAR UTF-8', '0 @I1@ INDI', '1 NAME Tom /Hartley/',
+  const old = ['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '1 CHAR UTF-8', '0 @I1@ INDI', '1 NAME Tom /Hartley/',
     '1 OBJE', '2 FORM jpg', '2 FILE C:\\Pics\\Stevie abt 1958.jpg', '2 _SCBK Y', '2 _PRIM N', '2 _TYPE PHOTO',
     '1 OBJE', '2 FORM JPG', '2 FILE C:\\Pics\\Tom and Clara.JPG', '2 TITL Tom and Clara, 2004', '2 _SCBK Y', '2 _PRIM Y', '2 _TYPE PHOTO',
     '0 TRLR'].join('\n');
-  const r = readTreeFile(aq);
+  const r = readTreeFile(old);
   const t = new Tree(r.data);
   const ph = t.photos(t.person('I1'));
   assert.deepStrictEqual(ph.map(x => x.rec.title), ['Tom and Clara, 2004', '']);
   assert.strictEqual(ph[0].rec.file, 'file:///C:/Pics/Tom%20and%20Clara.JPG');
-  const back = exportGedcom(t, { aqCompat: true });
+  const back = exportGedcom(t, { simplified: true });
   assert.ok(back.includes(['1 OBJE', '2 FORM jpg', '2 FILE C:\\Pics\\Tom and Clara.JPG', '2 TITL Tom and Clara, 2004', '2 _SCBK Y', '2 _PRIM Y'].join('\r\n')), back);
-  // a photo added in FamilyTree gets AQ's marks, main photo Y
+  // a photo added in FamilyTree gets the same marks, main photo Y
   const t2 = new Tree();
   const id = t2.addPerson({ names: [{ type: 'birth', given: 'A', surname: 'B' }] });
   t2.addPhotos(id, [{ file: 'media/a.jpg', form: 'image/jpeg' }]);
-  assert.ok(exportGedcom(t2, { aqCompat: true, baseDir: 'B:\\Tree' }).includes(['1 OBJE', '2 FORM jpg', '2 FILE B:\\Tree\\media\\a.jpg', '2 _SCBK Y', '2 _PRIM Y', '2 _TYPE PHOTO'].join('\r\n')));
+  assert.ok(exportGedcom(t2, { simplified: true, baseDir: 'B:\\Tree' }).includes(['1 OBJE', '2 FORM jpg', '2 FILE B:\\Tree\\media\\a.jpg', '2 _SCBK Y', '2 _PRIM Y', '2 _TYPE PHOTO'].join('\r\n')));
 });

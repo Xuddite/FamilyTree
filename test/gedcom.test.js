@@ -1,5 +1,5 @@
-/* Round trip against a real Ancestral Quest export.
- * Set FT_GEDCOM to a .ged file, or it uses the AQ re-export kept in the sibling family-tree folder. */
+/* Round trip against a real export from another program.
+ * Set FT_GEDCOM to a .ged file, or it uses the re-export kept in the sibling family-tree folder. */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -9,9 +9,9 @@ const { importGedcom, parseLines } = require('../src/js/gedcom-import.js');
 const { exportGedcom } = require('../src/js/gedcom-export.js');
 const Dates = require('../src/js/dates.js');
 
-const GED = process.env.FT_GEDCOM ||
-  path.join(__dirname, '..', '..', 'family-tree', 'backup-before-place-names', 'working-files', 'AQ_reexport_check.ged');
-const have = fs.existsSync(GED);
+const KEPT = path.join(__dirname, '..', '..', 'family-tree', 'backup-before-place-names', 'working-files');
+const GED = process.env.FT_GEDCOM || (fs.existsSync(KEPT) ? fs.readdirSync(KEPT).filter(f => f.endsWith('_reexport_check.ged')).map(f => path.join(KEPT, f))[0] : '');
+const have = !!GED && fs.existsSync(GED);
 
 /** A comparable summary of one GEDCOM record, ignoring things we deliberately change. */
 function summarize(text) {
@@ -27,7 +27,7 @@ function summarize(text) {
         if (tag === 'FORM' && prefix.endsWith('OBJE.')) val = val.toLowerCase(); // photo type "JPG" = "jpg"
         if (tag === 'DATE') val = Dates.normalize(val);
         if (tag === 'NAME') val = val.replace(/\s+/g, ' ');
-        // AQ writes the suffix as NSFX + TITL; we put it on the NAME line instead
+        // Some programs write the suffix as NSFX + TITL; we put it on the NAME line instead
         if (tag === 'NSFX' || (tag === 'TITL' && prefix === '')) continue;
         if (tag === '_PRIMARY') continue;
         facts.push(prefix + tag + '=' + val);
@@ -40,7 +40,7 @@ function summarize(text) {
   return out;
 }
 
-test('imports the AQ file', { skip: !have && 'AQ export not found' }, () => {
+test('imports a file from another program', { skip: !have && 'no export to test with' }, () => {
   const text = fs.readFileSync(GED, 'utf8');
   const { data, report } = importGedcom(text);
   const t = new Tree(data);
@@ -57,7 +57,7 @@ test('imports the AQ file', { skip: !have && 'AQ export not found' }, () => {
   assert.deepStrictEqual(report.warnings, []);
 });
 
-test('GEDCOM -> tree -> GEDCOM keeps everything, photos included', { skip: !have && 'AQ export not found' }, () => {
+test('GEDCOM -> tree -> GEDCOM keeps everything, photos included', { skip: !have && 'no export to test with' }, () => {
   const original = fs.readFileSync(GED, 'utf8');
   const { data } = importGedcom(original);
   const t2 = new Tree(data);
@@ -81,7 +81,7 @@ test('GEDCOM -> tree -> GEDCOM keeps everything, photos included', { skip: !have
 
   // and re-importing our own export gives an identical tree
   const again = new Tree(importGedcom(exported).data);
-  // (Ancestral Quest's format has no photo ID numbers, so photos are matched by their file)
+  // (The simplified form has no photo ID numbers, so photos are matched by their file)
   const canon = (tree) => {
     const d = tree.snapshot();
     const fileOf = (id) => d.media[id].file;
@@ -92,7 +92,7 @@ test('GEDCOM -> tree -> GEDCOM keeps everything, photos included', { skip: !have
   assert.strictEqual(canon(again), canon(t2));
 });
 
-test('AQ names: every nickname read, and a suffix written as NSFX plus TITL is not kept as a title', () => {
+test('names from other programs: every nickname read, and a suffix written as NSFX plus TITL is not kept as a title', () => {
   const ged = ['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '1 CHAR UTF-8',
     '0 @I1@ INDI', '1 NAME Thomas Edward /Hartley/', '2 GIVN Thomas Edward', '2 SURN Hartley', '2 NICK Tom', '2 NICK Ted', '1 SEX M',
     '0 @I2@ INDI', '1 NAME William /Carver/', '2 GIVN William', '2 SURN Carver', '2 NSFX III', '1 TITL III', '1 SEX M',
@@ -135,14 +135,14 @@ test('surname-first names survive export and import, both ways of writing them',
   const id = t.addPerson({ sex: 'F', names: [
     { type: 'birth', given: 'Mei-ling', surname: 'Lam', surnameFirst: true },
     { type: 'aka', given: '美玲', surname: '林', surnameFirst: true }] });
-  // Ancestral Quest friendly: usual NAME line plus a marker
-  const aq = exportGedcom(t);
-  assert.match(aq, /1 NAME Mei-ling \/Lam\/\r?\n2 _NAMEORDER SURNAME_FIRST/);
-  assert.match(aq, /2 _AKA 林美玲/);
-  const back = new Tree(importGedcom(aq).data);
+  // Simplified: usual NAME line plus a marker
+  const old = exportGedcom(t);
+  assert.match(old, /1 NAME Mei-ling \/Lam\/\r?\n2 _NAMEORDER SURNAME_FIRST/);
+  assert.match(old, /2 _AKA 林美玲/);
+  const back = new Tree(importGedcom(old).data);
   assert.strictEqual(back.displayName(id), 'Lam Mei-ling');
   // Standard GEDCOM: surname written first on the NAME line
-  const std = exportGedcom(t, { aqCompat: false });
+  const std = exportGedcom(t, { simplified: false });
   assert.match(std, /1 NAME \/Lam\/ Mei-ling\r?\n2 GIVN Mei-ling\r?\n2 SURN Lam/);
   const back2 = new Tree(importGedcom(std).data);
   assert.strictEqual(back2.displayName(id), 'Lam Mei-ling');
@@ -157,8 +157,8 @@ test('a NAME line starting with the surname is read as surname first, but "/Smit
   assert.deepStrictEqual(splitName('John /Smith/ III'), { given: 'John', surname: 'Smith', suffix: 'III' });
 });
 
-test('the fields from AQ\'s Edit Individual window are read and written the way AQ writes them', () => {
-  // Written by Ancestral Quest 16 with every box filled in (contact details trimmed)
+test('every field another program may fill in is read, and written back the same way', () => {
+  // As another program writes it with every box filled in (contact details trimmed)
   const person = ['0 @I670@ INDI', '1 NAME Test /Test/', '2 NICK Nick', '2 _AKA Aka', '2 FONE Fone', '2 ROMN Romn',
     '2 _MARNM Marnm', '2 NPFX Dr', '2 NSFX Jr', '1 DEAT', '2 DATE 1 JAN 2000', '2 PLAC Here', '2 CAUS Fever',
     '1 DSCR Tall', '1 _STAT Never Married', '1 REFN 42', '1 _FSFTID LRPW-WQQ', '1 PHON +1-234-567-8900'];

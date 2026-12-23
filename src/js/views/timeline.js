@@ -40,7 +40,7 @@
     t.siblingList(pid).forEach(s => add('Brothers and sisters', s.person));
     const kids = [];
     for (const sf of t.spouseFamilies(pid)) for (const c of t.children(sf.fam)) kids.push({ c, sf });
-    kids.sort((a, b) => Dates.compare(t.birth(a.c) && t.birth(a.c).date, t.birth(b.c) && t.birth(b.c).date));
+    kids.sort((a, b) => Dates.compare(FT.sortDate(t.birth(a.c)), FT.sortDate(t.birth(b.c))));
     kids.forEach(k => add('Children', k.c, { sf: k.sf }));
 
     rows.forEach(r => Object.assign(r, span(t, r.p)));

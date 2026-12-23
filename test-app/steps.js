@@ -155,6 +155,69 @@ module.exports = {
     assert.deepStrictEqual(fs.readdirSync(path.join(t.dir, 'user', 'recovery')), []);
   },
 
+  async 'details from another program stay after editing and saving'(t) {
+    await ready(t);
+    const file = path.join(t.dir, 'other.ged');
+    const kept = ['1 RESN LOCKED', '2 SPFX van der', '2 SURN Berg', '1 HUSB @VOID@', '2 PHRASE John Unknown', '2 NOTE Raised by an aunt', '2 LANG fr'];
+    fs.writeFileSync(file, ['0 HEAD', '1 GEDC', '2 VERS 7.0', '1 SOUR OTHER', '0 @I1@ INDI', '1 RESN LOCKED', '1 NAME Jan /van der Berg/', '2 SPFX van der', '2 SURN Berg',
+      '1 DEAT', '2 NOTE Perhaps in the war?', '1 BURI Y', '2 NOTE At sea', '1 SNOTE @N1@', '1 FAMC @F1@', '2 NOTE Raised by an aunt',
+      '0 @I2@ INDI', '1 NAME Ann /Example/', '1 SNOTE @N1@', '1 FAMS @F1@', '0 @F1@ FAM', '1 HUSB @VOID@', '2 PHRASE John Unknown', '1 WIFE @I2@', '1 CHIL @I1@',
+      '0 @N1@ SNOTE Bonjour', '1 LANG fr', '0 TRLR'].join('\n'));
+    t.answers.push({ filePaths: [file] });
+    await t.js(`FT.app.command('open'); 0`);
+    await t.until(`document.querySelector('.overlay')`);
+    assert.match(await t.js(`document.querySelector('.overlay').textContent`), /separate copy in each/);
+    await t.click('OK');
+    await t.until(`!document.querySelector('.overlay')`);
+    await t.js(`FT.app.go('I1', 'individual'); 0`);
+    assert.strictEqual(await t.js(`document.querySelector('#main').textContent.split('Not confirmed').length - 1`), 1);
+    await t.js(`FT.app.editPerson('I1'); 0`);
+    await t.type('.overlay ' + GIVEN, 'Pieter');
+    await t.click('Save');
+    await t.until(`${given} === 'Pieter'`);
+    await t.js(`FT.app.editFamily('F1'); 0`);
+    await t.click('Save');
+    await t.until(`!document.querySelector('.overlay')`);
+    await t.js(`FT.app.command('save'); 0`);
+    await t.until(`!FT.app.tree.dirty`);
+    const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+    for (const l of ['1 NAME Pieter /van der Berg/', '1 DEAT\n2 NOTE Perhaps', '1 BURI Y\n2 NOTE At sea', ...kept]) assert.ok(text.includes('\n' + l), l + '\n' + text);
+  },
+
+  async 'a private event with a sort date, and an entry left empty'(t) {
+    await ready(t);
+    const events = `FT.app.tree.person('I1').events`, count = (await t.js(events)).length;
+    await t.js(`FT.app.editPerson('I1'); 0`);
+    const top = `[...document.querySelectorAll('.overlay')].pop()`, last = (s) => `[...${top}.querySelectorAll('${s}')].pop()`;
+    await t.click('Other…'); // left empty below
+    await t.js(`{ const s = ${last('tr.ev-row select')}; s.value = 'OCCU'; s.dispatchEvent(new Event('change')); 0 }`);
+    await t.click('Burial');
+    assert.strictEqual(await t.js(`${last('tr.more-row')}.style.display`), 'none');
+    await t.js(`{ const r = ${last('tr.ev-row')}; r.querySelector('button[title="Sort date and private"]').click(); 0 }`);
+    await t.js(`{ const r = ${last('tr.more-row')}, d = r.querySelector('input[type=text]'), c = r.querySelector('input[type=checkbox]');
+      d.value = '1 jan 1700'; d.dispatchEvent(new Event('input')); c.click(); 0 }`);
+    assert.ok(await t.js(`{ const b = ${top}.querySelector('table.edit:not(.names)'); b.scrollWidth <= b.parentElement.clientWidth }`), 'the table fits');
+    await t.click('Save');
+    await t.until(`!document.querySelector('.overlay')`);
+    const after = await t.js(events);
+    assert.strictEqual(after.length, count + 1, 'the empty occupation is not kept');
+    assert.deepStrictEqual(after.pop(), { type: 'BURI', sortDate: '1 JAN 1700', private: true });
+    await t.js(`FT.app.go('I1', 'individual'); 0`);
+    assert.match(await t.js(`[...document.querySelectorAll('#main .panel table.grid tr')][0].textContent`), /^Burial.*private/, 'sorted first');
+    // and a family
+    const fid = await t.js(`FT.app.tree.person('I1').fams[0] || FT.app.tree.person('I1').famc[0].fam`);
+    await t.js(`FT.app.editFamily('${fid}'); 0`);
+    await t.js(`[...${top}.querySelectorAll('label')].find(l => l.textContent.startsWith(' Private (')).click(); 0`);
+    await t.click('Save');
+    await t.until(`FT.app.tree.family('${fid}').private === true`);
+    await t.js(`FT.app.command('save'); 0`);
+    await t.until(`!FT.app.tree.dirty`);
+    const text = fs.readFileSync(t.tree, 'utf8').replace(/\r\n/g, '\n');
+    assert.ok(text.startsWith('\uFEFF0 HEAD\n') && text.includes(`\n0 @${fid}@ FAM\n1 RESN CONFIDENTIAL\n`) && text.includes('\n1 BURI Y\n2 SDATE 1 JAN 1700\n2 RESN CONFIDENTIAL\n'));
+    assert.match(text, /\n1 SOUR FamilyTree\n2 VERS \d+\.\d+/);
+    assert.doesNotMatch(text, /\n2 VERS 1\.0\n/);
+  },
+
   async 'opening something that is not a tree'(t) {
     await ready(t);
     t.answers.push({ filePaths: [path.join(t.dir, 'readme.txt')] });
@@ -250,23 +313,180 @@ module.exports = {
 
   async 'the Pedigree fits the window'(t) {
     await ready(t);
-    for (const [w, ht, most] of [[1904, 967, 6], [1280, 720, 4]]) {
+    for (const [w, ht, most] of [[1904, 967, 7], [1280, 720, 5]]) {
       t.win.setContentSize(w, ht);
       await t.until(`innerWidth === ${w}`);
-      for (const g of [3, 4, 5, 6]) {
+      for (const g of [3, 4, 5, 6, 7]) {
         const m = await t.js(`(() => {
           FT.app.viewState.pedigree = { gens: ${g} };
           FT.app.go('I1', 'pedigree'); FT.app.render();
-          const main = document.querySelector('#main'), wrap = document.querySelector('.ped-wrap'), root = document.querySelector('.pbox.root').getBoundingClientRect();
-          return { over: main.scrollHeight - main.clientHeight, sideways: wrap.scrollWidth - wrap.clientWidth, seen: root.bottom < innerHeight,
+          const main = document.querySelector('#main'), root = document.querySelector('.pbox.root').getBoundingClientRect();
+          return { over: main.scrollHeight - main.clientHeight, sideways: main.scrollWidth - main.clientWidth, seen: root.bottom < innerHeight,
             place: document.querySelector('.pbox.root').textContent.includes('Elmsworth') };
         })()`);
         const what = JSON.stringify([w, ht, g, m]);
-        if (g <= most) assert.ok(m.over <= 0, what);
-        if (w > 1900) assert.strictEqual(m.sideways, 0, what);
-        assert.ok(m.seen && m.place, what);
+        if (g <= most) assert.deepStrictEqual([m.over, m.sideways], [0, 0], what);
+        assert.ok((m.seen || g > most) && m.place, what);
       }
     }
+  },
+
+  async 'the Pedigree: arrows, details and seven generations'(t) {
+    await ready(t);
+    t.win.setContentSize(1904, 967);
+    await t.until(`innerWidth === 1904`);
+    await t.wait(400); // the chart is drawn again for the new size
+    // Pointing at someone shows their details inside the window, without scroll bars, whoever it is
+    for (const g of [6, 7]) {
+      const bad = await t.js(`(async () => {
+        const later = window.setTimeout; // the details wait a moment before showing: not here
+        FT.app.viewState.pedigree = { gens: ${g} }; FT.app.go('I1', 'pedigree'); FT.app.render();
+        const main = document.querySelector('#main'), bad = [];
+        for (const b of document.querySelectorAll('.pbox:not(.blank)')) {
+          window.setTimeout = (f) => later(f, 0);
+          b.dispatchEvent(new MouseEvent('mouseenter'));
+          window.setTimeout = later;
+          await new Promise(r => later(r, 5));
+          const c = document.querySelector('.ped-card').getBoundingClientRect();
+          if (c.left < 0 || c.top < 0 || c.right > innerWidth || c.bottom > innerHeight || main.scrollWidth > main.clientWidth || main.scrollHeight > main.clientHeight) bad.push(b.dataset.slot);
+          b.dispatchEvent(new MouseEvent('mouseleave'));
+        }
+        return bad;
+      })()`);
+      assert.deepStrictEqual(bad, [], g + ' generations');
+    }
+
+    // The arrow after the last generation moves the chart one generation along that line
+    const m = await t.js(`(() => {
+      const arrow = document.querySelector('[data-more]'), n = +arrow.dataset.more, first = n >> 5;
+      const T = FT.app.tree, parents = T.primaryParents('I1'), parent = (first === 2 ? parents.father : parents.mother).id;
+      const who = () => [...document.querySelectorAll('.pbox:not(.blank) .n')].map(x => x.textContent.trim());
+      const name = document.querySelector('.pbox[data-slot="' + n + '"] .n').textContent.trim();
+      arrow.click();
+      return { at: FT.app.current, parent, there: who().includes(name) };
+    })()`);
+    assert.deepStrictEqual([m.at, m.there], [m.parent, true]);
+
+    // Seven generations in a small window: ask first
+    t.win.setContentSize(1100, 700);
+    await t.until(`innerWidth === 1100`);
+    await t.js(`FT.app.viewState.pedigree.gens = 5; FT.app.render(); 0`);
+    await t.click('7');
+    assert.deepStrictEqual(await t.dialogs(), ['Show 7 generations?']);
+    await t.click('Cancel');
+    await t.wait(50);
+    assert.strictEqual(await t.js(`FT.app.viewState.pedigree.gens`), 5);
+    await t.click('7');
+    await t.click('Show 7 generations');
+    await t.until(`FT.app.viewState.pedigree.gens === 7`);
+  },
+
+  async 'the Family view: one click shows details, two go there'(t) {
+    await ready(t);
+    await t.js(`FT.app.go('I159', 'family'); 0`);
+    const look = `({ main: FT.app.current, chosen: FT.app.selected, info: document.querySelector('.fam-info').textContent,
+      people: [...document.querySelectorAll('.fam-top [data-pid], .fam-spouses [data-pid]')].map(x => x.dataset.pid), top: document.querySelector('.fam-spouses').getBoundingClientRect().top })`;
+    const row = (id) => `document.querySelector('.fam-spouses [data-pid="${id}"]')`;
+    const before = await t.js(look);
+    await t.js(`${row('I162')}.click(); 0`);
+    const after = await t.js(look);
+    assert.deepStrictEqual([after.main, after.chosen, after.people, after.top], ['I159', 'I162', before.people, before.top]);
+    assert.ok(after.info.includes(await t.js(`FT.app.tree.displayName('I162')`)) && after.info !== before.info);
+    // Other views are about whoever is highlighted
+    await t.js(`FT.app.setView('individual'); 0`);
+    assert.strictEqual(await t.js(`FT.app.current`), 'I162');
+    await t.js(`FT.app.go('I159', 'family'); 0`);
+    await t.js(`${row('I162')}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); 0`);
+    assert.deepStrictEqual(await t.js(`[FT.app.current, FT.app.view]`), ['I162', 'family']);
+    assert.ok(await t.js(`!!${row('I159')}`));
+    // The same from the keyboard
+    await t.js(`${row('I159')}.focus(); 0`);
+    await t.key(' ');
+    assert.deepStrictEqual(await t.js(`[FT.app.current, FT.app.selected]`), ['I162', 'I159']);
+    await t.js(`${row('I159')}.focus(); 0`);
+    await t.key('Enter');
+    assert.strictEqual(await t.js(`FT.app.current`), 'I159');
+  },
+
+  async 'the list of names at the side'(t) {
+    await ready(t);
+    await t.js(`FT.app.go('I1', 'pedigree'); 0`);
+    const rows = `[...document.querySelectorAll('.sb-row')].map(x => x.dataset.pid)`, shown = `getComputedStyle(document.querySelector('#side')).display !== 'none'`;
+    assert.strictEqual((await t.js(rows)).length, await t.js(`FT.app.tree.count`));
+    assert.strictEqual(await t.js(`document.querySelector('.sb-row.sel').dataset.pid`), 'I1');
+    await t.type('#sb-search', 'keziah');
+    assert.deepStrictEqual(await t.js(rows), ['I134']);
+    await t.key('Enter');
+    assert.strictEqual(await t.js(`FT.app.current`), 'I134');
+    await t.key('Escape');
+    await t.click('Recent');
+    assert.ok((await t.js(rows)).includes('I134'));
+    await t.click('Bookmarks');
+    assert.deepStrictEqual((await t.js(rows)).sort(), (await t.js(`FT.app.tree.data.bookmarks`)).sort());
+    await t.click('Everyone');
+
+    // Dragging its edge changes its width, and the chart takes what is left; it is remembered
+    const width = `document.querySelector('#side').getBoundingClientRect().width`;
+    const was = await t.js(width);
+    await t.js(`{ const ev = (type, x) => new MouseEvent(type, { clientX: x, button: 0, bubbles: true }), g = document.querySelector('.sb-grip');
+      g.dispatchEvent(ev('mousedown', 500)); document.dispatchEvent(ev('mousemove', 440)); document.dispatchEvent(ev('mouseup', 440)); 0 }`);
+    assert.strictEqual(await t.js(width), was + 60);
+    assert.strictEqual(await t.js(`JSON.parse(localStorage.getItem('ft.sidebar')).w`), was + 60);
+
+    // Hidden and shown again; the Name List has the whole window
+    await t.js(`FT.app.command('names'); 0`);
+    assert.strictEqual(await t.js(shown), false);
+    await t.js(`FT.app.command('names'); 0`);
+    assert.strictEqual(await t.js(shown), true);
+    await t.js(`FT.app.setView('namelist'); 0`);
+    assert.strictEqual(await t.js(shown), false);
+  },
+
+  async 'sources'(t) {
+    await ready(t);
+    // Add one to a birth, describing the source on the way
+    await t.js(`FT.app.go('I1', 'individual'); document.querySelector('.src-mark.none').click(); 0`);
+    await t.click('New source…');
+    await t.type('.overlay input[placeholder^="e.g. Parish register"]', 'Letters to the example');
+    await t.js(`[...document.querySelectorAll('.overlay')].pop().querySelector('select').value = 'Letter'; [...document.querySelectorAll('.overlay')].pop().querySelectorAll('select')[1].value = '3'; 0`);
+    await t.click('Add source');
+    await t.type('.overlay input[placeholder^="e.g. page"]', 'letter 2');
+    assert.strictEqual(await t.js(`FT.app.tree.sources().some(s => s.title === 'Letters to the example')`), false, 'nothing is added until the end');
+    // Closing with something typed asks first
+    await t.key('Escape');
+    assert.strictEqual((await t.dialogs()).length, 2);
+    await t.key('Escape');
+    await t.click('Add source');
+    await t.until(`!document.querySelector('.overlay')`);
+    const cited = `FT.app.tree.birth(FT.app.tree.person('I1')).citations`;
+    const [c] = await t.js(cited);
+    assert.strictEqual(c.quality, '3', 'a new use starts with the quality of the source');
+    assert.deepStrictEqual([c.page, await t.js(`FT.app.tree.source('${c.source}').title`), await t.js(`FT.app.tree.source('${c.source}').type`)], ['letter 2', 'Letters to the example', 'Letter']);
+
+    // Editing the person keeps it
+    await t.js(`FT.app.editPerson('I1'); 0`);
+    await t.type('.overlay ' + GIVEN, 'Typed');
+    await t.click('Save');
+    await t.until(`${given} === 'Typed'`);
+    assert.deepStrictEqual(await t.js(cited), [c]);
+
+    // A note moves into a source, and one undo puts it back
+    await t.js(`FT.app.go('I134', 'individual'); window.notes = JSON.stringify(FT.app.tree.person('I134').notes); FT.Sources.moveNote(FT.app, 'I134', { note: 1 }); 0`);
+    await t.js(`document.querySelector('.overlay .picker-list .item').click(); 0`);
+    await t.click('Move to source');
+    await t.until(`!document.querySelector('.overlay')`);
+    assert.deepStrictEqual(await t.js(`[FT.app.tree.person('I134').notes.length, FT.app.tree.person('I134').citations.pop().text]`), [1, 'Shared note used by two people\nwith a second line']);
+    await t.js(`FT.app.command('undo'); 0`);
+    assert.ok(await t.js(`JSON.stringify(FT.app.tree.person('I134').notes) === notes`));
+
+    // The list of sources: search, open, see where it is used, delete
+    await t.js(`FT.app.setView('sources'); 0`);
+    await t.type('#main input[type=search]', 'vicar');
+    assert.strictEqual(await t.js(`document.querySelector('.src-title').textContent`), 'Parish register of Elmsworth');
+    assert.match(await t.js(`document.querySelector('.src-detail').textContent`), /Used for \(3\)/);
+    await t.click('Delete…');
+    await t.click('Delete');
+    await t.until(`!FT.app.tree.source('S1')`);
   },
 
   async 'the Pedigree from the keyboard'(t) {

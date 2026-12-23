@@ -1,6 +1,7 @@
-/* gedcom-import.js — read a GEDCOM file (as written by Ancestral Quest, PAF and most other
+/* gedcom-import.js — read a GEDCOM file (as written by most other
  * genealogy programs) into the program's tree data (see model.js).
- * Photos (OBJE, inline as Ancestral Quest writes them or as records) become media records.
+ * Photos (OBJE, inline or as records) become media records.
+ * Sources and repositories become source records; what cites them becomes citations.
  * Unknown lines are kept in `extra` so they are written back out on export.
  */
 (function (root) {
@@ -131,16 +132,130 @@
     return `${d.d1.year}-${pad(d.d1.month)}-${pad(d.d1.day)}T${pad(tm[1])}:${tm[2]}:${tm[3] || '00'}Z`;
   }
 
-  function readEvent(node, notesByXref) {
+  // ---------- sources (used for GEDCOM 7 as well: see gedcom7.js) ----------
+  const under = (n) => n.children.flatMap(c => nodeToLines(c, n.level + 1));
+
+  /**
+   * A SOUR line under a person, name or event -> a citation, or null if it doesn't point at a source in this file.
+   * Anything it holds that the program has no box for stays in its `extra`.
+   * readDate: turns a DATE line into { date, phrase }. own: { isNote, noteText } for notes with details of their own, and refnTag, this file's tag for our reference number (GEDCOM 7).
+   */
+  function readCitation(node, sMap, readDate, own) {
+    const id = sMap.get(node.value.trim());
+    if (!id) return null;
+    const c = { source: id }, used = new Set();
+    const only = (n, tag) => { const all = n.children.filter(x => x.tag === tag); return all.length === 1 && !all[0].children.length && all[0].value ? all[0] : null; };
+    const take = (tag, key, ok) => { const x = only(node, tag); if (x && !(key in c) && (!ok || ok.test(x.value.trim()))) { c[key] = x.value; used.add(x); } };
+    take('PAGE', 'page');
+    take('REFN', 'refn'); // not standard, but some programs write it
+    take(own ? own.refnTag : '_REFN', 'refn'); // the same in our GEDCOM 7 files
+    take('QUAY', 'quality', /^[0-3]$/);
+    for (const x of node.children) if (x.tag === 'QUAY' && /^U$/i.test(x.value.trim())) used.add(x); // Undetermined: the same as none
+    const notes = node.children.filter(x => x.tag === 'NOTE');
+    if (own && notes.length === 1 && notes[0].value && own.isNote(notes[0])) { c.note = own.noteText(notes[0]); used.add(notes[0]); } else take('NOTE', 'note');
+    const data = node.children.filter(x => x.tag === 'DATA');
+    if (data.length === 1) {
+      const d = child(data[0], 'DATE'), t = only(data[0], 'TEXT');
+      const plain = data[0].children.every(x => x === t || (x === d && x.children.every(y => y.tag === 'PHRASE' && !y.children.length)));
+      if (plain) {
+        used.add(data[0]);
+        if (d) { const r = readDate(d); if (r.date) c.date = r.date; if (r.phrase) c.datePhrase = r.phrase; }
+        if (t) c.text = t.value;
+      }
+    }
+    if (!c.text) take('TEXT', 'text');
+    if (c.quality) c.quality = c.quality.trim();
+    const extra = node.children.filter(x => !used.has(x));
+    if (extra.length) c.extra = extra.flatMap(x => nodeToLines(x, node.level + 1));
+    return c;
+  }
+
+  /** What a record's "last changed" lines hold besides the date (notes about the change) */
+  function keepChange(r, rec) {
+    const c = child(r, 'CHAN'), more = c ? c.children.filter(x => x.tag !== 'DATE') : [];
+    if (more.length) rec.changeExtra = more.flatMap(x => nodeToLines(x, 2));
+  }
+
+  /** A level 0 SOUR record. maps: { rMap, mMap } from the file's names for repositories and photos to ours;
+   * typeTag, otherTag, qualityTag: this file's tags for the kind of source, the rest about it and its quality; isNote, noteText: as for readCitation. */
+  function readSource(r, id, maps) {
+    const s = M.blankSource(id);
+    const tag = (k, usual) => (k in maps ? maps[k] : usual), typeTag = tag('typeTag', '_TYPE'), otherTag = tag('otherTag', '_OTHER'), qualityTag = tag('qualityTag', '_QUAY');
+    s.changed = chanToIso(r) || s.changed;
+    keepChange(r, s);
+    const text = { TITL: 'title', AUTH: 'author', PUBL: 'publ', ABBR: 'abbr', TEXT: 'text' };
+    for (const c of r.children) {
+      const k = text[c.tag], v = c.value.trim();
+      if (c.tag === 'CHAN') continue;
+      if (k && !s[k] && !c.children.length) s[k] = c.value;
+      else if (c.tag === 'AUTH' && !s.author && c.value) { s.author = c.value; s.authorExtra = under(c); } // some programs put a short form under it
+      else if (c.tag === otherTag && !s.other && v && !c.children.length) s.other = c.value;
+      else if ((c.tag === 'QUAY' || c.tag === qualityTag) && !s.quality && /^[0-3U]$/i.test(v) && !c.children.length) s.quality = /^U$/i.test(v) ? '' : v;
+      else if ([typeTag, 'TYPE'].includes(c.tag) && !s.type && v && !c.children.length) s.type = v;
+      else if (c.tag === 'NOTE' && maps.isNote && maps.isNote(c)) { if (c.value) s.notes.push(maps.noteText(c)); }
+      else if (c.tag === 'NOTE' && !c.children.length) { if (c.value) s.notes.push(c.value); }
+      else if (c.tag === 'REPO' && !s.repo && maps.rMap.has(v)) {
+        s.repo = maps.rMap.get(v);
+        const caln = child(c, 'CALN');
+        if (caln) { s.callno = caln.value; if (caln.children.length) s.callExtra = under(caln); }
+        const more = c.children.filter(x => x !== caln).flatMap(x => nodeToLines(x, c.level + 1));
+        if (more.length) s.repoExtra = more;
+      } else if (c.tag === 'OBJE' && maps.mMap.has(v)) s.media.push(Object.assign({ id: maps.mMap.get(v) }, c.children.length ? { extra: under(c) } : {}));
+      else if ((c.tag === 'UID' || c.tag === '_UID') && !s.uid) s.uid = v;
+      else s.extra.push(...nodeToLines(c, 1));
+    }
+    if (!s.uid) s.uid = M.newUid();
+    return s;
+  }
+  function readRepository(r, id) {
+    const rep = { id, name: '', address: '', extra: [], changed: chanToIso(r) || M.nowStamp() };
+    keepChange(r, rep);
+    for (const c of r.children) {
+      if (c.tag === 'CHAN') continue;
+      if (c.tag === 'NAME' && !rep.name && !c.children.length) rep.name = c.value;
+      else if (c.tag === 'ADDR' && !rep.address && !c.children.length) rep.address = c.value;
+      else rep.extra.push(...nodeToLines(c, 1));
+    }
+    return rep;
+  }
+
+  /** Kept lines may point at records that were given new IDs here: point them at those. maps: [file's name -> our ID] */
+  function fixLinks(data, maps) {
+    const renum = new Map();
+    for (const map of maps) for (const [x, id] of map) if (x !== `@${id}@`) renum.set(x, `@${id}@`);
+    if (!renum.size) return;
+    const fix = (l) => l.replace(/^(\d+ (?:@[^@ ]+@ )?\S+ )(@[^@ ]+@)$/, (all, a, x) => a + (renum.get(x) || x));
+    const walk = (o) => {
+      for (const [k, v] of Object.entries(o)) {
+        if (Array.isArray(v) && /extra$/i.test(k)) o[k] = v.map(fix);
+        else if (v && typeof v === 'object') walk(v);
+      }
+    };
+    walk(data);
+  }
+
+  /** RESN: confidential or privacy is our "private" switch; locked is only kept */
+  function readRestriction(c, x) {
+    if (/confidential|privacy/i.test(c.value)) x.private = true;
+    if (/locked/i.test(c.value)) x.resn = ['LOCKED'];
+  }
+
+  function readEvent(node, notesByXref, cite) {
     const ev = { type: node.tag };
     const dn = child(node, 'DATE'), pn = child(node, 'PLAC');
-    const under = (n) => n.children.flatMap(c => nodeToLines(c, n.level + 1));
     if (dn && dn.value) {
       const d = Dates.from551(dn.value);
       ev.date = d.date;
       if (d.phrase) ev.datePhrase = d.phrase;
       if (dn.children.length) ev.dateExtra = under(dn);
     }
+    const sd = child(node, 'SDATE') || child(node, '_SDATE'); // not in the standard until GEDCOM 7, but several programs write it
+    if (sd && sd.value.trim()) {
+      ev.sortDate = Dates.from551(sd.value).date;
+      if (sd.children.length) ev.sortExtra = under(sd);
+    }
+    const resn = child(node, 'RESN');
+    if (resn) readRestriction(resn, ev);
     if (pn && pn.value.trim()) {
       ev.place = pn.value.trim();
       if (pn.children.length) ev.placeExtra = under(pn); // map coordinates and so on
@@ -157,7 +272,8 @@
     if (notes.length) ev.note = notes.join('\n');
     const caus = node.children.find(c => c.tag === 'CAUS' && !c.children.length);
     if (caus && caus.value) ev.cause = caus.value;
-    const extra = node.children.filter(c => !['DATE', 'PLAC', 'NOTE'].includes(c.tag) && (c.tag !== 'TYPE' || (c === type && keepType)) && c !== caus && !SKIP_TAGS.has(c.tag));
+    const cited = cite(node, ev);
+    const extra = node.children.filter(c => !cited.has(c) && !['DATE', 'PLAC', 'NOTE'].includes(c.tag) && c !== resn && (c !== sd || !ev.sortDate) && (c.tag !== 'TYPE' || (c === type && keepType)) && c !== caus && !SKIP_TAGS.has(c.tag));
     if (extra.length) ev.extra = extra.flatMap(c => nodeToLines(c, node.level + 1));
     return ev;
   }
@@ -187,16 +303,48 @@
     const notesByXref = new Map();
     for (const r of roots) if (r.tag === 'NOTE' && r.xref) notesByXref.set(r.xref, r.value);
 
-    const pMap = new Map(), fMap = new Map(), mMap = new Map();
-    const pUsed = new Set(), fUsed = new Set(), mUsed = new Set();
+    const pMap = new Map(), fMap = new Map(), mMap = new Map(), sMap = new Map(), rMap = new Map();
+    const pUsed = new Set(), fUsed = new Set(), mUsed = new Set(), sUsed = new Set(), rUsed = new Set();
     // Assign IDs first so references can be resolved in any order
     for (const r of roots) {
       if (r.tag === 'INDI' && r.xref) idFromXref(r.xref, 'I', pMap, pUsed);
       if (r.tag === 'FAM' && r.xref) idFromXref(r.xref, 'F', fMap, fUsed);
       if (r.tag === 'OBJE' && r.xref) idFromXref(r.xref, 'M', mMap, mUsed);
+      if (r.tag === 'SOUR' && r.xref) idFromXref(r.xref, 'S', sMap, sUsed);
+      if (r.tag === 'REPO' && r.xref) idFromXref(r.xref, 'R', rMap, rUsed);
     }
 
-    // ---- photos: OBJE records, and OBJE written inline under a person (as Ancestral Quest does)
+    const addEvent = (x, ev) => { if (!M.isBlankAttribute(ev)) x.events.push(ev); };
+
+    // ---- sources
+    /** Older files may write a source out in full ("2 SOUR Parish register") instead of pointing at a record: make it one. */
+    const writtenOut = (c) => {
+      const v = c.value.trim();
+      if (!v || /^@[^@]+@$/.test(v)) return;
+      const key = 'text:' + v;
+      if (!sMap.has(key)) {
+        let n = sUsed.size + 1;
+        while (sUsed.has('S' + n)) n++;
+        const id = 'S' + n, line = v.split('\n')[0], short = line.length <= 200 ? line : line.slice(0, 200) + '…';
+        sUsed.add(id);
+        sMap.set(key, id);
+        data.sources[id] = Object.assign(M.blankSource(id), { uid: M.newUid(), title: short, text: short === v ? '' : v });
+      }
+      c.value = key;
+    };
+    /** Put the citations under a line onto the thing it became. Returns the lines that were used. */
+    const cite = (node, thing) => {
+      const used = new Set();
+      for (const c of node.children) {
+        if (c.tag !== 'SOUR') continue;
+        writtenOut(c);
+        const x = readCitation(c, sMap, (d) => Dates.from551(d.value));
+        if (x) { used.add(c); thing.citations = (thing.citations || []).concat(x); }
+      }
+      return used;
+    };
+
+    // ---- photos: OBJE records, and OBJE written inline under a person (as some programs do)
     const MF = M.MediaFiles;
     const byFile = new Map();
     const newMediaId = () => { let n = mUsed.size + 1; while (mUsed.has('M' + n)) n++; mUsed.add('M' + n); return 'M' + n; };
@@ -236,7 +384,7 @@
       if (extra.length) l.extra = extra;
       return l;
     }
-    /** Ancestral Quest marks the main photo "_PRIM Y": put it first */
+    /** Some programs mark the main photo "_PRIM Y": put it first */
     const primFirst = (links) => links.map((l, i) => ({ l, i, y: (l.extra || []).includes('0 _PRIM Y') ? 0 : 1 }))
       .sort((a, b) => a.y - b.y || a.i - b.i).map(x => x.l);
 
@@ -266,7 +414,9 @@
             p.names.push(rec);
             // Every nickname, from any of the names, is kept as one of the person's nicknames
             for (const s of c.children) if (s.tag === 'NICK' && s.value.trim() && !p.nicks.includes(s.value.trim())) p.nicks.push(s.value.trim());
+            const cited = cite(c, rec);
             for (const s of c.children) {
+              if (cited.has(s)) continue;
               if (s.tag === '_AKA') p.names.push(Object.assign({ type: 'aka' }, splitName(s.value), { prefix: '' }));
               else if (s.tag === '_MARNM') p.names.push(Object.assign({ type: 'married' }, splitName(s.value), { prefix: '' }));
               else if (s.tag === 'FONE' || s.tag === 'ROMN') {
@@ -284,15 +434,11 @@
           }
           case 'SEX': p.sex = /^[MFX]$/i.test(c.value) ? c.value.toUpperCase() : 'U'; break;
           case 'TITL':
-            // AQ writes the name suffix twice (NSFX and TITL): only keep TITL if it's different
+            // Some programs write the name suffix twice (NSFX and TITL): only keep TITL if it's different
             if (p.names.some(n => n.suffix === c.value)) break;
-            if (!p.title && !c.children.length) p.title = c.value; else p.events.push(readEvent(c, notesByXref));
+            if (!p.title && !c.children.length) p.title = c.value; else addEvent(p, readEvent(c, notesByXref, cite));
             break;
-          case 'RESN':
-            // The program has one "private" switch; "locked" isn't kept
-            if (/confidential|privacy/i.test(c.value)) p.private = true;
-            else report.warnings.push(`${id}: restriction "${c.value}" was not kept`);
-            break;
+          case 'RESN': readRestriction(c, p); break;
           case '_TAG': p.tags = (p.tags || []).concat(c.value); break;
           case 'FAMS': if (fMap.has(c.value)) p.fams.push(fMap.get(c.value)); else report.warnings.push(`${id}: spouse family ${c.value} not found`); break;
           case 'FAMC': {
@@ -307,9 +453,10 @@
           case 'NOTE': {
             const t = noteText(c, notesByXref);
             if (t) { p.notes.push(t); report.notes++; }
-            for (const s of c.children) if (s.tag === 'SOUR') p.extra.push(...nodeToLines(s, 2)); // a note's source becomes the person's
+            cite(c, p); // a note's source becomes the person's
             break;
           }
+          case 'SOUR': if (!cite({ children: [c] }, p).size) p.extra.push(...nodeToLines(c, 1)); break;
           case '_UID': if (!p.uid) p.uid = c.value; else p.extra.push(...nodeToLines(c, 1)); break;
           case 'CHAN': break;
           case 'OBJE': { const l = mediaLink(c); if (l) p.media.push(l); else p.extra.push(...nodeToLines(c, 1)); break; }
@@ -331,7 +478,7 @@
             break;
           default:
             if (SKIP_TAGS.has(c.tag)) skip(c.tag);
-            else if (EVENT_TAGS.has(c.tag)) p.events.push(readEvent(c, notesByXref));
+            else if (EVENT_TAGS.has(c.tag)) addEvent(p, readEvent(c, notesByXref, cite));
             else p.extra.push(...nodeToLines(c, 1));
         }
       }
@@ -367,6 +514,8 @@
             break;
           }
           case 'NOTE': { const t = noteText(c, notesByXref); if (t) { f.notes.push(t); report.notes++; } break; }
+          case 'SOUR': if (!cite({ children: [c] }, f).size) f.extra.push(...nodeToLines(c, 1)); break;
+          case 'RESN': readRestriction(c, f); break;
           case '_UID': if (!f.uid) f.uid = c.value; else f.extra.push(...nodeToLines(c, 1)); break;
           case '_STAT':
             if (M.NOT_MARRIED_TEXT.test(c.value) && !c.children.length) f.notMarried = true;
@@ -376,7 +525,7 @@
           case 'OBJE': { const l = mediaLink(c); if (l) f.media.push(l); else f.extra.push(...nodeToLines(c, 1)); break; }
           default:
             if (SKIP_TAGS.has(c.tag)) skip(c.tag);
-            else if (EVENT_TAGS.has(c.tag)) f.events.push(readEvent(c, notesByXref));
+            else if (EVENT_TAGS.has(c.tag)) addEvent(f, readEvent(c, notesByXref, cite));
             else f.extra.push(...nodeToLines(c, 1));
         }
       }
@@ -421,9 +570,21 @@
       }
     }
 
-    // Other top-level records (sources, repositories) are kept raw until those features arrive
+    for (const r of roots) {
+      if (r.tag === 'SOUR' && r.xref) {
+        // A picture written out under the source (as some programs do) becomes a photo record like any other
+        const pics = r.children.filter(c => c.tag === 'OBJE' && !mMap.has(c.value.trim()));
+        const links = pics.map(c => [c, mediaLink(c)]).filter(x => x[1]), taken = new Set(links.map(x => x[0]));
+        const s = data.sources[sMap.get(r.xref)] = readSource(Object.assign({}, r, { children: r.children.filter(c => !taken.has(c)) }), sMap.get(r.xref), { rMap, mMap });
+        s.media.push(...links.map(x => x[1]));
+      }
+      if (r.tag === 'REPO' && r.xref) data.repositories[rMap.get(r.xref)] = readRepository(r, rMap.get(r.xref));
+    }
+
+    // Other top-level records are kept as they are
+    report.sources = Object.keys(data.sources).length;
     report.photos = Object.keys(data.media).length;
-    const otherTop = roots.filter(r => !['HEAD', 'TRLR', 'INDI', 'FAM', 'NOTE'].includes(r.tag) && !(r.tag === 'OBJE' && r.xref));
+    const otherTop = roots.filter(r => !['HEAD', 'TRLR', 'INDI', 'FAM', 'NOTE'].includes(r.tag) && !(['OBJE', 'SOUR', 'REPO'].includes(r.tag) && r.xref));
     if (otherTop.length) {
       data.meta.gedcomExtra = otherTop.flatMap(r => nodeToLines(r, 0));
       for (const r of otherTop) skip(r.tag + ' record (kept)');
@@ -432,6 +593,7 @@
     // The file's copyright, note and submitter
     const keptHead = head ? head.children.filter(c => ['COPR', 'NOTE', 'SUBM'].includes(c.tag)) : [];
     if (keptHead.length) data.meta.headExtra = keptHead.flatMap(c => nodeToLines(c, 1));
+    fixLinks(data, [pMap, fMap, mMap, sMap, rMap]);
 
     // Home person: the first individual (normally the file's owner, I1)
     const ids = Object.keys(data.people).sort((a, b) => M.idNum(a) - M.idNum(b));
@@ -439,7 +601,7 @@
     return { data, report };
   }
 
-  const api = { inlineNotes, importGedcom, parseLines, splitName, nodeToLines, child, childVal, idFromXref, chanToIso, EVENT_TAGS, SKIP_TAGS };
+  const api = { readCitation, readSource, readRepository, fixLinks, inlineNotes, importGedcom, parseLines, splitName, nodeToLines, child, childVal, idFromXref, chanToIso, EVENT_TAGS, SKIP_TAGS };
   if (isNode) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Gedcom = Object.assign(root.FT.Gedcom || {}, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

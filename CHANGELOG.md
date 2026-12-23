@@ -1,5 +1,45 @@
 # Changelog
 
+## Unreleased
+
+### Layout
+- The views are now tabs along the top, in this order: Pedigree, Family, Name List, Descendants, Individual, Timeline, Relationship and Sources. Ctrl+1 to Ctrl+8 follow the new order, so some numbers have changed.
+- A list of names stays beside every view except the Name List. Search it, or switch it to recent people or bookmarks. Drag its edge to make it wider or narrower. The Names button or Ctrl+B hides it.
+
+### Sources
+- New: say where information came from. Describe a source (a register, certificate, book or letter) once, then use it for any number of people, names, events and marriages. Each use has its own page, date, quality, text and comments. Source types, quality levels and all the details are kept when a tree goes to another program and back.
+- "+ source" beside an event adds one there. "Same as last time" fills in the source and details you used last.
+- "Move to a source" turns a long note into a source, so notes can be kept short.
+- The Sources tab lists every source, with its scans and everything it is used for.
+- Sources from other programs' files, which used to be kept but not shown, now appear. They are saved in GEDCOM 7 and in every kind of export.
+- Sources that are only about private or living people are left out when those people are left out of an export.
+
+### Files from other programs
+- GEDCOM 7 files made by other programs keep more when saved: partners and children who are only named, notes on family links, the "locked" mark, surnames split into parts, and a note's language, translations and sources.
+- If notes were shared between several places, FamilyTree says when it opens the file that each place now has its own copy.
+- An event with a cause or note but no date or place is saved as having happened. If another program's file doesn't say it happened, it is shown as "Not confirmed" until you add a date or place.
+- Notes with a language or source of their own now show under Notes instead of "Other imported data".
+
+- Files opened from the older GEDCOM 5.5.1 are saved fully in the GEDCOM 7 way: old record numbers, ages in words, how two people are associated, and languages.
+- Another program's own tags are no longer mistaken for FamilyTree's.
+- Saved files are stricter GEDCOM 7: they start with the UTF-8 mark, give the program's real version, use the registered address for FamilySearch IDs, and never contain characters GEDCOM doesn't allow.
+
+### Export
+- The two kinds of GEDCOM 5.5.1 are now called "GEDCOM 5.5.1 (older programs)" and "GEDCOM 5.5.1, simplified". What they write is the same as before.
+
+### Events
+- Mark a single event or a whole family as private. "Leave out everything marked private" in Export then leaves those out too, with sources that are only about them. Private marks from other programs count as well.
+- Give an event a "Sort as" date to place it in the order when its real date is unknown or vague. Use the ⋯ button beside the event. Sort dates from other programs are used too.
+- An occupation, residence or similar with nothing filled in is no longer saved.
+
+### Pedigree
+- Up to 7 generations. If the window is too small for them, FamilyTree says so first.
+- The arrow after the last generation moves the chart one generation along that line, instead of jumping to that person.
+- Fixed: pointing at someone in the last of 6 generations could make scroll bars appear.
+
+### Family
+- Clicking someone highlights them and shows their details at the top, and nothing else moves. Double-click to go to their family.
+
 ## 1.2.1 (2026-12-22)
 
 ### Fixed

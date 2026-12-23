@@ -424,3 +424,27 @@ test('living, dead or not known', () => {
   assert.deepStrictEqual(set({ type: 'BIRT', date: '1990' }, { type: 'CREM' }), ['dead', false]);
   assert.ok(kid);
 });
+
+test('sources: add, use, move to another event, change where it is kept, undo', () => {
+  const { t, kid } = sample();
+  const s = t.addSource({ title: 'Register', repoName: 'Example Archive', repoAddress: '1 Example Street', callno: 'X1' });
+  const birth = { owner: kid, part: 'event', index: 0 }, all = { owner: kid, part: 'record', index: 0 };
+  t.addCitation(birth, { source: s, page: 'p. 1', text: '' });
+  assert.deepStrictEqual(t.citedPart(birth).citations, [{ source: s, page: 'p. 1' }]);
+  t.updateCitation(birth, 0, { source: s, page: 'p. 2' }, all);
+  assert.deepStrictEqual([t.citedPart(birth).citations || [], t.person(kid).citations], [[], [{ source: s, page: 'p. 2' }]]);
+  t.addCitation(all, { source: 'S99' }); // no such source
+  assert.strictEqual(t.citations(kid).length, 1);
+
+  // Another source in the same archive shares it; an archive nobody uses any more is forgotten
+  const two = t.addSource({ title: 'Second', repoName: 'Example Archive' });
+  assert.strictEqual(t.source(two).repo, t.source(s).repo);
+  t.updateSource(s, { repoName: '' });
+  assert.strictEqual(Object.keys(t.data.repositories).length, 1);
+  t.updateSource(two, { repoName: 'Another Archive' });
+  assert.deepStrictEqual(Object.values(t.data.repositories).map(r => r.name), ['Another Archive']);
+  t.removeCitation(all, 0);
+  assert.strictEqual(t.citations(kid).length, 0);
+  t.undo();
+  assert.strictEqual(t.citations(kid).length, 1);
+});

@@ -231,6 +231,13 @@
     return fold(parts.filter(Boolean).join(' '));
   }
 
+  /** People in order of surname, then given names. */
+  function byName(tree, people) {
+    return people.map(p => ({ p, n: tree.sortName(p) }))
+      .sort((a, b) => !a.n.surname - !b.n.surname || collate(a.n.surname, b.n.surname) || collate(a.n.given, b.n.given)).map(x => x.p);
+  }
+  const collate = new Intl.Collator().compare;
+
   /** Find people whose names contain every word typed. "smith 1850" also matches birth year. */
   function findPeople(tree, query, limit) {
     const words = fold(query).split(/\s+/).filter(Boolean);
@@ -241,11 +248,8 @@
       const by = tree.birth(p), yr = by ? String(FT.Dates.year(by.date) || '') : '';
       if (words.every(w => txt.includes(w) || (/^\d{3,4}$/.test(w) && yr === w) || w === p.id.toLowerCase())) out.push(p);
     }
-    out.sort((a, b) => {
-      const na = tree.sortName(a), nb = tree.sortName(b);
-      return na.surname.localeCompare(nb.surname) || na.given.localeCompare(nb.given);
-    });
-    return limit ? out.slice(0, limit) : out;
+    const sorted = byName(tree, out);
+    return limit ? sorted.slice(0, limit) : sorted;
   }
 
   /** Dialog to choose an existing person or make a new one. Resolves {id} | {create:true} | null */
@@ -288,5 +292,5 @@
     });
   }
 
-  FT.UI = { h, act, svg, clear, append, personLink, menu, closeMenu, personMenu, dialog, confirm, choose, toast, soundex, fold, findPeople, pickPerson, SEX_MARK };
+  FT.UI = { h, act, svg, clear, append, personLink, menu, closeMenu, personMenu, dialog, confirm, choose, toast, soundex, fold, byName, findPeople, pickPerson, SEX_MARK };
 })(window);

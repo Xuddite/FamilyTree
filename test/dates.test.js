@@ -18,7 +18,7 @@ test('normalises common date forms', () => {
 
 test('dual (Old Style/New Style) dates', () => {
   assert.strictEqual(D.normalize('11 FEB 1680/1681'), '11 FEB 1680/81');
-  assert.strictEqual(D.normalize('11/11 FEB 1680/1681'), '11 FEB 1680/81'); // AQ export quirk
+  assert.strictEqual(D.normalize('11/11 FEB 1680/1681'), '11 FEB 1680/81'); // some programs write it this way
   assert.strictEqual(D.normalize('1699/00'), '1699/00');
   assert.strictEqual(D.year('16 JAN 1694/1695'), 1695);
   assert.strictEqual(D.normalize('1904/1920'), 'BET 1904 AND 1920'); // not consecutive = range

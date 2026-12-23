@@ -12,6 +12,21 @@
  *     file: where it is, as a GEDCOM 7 file path: "media/lily.jpg" (beside the tree file) or "file:///C:/..."
  *     form: its media type ("image/jpeg"); medi: what it shows (PHOTO, DOCUMENT...) if known
  *   people[id].media / families[id].media = [{ id, extra }]: links to media records; a person's first is their main photo
+ *   sources[id]  = { id, uid, type, title, author, publ, abbr, text, notes:[text], repo, callno, other, quality, media:[{ id }], extra, changed }
+ *     type, other (its "Additional Info") and quality ('0' to '3', like a citation's) go back and forth with other programs; authorExtra: a short form of the author
+ *     repo: the repository (archive, library, person...) that has it; callno: its reference number there
+ *     repoExtra, callExtra: lines from other programs that belong with those two
+ *   repositories[id] = { id, name, address, extra, changed }
+ *   citations:[{ source, page, refn, date, datePhrase, text, quality, note, extra }] on a person, a family, a name or an event:
+ *     the evidence for it. quality is GEDCOM's 0 (unreliable) to 3 (primary evidence), or missing if not judged
+ *   private: true on a person, a family or an event: left out of an export without private people
+ *   an event's sortDate: where it goes in the order, when its date doesn't say (sortExtra: what else was with it)
+ *   Kept from other programs' GEDCOM 7 files, not shown, and written back:
+ *     changeExtra (on any record): notes about its last change; an event's `unsure`: it may not have happened;
+ *     resn: ['LOCKED'...] on a person, family or event; famLinks: [{ fam, extra }] notes on being a spouse there; on a famc entry, extra and pediExtra;
+ *     a name's pieces: [{ of: 'given' or 'surname', text, extra }], its parts, good while that part of the name is still `text`;
+ *     a family's members: [{ id, extra }] wording about someone in it; media's fileExtra and mediExtra;
+ *     meta.noteDetails: [{ text, extra }], notes with a language, translation or source of their own, as their lines
  * Child-to-parent relationship type (birth/adopted/...) lives on the child's famc entry.
  */
 (function (root) {
@@ -36,6 +51,21 @@
 
   const NAME_TYPES = { birth: 'Name', aka: 'Also known as', married: 'Married name', phonetic: 'Phonetic name', romanized: 'Romanized name' };
 
+  // Facts about someone rather than things that happened: with nothing filled in, they say nothing
+  const ATTRIBUTES = new Set(['RESI', 'OCCU', 'EDUC', 'RELI', 'TITL', 'CAST', 'IDNO', 'NATI', 'NCHI', 'NMR', 'PROP', 'SSN', 'DSCR']);
+  function isBlankAttribute(e) {
+    return ATTRIBUTES.has(e.type) && !['value', 'kind', 'date', 'datePhrase', 'place', 'cause', 'note'].some(k => (e[k] || '').trim())
+      && !['citations', 'extra', 'dateExtra', 'placeExtra'].some(k => e[k] && e[k].length);
+  }
+  /** The date that says where an event goes in the order */
+  function sortDate(e) { return e ? (e.sortDate && Dates.sortKey(e.sortDate) != null ? e.sortDate : e.date || '') : ''; }
+  /** Text without the control characters and broken symbols that no GEDCOM file may hold */
+  function allowedText(s) {
+    return s.replace(/[\x0B\x0C\x85]/g, ' ').replace(/[\x00-\x08\x0E-\x1F\x7F-\x9F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+  }
+  /** version: the program's, for the header of the files it writes (set when it starts) */
+  const program = { version: '' };
+
   function eventLabel(ev) {
     if (!ev) return '';
     if ((ev.type === 'EVEN' || ev.type === 'FACT') && ev.kind) return ev.kind;
@@ -49,10 +79,13 @@
 
   function blankPerson(id) {
     return { id, uid: '', sex: 'U', names: [{ type: 'birth', given: '', surname: '', prefix: '', suffix: '' }],
-      nicks: [], title: '', events: [], notes: [], famc: [], fams: [], media: [], private: false, extra: [], changed: nowStamp() };
+      nicks: [], title: '', events: [], notes: [], famc: [], fams: [], media: [], citations: [], private: false, extra: [], changed: nowStamp() };
   }
   function blankFamily(id) {
-    return { id, uid: '', husband: null, wife: null, children: [], events: [], notes: [], media: [], extra: [], changed: nowStamp() };
+    return { id, uid: '', husband: null, wife: null, children: [], events: [], notes: [], media: [], citations: [], extra: [], changed: nowStamp() };
+  }
+  function blankSource(id) {
+    return { id, uid: '', type: '', title: '', author: '', publ: '', abbr: '', text: '', notes: [], repo: null, callno: '', other: '', quality: '', media: [], extra: [], changed: nowStamp() };
   }
 
   /** A new record's unique ID: a random UUID, as GEDCOM 7 recommends. (Imported IDs are kept as they are.) */
@@ -147,6 +180,9 @@
       }
       out.media = out.media || {};
       for (const id of Object.keys(out.media)) out.media[id] = Object.assign({ id, file: '', form: '', title: '' }, out.media[id], { id });
+      out.sources = out.sources || {};
+      for (const id of Object.keys(out.sources)) out.sources[id] = Object.assign(blankSource(id), out.sources[id], { id });
+      out.repositories = out.repositories || {};
       return out;
     }
 
@@ -154,6 +190,15 @@
     get meta() { return this.data.meta; }
     person(id) { return id ? this.data.people[id] || null : null; }
     family(id) { return id ? this.data.families[id] || null : null; }
+    source(id) { return id ? this.data.sources[id] || null : null; }
+    repository(id) { return id ? this.data.repositories[id] || null : null; }
+    /** Whatever has this ID and can have photos: a person, a family or a source. */
+    owner(id) { return this.person(id) || this.family(id) || this.source(id); }
+    ownerName(id) {
+      const f = this.family(id);
+      if (f) return [f.husband, f.wife].filter(Boolean).map(x => this.displayName(x)).join(' & ') || 'this family';
+      return this.person(id) ? this.displayName(id) : this.source(id) ? this.sourceTitle(id) : '';
+    }
     personIds() { return Object.keys(this.data.people).sort(byIdNum); }
     familyIds() { return Object.keys(this.data.families).sort(byIdNum); }
     people() { return this.personIds().map(id => this.data.people[id]); }
@@ -559,7 +604,7 @@
     touch(obj) { if (obj) obj.changed = nowStamp(); }
 
     nextId(prefix) {
-      const coll = prefix === 'F' ? this.data.families : prefix === 'M' ? this.data.media : this.data.people;
+      const coll = this.data[{ F: 'families', M: 'media', S: 'sources', R: 'repositories' }[prefix] || 'people'];
       let max = 0;
       for (const id of Object.keys(coll)) max = Math.max(max, idNum(id));
       return prefix + (max + 1);
@@ -568,16 +613,16 @@
     // ---------- photos ----------
     /** A person's (or family's) photos, main one first: [{ id, rec, link }] */
     photos(owner) {
-      if (typeof owner === 'string') owner = this.person(owner) || this.family(owner);
+      if (typeof owner === 'string') owner = this.owner(owner);
       return ((owner && owner.media) || []).map(link => ({ id: link.id, link, rec: this.data.media[link.id] })).filter(x => x.rec);
     }
     mainPhoto(owner) { return this.photos(owner)[0] || null; }
 
-    /** Link photos to a person. files: [{ file, form, title }]. A file already in the tree is reused. */
+    /** Link photos to a person (or a family or source). files: [{ file, form, title }]. A file already in the tree is reused. */
     addPhotos(pid, files) {
       const ids = [];
-      this.change('Add photo to ' + this.displayName(pid), () => {
-        const p = this.person(pid);
+      this.change('Add photo to ' + this.ownerName(pid), () => {
+        const p = this.owner(pid);
         if (!p) return;
         p.media = p.media || [];
         for (const f of files) {
@@ -597,7 +642,7 @@
     /** Take a photo off a person. The photo itself is forgotten once nobody uses it (the file stays on disk). */
     removePhoto(pid, mid) {
       return this.change('Remove photo', () => {
-        const p = this.person(pid);
+        const p = this.owner(pid);
         if (!p) return;
         p.media = (p.media || []).filter(l => l.id !== mid);
         this.touch(p);
@@ -608,11 +653,11 @@
     /** Make a photo the person's main photo (it moves to the front). */
     setMainPhoto(pid, mid) {
       return this.change('Set main photo', () => {
-        const p = this.person(pid);
+        const p = this.owner(pid);
         const i = p ? p.media.findIndex(l => l.id === mid) : -1;
         if (i < 0) return;
         p.media.unshift(p.media.splice(i, 1)[0]);
-        // Ancestral Quest's own "primary photo" marks would now disagree: the order says it
+        // Other programs' "primary photo" marks would now disagree: the order says it
         for (const l of p.media) if (l.extra) { l.extra = l.extra.filter(x => !/^0 _PRIM\b/.test(x)); if (!l.extra.length) delete l.extra; }
         this.touch(p);
       });
@@ -623,15 +668,137 @@
       return this.change('Edit photo', () => {
         const m = this.data.media[mid];
         if (!m) return;
+        if ('file' in fields && fields.file !== m.file) delete m.fileExtra; // that was about the old file
         for (const k of ['title', 'file', 'form']) if (k in fields) m[k] = fields[k];
         this.touch(m);
       });
     }
 
     _pruneMedia() {
-      const used = new Set();
-      for (const o of [...Object.values(this.data.people), ...Object.values(this.data.families)]) for (const l of o.media || []) used.add(l.id);
+      const owners = [...Object.values(this.data.people), ...Object.values(this.data.families), ...Object.values(this.data.sources)];
+      const used = linkedFrom([owners, this.data.meta.noteDetails], 'OBJE');
+      for (const o of owners) for (const l of o.media || []) used.add(l.id);
       for (const id of Object.keys(this.data.media)) if (!used.has(id)) delete this.data.media[id];
+    }
+
+    // ---------- sources ----------
+    /* What a citation is attached to is written as a ref: { owner: 'I1' or 'F1', part: 'record' | 'name' | 'event', index }. */
+
+    sourceTitle(s) {
+      if (typeof s === 'string') s = this.source(s);
+      return (s && (s.title || s.abbr || s.author || (s.text || '').split('\n')[0].slice(0, 80))) || '(source with no title)';
+    }
+    sources() { return Object.values(this.data.sources).sort((a, b) => this.sourceTitle(a).localeCompare(this.sourceTitle(b)) || byIdNum(a.id, b.id)); }
+
+    /** The person, family, name or event a ref stands for. */
+    citedPart(ref) {
+      const o = this.person(ref.owner) || this.family(ref.owner);
+      if (!o) return null;
+      return ref.part === 'event' ? o.events[ref.index] || null : ref.part === 'name' ? (o.names || [])[ref.index] || null : o;
+    }
+    /** Everything on a person or family that evidence can be given for: [{ ref, label, part }] */
+    citableParts(id) {
+      const p = this.person(id), f = this.family(id), o = p || f;
+      if (!o) return [];
+      const out = [{ ref: { owner: id, part: 'record', index: 0 }, label: p ? 'This person in general' : 'This family in general', part: o }];
+      (o.names || []).forEach((n, i) => out.push({ ref: { owner: id, part: 'name', index: i }, label: i === 0 ? 'Name' : NAME_TYPES[n.type] + ': ' + formatName(n), part: n }));
+      o.events.forEach((e, i) => {
+        const y = Dates.year(e.date), twin = o.events.filter(x => eventLabel(x) === eventLabel(e)).length > 1;
+        out.push({ ref: { owner: id, part: 'event', index: i }, label: eventLabel(e) + (twin && (y || e.value || e.place) ? ' (' + (y ? Dates.yearText(y) : e.value || e.place) + ')' : ''), part: e });
+      });
+      return out;
+    }
+    /** Every citation on a person or family: [{ ref, label, index, citation }], where index is its place in that part's list. */
+    citations(id) {
+      return this.citableParts(id).flatMap(x => (x.part.citations || []).map((citation, index) => ({ ref: x.ref, label: x.label, index, citation })));
+    }
+    /** Who and what each source is used for: Map source id -> [{ owner, ref, label, index, citation }] */
+    sourceUses() {
+      const m = new Map();
+      for (const id of [...this.personIds(), ...this.familyIds()]) {
+        for (const c of this.citations(id)) {
+          if (!m.has(c.citation.source)) m.set(c.citation.source, []);
+          m.get(c.citation.source).push(Object.assign({ owner: id }, c));
+        }
+      }
+      return m;
+    }
+
+    addCitation(ref, citation) {
+      return this.change('Add source', () => {
+        const part = this.citedPart(ref);
+        if (!part || !this.source(citation.source)) return;
+        part.citations = (part.citations || []).concat(clean(citation));
+        this.touch(this.person(ref.owner) || this.family(ref.owner));
+      });
+    }
+    /** Change a citation, and move it if it is now evidence for something else (toRef). */
+    updateCitation(ref, index, citation, toRef) {
+      return this.change('Edit source details', () => {
+        const from = this.citedPart(ref), to = toRef ? this.citedPart(toRef) : from;
+        if (!from || !to || !(from.citations || [])[index]) return;
+        if (from === to) from.citations[index] = clean(citation);
+        else { from.citations.splice(index, 1); to.citations = (to.citations || []).concat(clean(citation)); }
+        for (const r of [ref, toRef || ref]) this.touch(this.person(r.owner) || this.family(r.owner));
+      });
+    }
+    removeCitation(ref, index) {
+      return this.change('Remove source', () => {
+        const part = this.citedPart(ref);
+        if (!part || !part.citations) return;
+        part.citations.splice(index, 1);
+        this.touch(this.person(ref.owner) || this.family(ref.owner));
+      });
+    }
+
+    /** fields: type (what kind of source, e.g. Census), title, author, publ, abbr, text, notes, callno, other, quality, and repoName and repoAddress for where it is kept. */
+    addSource(fields) {
+      return this.change('Add source', () => {
+        const id = this.nextId('S');
+        this.data.sources[id] = Object.assign(blankSource(id), { uid: newUid() });
+        this._setSource(this.data.sources[id], fields || {});
+        return id;
+      });
+    }
+    updateSource(id, fields) {
+      return this.change('Edit source', () => { const s = this.source(id); if (s) this._setSource(s, fields); });
+    }
+    _setSource(s, fields) {
+      if ('author' in fields && fields.author !== s.author) delete s.authorExtra; // it was short for the old one
+      if ('title' in fields && s.abbr && s.abbr === s.title) s.abbr = fields.title; // some programs fill in the short title with the title
+      for (const k of ['type', 'title', 'author', 'publ', 'abbr', 'text', 'notes', 'callno', 'other', 'quality']) if (k in fields) s[k] = JSON.parse(JSON.stringify(fields[k]));
+      if ('repoName' in fields) {
+        const name = (fields.repoName || '').trim(), repos = this.data.repositories, was = s.repo;
+        let r = null;
+        if (name) {
+          r = Object.values(repos).find(x => x.name === name);
+          if (!r) { const id = this.nextId('R'); r = repos[id] = { id, name, address: '', extra: [], changed: nowStamp() }; }
+          if ('repoAddress' in fields && r.address !== fields.repoAddress) { r.address = fields.repoAddress; this.touch(r); }
+        }
+        s.repo = r ? r.id : null;
+        if (was !== s.repo) {
+          delete s.repoExtra;
+          delete s.callExtra;
+          if (was && !Object.values(this.data.sources).some(x => x.repo === was)) delete repos[was];
+        }
+      }
+      this.touch(s);
+    }
+    /** Forget a source, and take it off everything it was evidence for. */
+    deleteSource(id) {
+      return this.change('Delete source', () => {
+        if (!this.source(id)) return;
+        for (const o of [...Object.values(this.data.people), ...Object.values(this.data.families)]) {
+          for (const x of [o, ...(o.names || []), ...o.events]) {
+            if (!(x.citations || []).some(c => c.source === id)) continue;
+            x.citations = x.citations.filter(c => c.source !== id);
+            this.touch(o);
+          }
+        }
+        delete this.data.sources[id];
+        unlinkRaw([this.data.people, this.data.families, this.data.media, this.data.meta.noteDetails], (l) => new RegExp('^\\d+ SOUR @' + id + '@').test(l));
+        this._pruneMedia();
+      });
     }
 
     // ---------- people ----------
@@ -737,6 +904,7 @@
         const f = this.family(fid);
         if (!f) throw new Error('No such family');
         for (const k of ['events', 'notes']) if (k in fields) f[k] = JSON.parse(JSON.stringify(fields[k]));
+        if ('private' in fields) { if (fields.private) f.private = true; else delete f.private; }
         if ('notMarried' in fields) { if (fields.notMarried) f.notMarried = true; else delete f.notMarried; }
         this.touch(f);
       });
@@ -771,7 +939,7 @@
       if (wifeId) this._linkSpouse(fid, 'wife', wifeId);
     }
 
-    /** Everything from the family editor: { events, notes, notMarried, husband, wife, children: [{ id, pedi }] } */
+    /** Everything from the family editor: { events, notes, notMarried, private, husband, wife, children: [{ id, pedi }] } */
     saveFamily(fid, fields) {
       return this.change('Edit family', () => {
         if (fields.husband && fields.husband === fields.wife) throw new Error('The two spouses must be different people');
@@ -800,6 +968,7 @@
       if (!f.children.includes(pid)) f.children.push(pid);
       let fc = c.famc.find(x => x.fam === fid);
       if (!fc) { fc = { fam: fid }; c.famc.push(fc); }
+      if ((pedi || 'birth') !== (fc.pedi || 'birth')) delete fc.pediExtra;
       if (pedi && pedi !== 'birth') fc.pedi = pedi; else delete fc.pedi;
       this._sortChildren(f);
       this.touch(f); this.touch(c);
@@ -838,7 +1007,7 @@
       });
     }
 
-    _bdate(pid) { const b = this.birth(this.person(pid)); return b ? b.date : ''; }
+    _bdate(pid) { return sortDate(this.birth(this.person(pid))); }
 
     // Insert a newly added child in birth order if the family was already in birth order
     _sortChildren(f) {
@@ -883,6 +1052,7 @@
     _dropIfEmpty(fid) {
       const f = this.family(fid);
       if (!f) return;
+      if (f.extra.some(l => NAMED_ONLY.test(l))) return; // it still says who else was in it
       const members = (f.husband ? 1 : 0) + (f.wife ? 1 : 0) + f.children.length;
       if (members === 0 || (members === 1 && !f.children.length && !f.events.length && !f.notes.length)) {
         for (const role of ['husband', 'wife']) {
@@ -936,7 +1106,8 @@
       return {
         meta: d.meta,
         people, families,
-        sources: d.sources, repositories: d.repositories,
+        sources: Object.fromEntries(Object.keys(d.sources).sort(byIdNum).map(id => [id, clean(d.sources[id])])),
+        repositories: Object.fromEntries(Object.keys(d.repositories).sort(byIdNum).map(id => [id, clean(d.repositories[id])])),
         media: Object.fromEntries(Object.keys(d.media).sort(byIdNum).map(id => [id, orderMedia(d.media[id])])),
         places: d.places, todos: d.todos, bookmarks: d.bookmarks,
       };
@@ -968,7 +1139,7 @@
      * more years ago; 'living' if born since; 'unknown' with no dates to go by, on them or their close family. */
     livingStatus(p, nowYear) {
       if (typeof p === 'string') p = this.person(p);
-      if (!p || this.death(p)) return 'dead';
+      if (!p || p.events.some(e => ['DEAT', 'BURI', 'CREM'].includes(e.type) && happened(e))) return 'dead';
       const b = this.estimatedBirthYear(p);
       return b == null ? 'unknown' : b > (nowYear || new Date().getFullYear()) - 100 ? 'living' : 'dead';
     }
@@ -983,15 +1154,42 @@
       const living = new Set(this.personIds().filter(id => this.isLiving(id, nowYear)));
       for (const id of living) {
         const p = data.people[id];
-        data.people[id] = Object.assign(blankPerson(id), { uid: p.uid, sex: p.sex, famc: p.famc, fams: p.fams,
+        data.people[id] = Object.assign(blankPerson(id), { uid: p.uid, sex: p.sex, famc: p.famc.map(fc => clean({ fam: fc.fam, pedi: fc.pedi, primary: fc.primary })), fams: p.fams,
           private: p.private, // so "leave out private people" still finds them
           names: [{ type: 'birth', given: 'Living', surname: this.primaryName(p).surname || '', prefix: '', suffix: '' }], changed: '' });
       }
       for (const f of Object.values(data.families)) {
-        if (living.has(f.husband) || living.has(f.wife)) Object.assign(f, { events: [], notes: [], media: [], extra: [] });
+        if (living.has(f.husband) || living.has(f.wife)) Object.assign(f, { events: [], notes: [], media: [], citations: [], extra: [], members: [], changeExtra: [] });
+        // Someone only named here, with no dates, counts as living too
+        f.extra = dropRaw(f.extra, (l) => NAMED_ONLY.test(l));
+        if (f.members) f.members = f.members.filter(x => !living.has(x.id));
       }
+      dropSources(data, sourcesOnlyFor(this.data, [...Object.values(data.people), ...Object.values(data.families)]));
       dropSubmitter(data);
       data.bookmarks = (data.bookmarks || []).filter(id => !living.has(id));
+      const copy = new Tree(data);
+      copy._pruneMedia();
+      return copy;
+    }
+
+    /** The tree without the families, events and photos marked private (people marked private are left out by the exports
+     * themselves). Sources that were only about those go too. The original tree is not changed. */
+    withoutPrivateParts() {
+      const hidden = (m) => (m.extra || []).some(l => /^0 RESN .*(CONFIDENTIAL|PRIVACY)/i.test(l));
+      const owners = [...Object.values(this.data.people), ...Object.values(this.data.families)];
+      if (!Object.values(this.data.families).some(f => f.private) && !Object.values(this.data.media).some(hidden) && !owners.some(o => o.events.some(e => e.private))) return this;
+      const data = JSON.parse(JSON.stringify(this.data));
+      for (const f of Object.values(data.families)) if (f.private) delete data.families[f.id];
+      for (const p of Object.values(data.people)) {
+        p.fams = p.fams.filter(id => data.families[id]);
+        p.famc = p.famc.filter(fc => data.families[fc.fam]);
+        orderParents(p);
+      }
+      for (const m of Object.values(data.media)) if (hidden(m)) delete data.media[m.id];
+      const left = [...Object.values(data.people), ...Object.values(data.families)];
+      for (const o of left) o.events = o.events.filter(e => !e.private);
+      for (const o of [...left, ...Object.values(data.sources)]) o.media = (o.media || []).filter(l => data.media[l.id]);
+      dropSources(data, sourcesOnlyFor(this.data, left));
       const copy = new Tree(data);
       copy._pruneMedia();
       return copy;
@@ -1000,10 +1198,57 @@
   Tree.UNDO_STEPS = 200;
   Tree.UNDO_MAX_CHARS = 100e6; // roughly 100–200 MB of memory
 
+  // A partner or child known only by name, with no record of their own ("0 WIFE @VOID@" and "1 PHRASE Jane" in a family's extra)
+  const NAMED_ONLY = /^0 (HUSB|WIFE|CHIL) @VOID@$/;
+  /** A family's extra lines, with those of its members known only by name for whom asNote(tag) is true taken out and
+   * put in words instead. Returns { extra, notes }. */
+  function namedOnly(f, asNote) {
+    const extra = [], notes = [];
+    let out = false;
+    for (const l of f.extra || []) {
+      if (/^0 /.test(l)) { const m = NAMED_ONLY.exec(l); out = !!m && asNote(m[1]); if (out) notes.push({ HUSB: 'Husband', WIFE: 'Wife', CHIL: 'Child' }[m[1]] + ': '); }
+      if (!out) { extra.push(l); continue; }
+      const m = /^(1 PHRASE|2 CONT)(?: (.*))?$/s.exec(l);
+      if (m) notes[notes.length - 1] += (m[1] === '2 CONT' ? '\n' : '') + (m[2] || '');
+    }
+    return { extra, notes };
+  }
+  /** Did an event happen? One marked unsure (see gedcom7.js) did once it has a date or place. */
+  function happened(e) { return !e.unsure || !!(e.date || e.datePhrase || e.place); }
+
   /** A family as it may be shared when the people in `skip` are left out: a couple's marriage details and
    * notes are about both of them, so they go if either one does. */
   function sharedFamily(f, skip) {
-    return skip.has(f.husband) || skip.has(f.wife) ? Object.assign({}, f, { events: [], notes: [], media: [], extra: [], notMarried: false }) : f;
+    return skip.has(f.husband) || skip.has(f.wife) ? Object.assign({}, f, { events: [], notes: [], media: [], citations: [], extra: [], members: [], changeExtra: [], notMarried: false }) : f;
+  }
+
+  /** IDs that lines kept from other programs point at, e.g. every "SOUR @S1@" anywhere in these records. */
+  function linkedFrom(records, tag) {
+    return new Set([...JSON.stringify(records).matchAll(new RegExp('\\b' + tag + ' @([^@ ]+)@', 'g'))].map(m => m[1]));
+  }
+  /** Sources used as evidence for these people and families, or for the notes on them (details: meta.noteDetails). */
+  function citedSources(owners, details) {
+    const ids = linkedFrom(owners, 'SOUR');
+    if (details && details.length) {
+      const texts = new Set();
+      const walk = (x) => { if (typeof x === 'string') texts.add(x); else if (x && typeof x === 'object') Object.values(x).forEach(walk); };
+      walk(owners);
+      for (const id of linkedFrom(details.filter(n => texts.has(n.text)), 'SOUR')) ids.add(id);
+    }
+    for (const o of owners) for (const x of [o, ...(o.names || []), ...(o.events || [])]) for (const c of x.citations || []) ids.add(c.source);
+    return ids;
+  }
+  /** Sources that are only evidence for people or families left out of `kept`: they would give those people away
+   * (a birth certificate's title, say). A source nobody uses isn't one of them. */
+  function sourcesOnlyFor(data, kept) {
+    const details = data.meta && data.meta.noteDetails, still = citedSources(kept, details);
+    return new Set([...citedSources([...Object.values(data.people), ...Object.values(data.families)], details)].filter(id => !still.has(id)));
+  }
+  /** Take sources out of tree data, with any repository that only they were in. */
+  function dropSources(data, ids) {
+    const repos = new Set([...ids].map(id => data.sources[id] && data.sources[id].repo).filter(Boolean));
+    for (const id of ids) delete data.sources[id];
+    for (const r of repos) if (!Object.values(data.sources).some(s => s.repo === r)) delete data.repositories[r];
   }
 
   /** Kept raw lines without those that match, or anything under them. */
@@ -1017,6 +1262,14 @@
     });
   }
 
+  /** Take matching lines out of everything kept from other programs, wherever it is in these records. */
+  function unlinkRaw(x, match) {
+    if (!x || typeof x !== 'object') return;
+    for (const [k, v] of Object.entries(x)) {
+      if (Array.isArray(v) && /extra$/i.test(k)) { if (v.some(match)) x[k] = dropRaw(v, match); } else unlinkRaw(v, match);
+    }
+  }
+
   /** Take the submitter's name and address, and every link to them, out of tree data. */
   function dropSubmitter(data) {
     const isSubm = (l) => /^\d+ (@[^@ ]+@ )?SUBM\b/.test(l);
@@ -1024,7 +1277,7 @@
     const match = (l) => { const m = /^\d+ \S+ (@[^@ ]+@)$/.exec(l); return isSubm(l) || !!(m && ids.has(m[1])); };
     const meta = data.meta;
     for (const k of ['headExtra', 'gedcomExtra']) if (meta[k]) { meta[k] = dropRaw(meta[k], match); if (!meta[k].length) delete meta[k]; }
-    for (const o of [...Object.values(data.people), ...Object.values(data.families)]) if (o.extra) o.extra = dropRaw(o.extra, match);
+    for (const o of [...Object.values(data.people), ...Object.values(data.families), ...Object.values(data.sources)]) if (o.extra) o.extra = dropRaw(o.extra, match);
   }
 
   function clean(obj) {
@@ -1037,26 +1290,26 @@
     }
     return out;
   }
-  function orderEvent(e) { return clean({ type: e.type, kind: e.kind, date: e.date, datePhrase: e.datePhrase, dateExtra: e.dateExtra, place: e.place, placeExtra: e.placeExtra, value: e.value, cause: e.cause, note: e.note, citations: e.citations, extra: e.extra }); }
+  function orderEvent(e) { return clean({ type: e.type, kind: e.kind, date: e.date, datePhrase: e.datePhrase, dateExtra: e.dateExtra, sortDate: e.sortDate, sortExtra: e.sortExtra, private: e.private, resn: e.resn, place: e.place, placeExtra: e.placeExtra, value: e.value, cause: e.cause, note: e.note, unsure: e.unsure, citations: e.citations, extra: e.extra }); }
   function orderPerson(p) {
     return clean({
       id: p.id, uid: p.uid, sex: p.sex,
-      names: p.names.map(n => clean({ type: n.type, prefix: n.prefix, given: n.given, surname: n.surname, suffix: n.suffix, surnameFirst: n.surnameFirst, extra: n.extra })),
+      names: p.names.map(n => clean({ type: n.type, prefix: n.prefix, given: n.given, surname: n.surname, suffix: n.suffix, surnameFirst: n.surnameFirst, pieces: n.pieces, citations: n.citations, extra: n.extra })),
       nicks: p.nicks, title: p.title,
-      events: p.events.map(orderEvent), notes: p.notes, media: (p.media || []).map(orderLink),
+      events: p.events.map(orderEvent), notes: p.notes, media: (p.media || []).map(orderLink), citations: p.citations,
       description: p.description, neverMarried: p.neverMarried, refn: p.refn, fsid: p.fsid,
-      famc: p.famc.map(fc => clean({ fam: fc.fam, pedi: fc.pedi, primary: fc.primary })),
-      fams: p.fams, private: p.private, tags: p.tags, extra: p.extra, changed: p.changed,
+      famc: p.famc.map(fc => clean({ fam: fc.fam, pedi: fc.pedi, pediExtra: fc.pediExtra, primary: fc.primary, extra: fc.extra })),
+      fams: p.fams, famLinks: p.famLinks, private: p.private, resn: p.resn, changeExtra: p.changeExtra, tags: p.tags, extra: p.extra, changed: p.changed,
     });
   }
   function orderFamily(f) {
     return clean({
-      id: f.id, uid: f.uid, husband: f.husband, wife: f.wife, children: f.children,
-      notMarried: f.notMarried, events: f.events.map(orderEvent), notes: f.notes, media: (f.media || []).map(orderLink), extra: f.extra, changed: f.changed,
+      id: f.id, uid: f.uid, husband: f.husband, wife: f.wife, children: f.children, members: f.members, changeExtra: f.changeExtra,
+      private: f.private, resn: f.resn, notMarried: f.notMarried, events: f.events.map(orderEvent), notes: f.notes, media: (f.media || []).map(orderLink), citations: f.citations, extra: f.extra, changed: f.changed,
     });
   }
   function orderLink(l) { return clean({ id: l.id, extra: l.extra }); }
-  function orderMedia(m) { return clean({ id: m.id, file: m.file, form: m.form, title: m.title, medi: m.medi, uid: m.uid, extra: m.extra, changed: m.changed }); }
+  function orderMedia(m) { return clean({ id: m.id, file: m.file, form: m.form, title: m.title, medi: m.medi, mediExtra: m.mediExtra, fileExtra: m.fileExtra, changeExtra: m.changeExtra, uid: m.uid, extra: m.extra, changed: m.changed }); }
 
   // Chinese, Japanese and Korean scripts: names written in them have no space between surname and given name
   const CJK = /[\u1100-\u11FF\u2E80-\u9FFF\uA960-\uA97F\uAC00-\uD7FF\uF900-\uFAFF\u{20000}-\u{3FFFF}]/u;
@@ -1092,7 +1345,7 @@
       const fromFile = /\.([a-z0-9]+)$/i.exec(file || '');
       return fromFile ? fromFile[1].toLowerCase() : ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/tiff': 'tif' }[form] || '');
     },
-    /** A Windows or relative path (as Ancestral Quest writes it) -> GEDCOM 7 file path (a URL string). */
+    /** A Windows or relative path (as in older files) -> GEDCOM 7 file path (a URL string). */
     fromPath(p) {
       p = (p || '').trim();
       if (!p) return '';
@@ -1126,7 +1379,7 @@
     if (!e || e.type !== 'MARR') return false;
     const texts = [e.value, e.date, e.datePhrase].filter(Boolean);
     if (!texts.length || !texts.every(x => NOT_MARRIED_TEXT.test(x))) return false;
-    return !e.place && !e.note && !e.cause && !e.kind && ![e.extra, e.citations, e.dateExtra, e.placeExtra].some(x => x && x.length);
+    return !e.place && !e.note && !e.cause && !e.kind && !e.private && !e.resn && !e.sortDate && ![e.extra, e.citations, e.dateExtra, e.placeExtra].some(x => x && x.length);
   }
   function liftNotMarried(f) {
     const keep = f.events.filter(e => !isNotMarriedMarker(e));
@@ -1135,7 +1388,7 @@
     return true;
   }
 
-  const api = { sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily };
+  const api = { program, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, clean };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

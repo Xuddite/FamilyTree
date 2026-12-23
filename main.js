@@ -166,7 +166,7 @@ const GED_FILTER = [{ name: 'GEDCOM', extensions: ['ged', 'gedcom'] }];
 
 /** Never write something that isn't a whole GEDCOM file. */
 function checkTree(text) {
-  if (!/^0 HEAD\r?\n/.test(text) || !/\n0 TRLR\r?\n?$/.test(text)) throw new Error('The tree could not be written (it was not a complete GEDCOM file).');
+  if (!/^\uFEFF?0 HEAD\r?\n/.test(text) || !/\n0 TRLR\r?\n?$/.test(text)) throw new Error('The tree could not be written (it was not a complete GEDCOM file).');
 }
 
 function defaultDir() {
@@ -319,13 +319,16 @@ function buildMenu() {
       { label: 'Delete selected person…', click: () => send('deletePerson') },
     ] },
     { label: '&View', submenu: [
-      { label: 'Family', accelerator: 'CmdOrCtrl+1', click: () => send('view', 'family') },
-      { label: 'Pedigree', accelerator: 'CmdOrCtrl+2', click: () => send('view', 'pedigree') },
-      { label: 'Descendants', accelerator: 'CmdOrCtrl+3', click: () => send('view', 'descendants') },
-      { label: 'Individual', accelerator: 'CmdOrCtrl+4', click: () => send('view', 'individual') },
-      { label: 'Timeline', accelerator: 'CmdOrCtrl+5', click: () => send('view', 'timeline') },
-      { label: 'Name List', accelerator: 'CmdOrCtrl+6', click: () => send('view', 'namelist') },
+      { label: 'Pedigree', accelerator: 'CmdOrCtrl+1', click: () => send('view', 'pedigree') },
+      { label: 'Family', accelerator: 'CmdOrCtrl+2', click: () => send('view', 'family') },
+      { label: 'Name List', accelerator: 'CmdOrCtrl+3', click: () => send('view', 'namelist') },
+      { label: 'Descendants', accelerator: 'CmdOrCtrl+4', click: () => send('view', 'descendants') },
+      { label: 'Individual', accelerator: 'CmdOrCtrl+5', click: () => send('view', 'individual') },
+      { label: 'Timeline', accelerator: 'CmdOrCtrl+6', click: () => send('view', 'timeline') },
       { label: 'Relationship', accelerator: 'CmdOrCtrl+7', click: () => send('view', 'relationship') },
+      { label: 'Sources', accelerator: 'CmdOrCtrl+8', click: () => send('view', 'sources') },
+      { type: 'separator' },
+      { label: 'List of names at the side', accelerator: 'CmdOrCtrl+B', click: () => send('names') },
       { type: 'separator' },
       { label: 'Primary individual', accelerator: 'CmdOrCtrl+H', click: () => send('home') },
       { label: 'Back', accelerator: 'Alt+Left', click: () => send('back') },

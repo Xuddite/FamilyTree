@@ -40,6 +40,9 @@
     const startEdit = (sec) => { openForm(app, pid); app.render(); app.inlineForm().focus(sec); };
     const editBtn = (sec, label) => h('button.btn.small', { onclick: () => startEdit(sec) }, label || 'Edit');
 
+    // Notes that only say where something was found are better as a source
+    const noteToSource = (from) => h('button.src-mark.none', { title: 'Move this note into a source, so the notes stay short', onclick: () => FT.Sources.moveNote(app, pid, from) }, 'move to a source');
+
     const n = t.primaryName(p);
     const first = (s) => Array.from((s || '').trim())[0] || '';
     const initials = (n.surnameFirst ? first(n.surname) + first(n.given) : first(n.given) + first(n.surname) || '?').toUpperCase() || '?';
@@ -66,15 +69,15 @@
 
     // ---- Events, in date order, with age at each
     const b = t.birth(p);
-    const evs = p.events.map((e, i) => ({ e, i, own: true }));
+    const evs = p.events.map((e, i) => ({ e, i, own: true, ref: { owner: pid, part: 'event', index: i } }));
     // Include marriages/divorces from their families
     for (const sf of t.spouseFamilies(pid)) {
-      for (const e of sf.family.events) evs.push({ e, fam: sf, own: false });
+      sf.family.events.forEach((e, i) => evs.push({ e, fam: sf, own: false, ref: { owner: sf.fam, part: 'event', index: i } }));
     }
-    const bKey = b ? Dates.sortKey(b.date) : null;
-    const dEv = t.event(p, 'DEAT'), dKey = dEv ? Dates.sortKey(dEv.date) : null;
+    const bKey = b ? Dates.sortKey(FT.sortDate(b)) : null;
+    const dEv = t.event(p, 'DEAT'), dKey = dEv ? Dates.sortKey(FT.sortDate(dEv)) : null;
     const keyOf = (e) => {
-      const k = Dates.sortKey(e.date);
+      const k = Dates.sortKey(FT.sortDate(e));
       if (k != null) return k;
       if (['BIRT', 'CHR', 'BAPM'].includes(e.type) && bKey != null) return bKey + 0.001;
       if (['DEAT', 'BURI', 'CREM'].includes(e.type) && dKey != null) return dKey + 0.001;
@@ -84,14 +87,16 @@
     evs.forEach(x => { x.k = keyOf(x.e); });
     evs.sort((a, b2) => (a.k === b2.k ? 0 : a.k < b2.k ? -1 : 1) || (a.own === b2.own ? (a.i || 0) - (b2.i || 0) : a.own ? -1 : 1));
     left.appendChild(h('div.panel', h('h3', 'Events', editBtn('events')),
-      evs.length ? h('table.grid', { style: { border: 0 } }, h('tbody', evs.map(({ e, fam }) => h('tr',
-        h('td', { style: { fontWeight: 500 } }, FT.eventLabel(e)),
+      evs.length ? h('table.grid', { style: { border: 0 } }, h('tbody', evs.map(({ e, fam, ref }) => h('tr',
+        h('td', { style: { fontWeight: 500 } }, FT.eventLabel(e), e.private || (fam && fam.family.private) ? [' ', h('span.tagpill', 'private')] : null),
         h('td', h('span', { style: { whiteSpace: 'nowrap' } }, Dates.display(e.date) || h('span.muted', '—')), e.datePhrase ? h('div.muted', { title: 'How the date was written originally' }, '“' + e.datePhrase + '”') : null),
         h('td', e.value && e.value !== 'Y' ? h('div', e.value) : null, e.place ? h('div', e.place) : null,
+          FT.happened(e) ? null : h('div.muted', { title: 'The file this came from doesn\'t say that this definitely happened. Adding a date or place confirms it.' }, 'Not confirmed'),
           e.cause ? h('div', h('span.muted', 'Cause: '), e.cause) : null,
           fam ? h('div.muted', 'with ', personLink(app, fam.spouse, { years: false, blank: 'unknown spouse' })) : null,
-          e.note ? h('div.muted.notes-text', e.note) : null),
-        h('td.muted', { style: { whiteSpace: 'nowrap' } }, b && e !== b && e.type !== 'BIRT' ? FT.V.ageText(b.date, e.date) : ''))))) : h('div.muted', 'No events recorded.')));
+          e.note ? h('div.muted.notes-text', e.note, ' ', noteToSource({ ref })) : null),
+        h('td.muted', { style: { whiteSpace: 'nowrap' } }, b && e !== b && e.type !== 'BIRT' ? FT.V.ageText(b.date, e.date) : ''),
+        h('td', { style: { whiteSpace: 'nowrap', textAlign: 'right' } }, FT.Sources.mark(app, pid, ref)))))) : h('div.muted', 'No events recorded.')));
 
     // ---- Other names
     const others = p.names.filter(x => x !== n);
@@ -101,7 +106,7 @@
         others.map(o => h('div.rel', h('span.lbl', FT.NAME_TYPES[o.type] || o.type), FT.formatName(o)))));
     }
 
-    // ---- Less important details (AQ keeps these on its "More" tab)
+    // ---- Less important details
     if (p.description || p.neverMarried || p.title) {
       left.appendChild(h('div.panel', h('h3', 'More details', editBtn('more')),
         p.title ? h('div.rel', h('span.lbl', 'Title'), p.title) : null,
@@ -118,7 +123,10 @@
 
     // ---- Notes
     left.appendChild(h('div.panel', h('h3', 'Notes', editBtn('notes', p.notes.length ? 'Edit' : 'Add')),
-      p.notes.length ? p.notes.map(x => h('div.notes-text', { style: { marginBottom: '8px' } }, x)) : h('div.muted', 'No notes.')));
+      p.notes.length ? p.notes.map((x, i) => h('div.notes-text', { style: { marginBottom: '8px' } }, x, ' ', noteToSource({ note: i }))) : h('div.muted', 'No notes.')));
+
+    // ---- Sources
+    left.appendChild(FT.Sources.panel(app, pid));
 
     // ---- Parents
     const pfs = t.parentSets(pid);

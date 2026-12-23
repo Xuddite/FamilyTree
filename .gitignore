@@ -19,3 +19,6 @@ desktop.ini
 
 # Personal Claude Code settings
 .claude/settings.local.json
+
+# Plans, kept on this computer only
+ROADMAP.md

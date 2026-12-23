@@ -49,7 +49,7 @@
   }
   const rawLines = (o) => (o.extra || []).concat(...(o.events || []).map(e => e.extra || []));
   const hasNotes = (o) => !!((o.notes && o.notes.length) || (o.events || []).some(e => e.note));
-  const hasSources = (o) => (o.events || []).some(e => e.citations && e.citations.length) || rawLines(o).some(l => /^\d+ SOUR\b/.test(l));
+  const hasSources = (o) => [o, ...(o.names || []), ...(o.events || [])].some(x => x.citations && x.citations.length) || rawLines(o).some(l => /^\d+ SOUR\b/.test(l));
   const namesOfType = (p, type) => p.names.filter(n => n.type === type).map(n => FT.formatName(n)).filter(Boolean).join('; ');
   // Birth, else christening, else marriage, else death, else burial
   function bmd(t, p) {
@@ -190,7 +190,7 @@
     email: C('Contact', 'Email', 'text', (t, p) => contact(p).email),
     url: C('Contact', 'Web site', 'text', (t, p) => contact(p).url),
   };
-  // Birth, or the next best event: most people have something to show, and it all fits (much like Ancestral Quest's list)
+  // Birth, or the next best event: most people have something to show, and it all fits
   const DEFAULT_COLS = ['id', 'name', 'sex', 'bmdLabel', 'bmdDate', 'bmdPlace', 'age'];
   // The standard columns up to 1.1.0. Whoever has these keeps them.
   const OLD_DEFAULT_COLS = ['name', 'sex', 'birthDate', 'birthPlace', 'deathDate', 'deathPlace', 'marriages', 'id'];

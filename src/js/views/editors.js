@@ -60,7 +60,7 @@
       // keep what's typed before redrawing
       clear(wrap);
       const table = h('table.edit', h('thead', h('tr', h('th', { style: { width: '17%' } }, 'Event'), h('th', { style: { width: '20%' } }, 'Date'),
-        h('th', { style: { width: '36%' } }, 'Place'), h('th', 'Details'), h('th', { style: { width: '100px' } }, ''))));
+        h('th', { style: { width: '36%' } }, 'Place'), h('th', 'Details'), h('th', { style: { width: '125px' } }, ''))));
       const tb = h('tbody');
       rows.forEach((r, i) => {
         const sel = h('select.f', {}, types.concat(types.includes(r.type) ? [] : [r.type]).map(tp => h('option', { value: tp, selected: tp === r.type }, FT.EVENT_LABELS[tp] || tp)));
@@ -84,6 +84,15 @@
         const note = h('textarea.f', { placeholder: 'Note about this event', rows: Math.min(8, Math.max(2, (r.note || '').split('\n').length)) }, r.note || '');
         const noteRow = h('tr.note-row', { style: { display: r.note ? '' : 'none' } }, h('td', { colspan: '5' }, note));
         note.addEventListener('input', () => { r.note = note.value; });
+        // Rarely needed: where it goes in the order, and whether it is private
+        const sort = dateInput(r.sortDate);
+        for (const ev of ['input', 'change', 'blur']) sort.inp.addEventListener(ev, () => { r.sortDate = sort.inp.value; });
+        sort.el.style.width = '200px';
+        const priv = h('input', { type: 'checkbox', checked: !!r.private, onchange: () => { r.private = priv.checked; } });
+        const moreRow = h('tr.note-row.more-row', { style: { display: r.sortDate || r.private ? '' : 'none' } }, h('td', { colspan: '5' },
+          h('div', { style: { display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' } },
+            h('label.lab', { title: 'Only decides where this event goes in the order. It is not shown as the date.' }, 'Sort as'), sort.el,
+            h('label', { style: { marginLeft: '12px' }, title: 'Can be left out when you export' }, priv, ' Private'))));
         tb.append(h('tr.ev-row',
           h('td', sel, kind),
           h('td', d.el, r.datePhrase ? h('div.hint', { title: 'How the date was written originally. It is kept unless you change the date.' }, '“' + r.datePhrase + '”') : null),
@@ -91,9 +100,10 @@
           h('td', cause, value),
           h('td', { style: { whiteSpace: 'nowrap' } },
             h('button.iconbtn', { type: 'button', title: 'Add a note', onclick: () => { noteRow.style.display = ''; note.focus(); } }, '📝'),
+            h('button.iconbtn', { type: 'button', title: 'Sort date and private', onclick: () => { moreRow.style.display = ''; sort.inp.focus(); } }, '⋯'),
             h('button.iconbtn', { type: 'button', title: 'Move up', disabled: i === 0, onclick: () => { rows.splice(i - 1, 0, rows.splice(i, 1)[0]); draw(); } }, '▲'),
             h('button.iconbtn', { type: 'button', title: 'Move down', disabled: i === rows.length - 1, onclick: () => { rows.splice(i + 1, 0, rows.splice(i, 1)[0]); draw(); } }, '▼'),
-            h('button.iconbtn.del', { type: 'button', title: 'Remove this event', onclick: () => { rows.splice(i, 1); draw(); } }, '✕'))), noteRow);
+            h('button.iconbtn.del', { type: 'button', title: 'Remove this event', onclick: () => { rows.splice(i, 1); draw(); } }, '✕'))), noteRow, moreRow);
       });
       table.appendChild(tb);
       if (rows.length) wrap.appendChild(table);
@@ -112,6 +122,11 @@
         if (date) e.date = date;
         // What goes with the date (original wording, time) or place (map position) stays while that date or place does
         if (r.was && same(r.was.date, r.date)) for (const k of ['datePhrase', 'dateExtra']) if (r.was[k]) e[k] = r.was[k];
+        const sortDate = Dates.normalize(r.sortDate || '');
+        if (sortDate) e.sortDate = sortDate;
+        if (sortDate && r.was && r.was.sortExtra && same(r.was.sortDate, r.sortDate)) e.sortExtra = r.was.sortExtra;
+        if (r.private) e.private = true;
+        if (r.resn) e.resn = r.resn;
         if ((r.place || '').trim()) e.place = r.place.trim();
         if (r.was && r.was.placeExtra && (r.was.place || '') === (e.place || '')) e.placeExtra = r.was.placeExtra;
         if ((r.value || '').trim()) e.value = r.value.trim();
@@ -119,9 +134,10 @@
         if ((r.note || '').trim()) e.note = r.note.trim();
         if ((r.type === 'EVEN' || r.type === 'FACT') && (r.kind || '').trim()) e.kind = r.kind.trim();
         if (r.citations) e.citations = r.citations;
+        if (r.was && r.was.unsure && r.was.type === e.type) e.unsure = true;
         if (r.extra) e.extra = r.extra;
         return e;
-      }),
+      }).filter(e => !FT.isBlankAttribute(e)),
     };
   }
   function focusLastDate(wrap) {
@@ -226,7 +242,7 @@
       el,
       focus: () => { const i = el.querySelector('input[placeholder="Given names"]'); if (i) i.focus(); },
       getFields: () => ({
-        names: names.map(n => ({ type: n.type, given: (n.given || '').trim(), surname: (n.surname || '').trim(), prefix: (n.prefix || '').trim(), suffix: (n.suffix || '').trim(), surnameFirst: !!n.surnameFirst, extra: n.extra }))
+        names: names.map(n => ({ type: n.type, given: (n.given || '').trim(), surname: (n.surname || '').trim(), prefix: (n.prefix || '').trim(), suffix: (n.suffix || '').trim(), surnameFirst: !!n.surnameFirst, pieces: n.pieces, citations: n.citations, extra: n.extra }))
           .filter((n, i) => i === 0 || n.given || n.surname),
         sex: sexSel.value, nicks: splitList(nick.value, src.nicks), title: title.value.trim(), private: priv.checked,
         refn: refn.value.trim(), fsid: fsid.value.trim(), description: descr.value.trim(), neverMarried: never.checked,
@@ -279,6 +295,7 @@
       const evs = eventTable(app, f.events, FT.FAMILY_EVENT_TYPES);
       const notes = notesEditor(f.notes);
       const notMarried = h('input', { type: 'checkbox', checked: !!f.notMarried });
+      const priv = h('input', { type: 'checkbox', checked: !!f.private });
       const spouseWrap = h('div'), kidsWrap = h('div');
 
       const drawSpouses = () => {
@@ -311,12 +328,12 @@
             h('button.iconbtn.del', { type: 'button', title: 'Remove from this family (the person is not deleted)', onclick: () => { kids.splice(i, 1); drawKids(); } }, '✕')));
         });
         if (kids.length > 1) kidsWrap.appendChild(h('button.btn.small', { type: 'button', onclick: () => {
-          kids.sort((a, b) => Dates.compare((t.birth(t.person(a.id)) || {}).date, (t.birth(t.person(b.id)) || {}).date)); drawKids();
+          kids.sort((a, b) => Dates.compare(FT.sortDate(t.birth(t.person(a.id))), FT.sortDate(t.birth(t.person(b.id))))); drawKids();
         } }, 'Sort by birth date'));
       };
       drawSpouses(); drawKids();
 
-      const fields = () => ({ events: evs.get(), notes: notes.get(), notMarried: notMarried.checked, husband, wife, children: kids });
+      const fields = () => ({ events: evs.get(), notes: notes.get(), notMarried: notMarried.checked, private: priv.checked, husband, wife, children: kids });
       return new Promise((resolve) => {
         const finish = (close) => {
           if (!husband && !wife && !kids.length) {
@@ -345,7 +362,8 @@
         });
         d.body.append(
           h('div.form-sec', h('h4', 'Couple'), spouseWrap,
-            h('label', { title: 'They had children together but did not marry' }, notMarried, ' Not married (they had children together but did not marry)')),
+            h('label', { title: 'They had children together but did not marry' }, notMarried, ' Not married (they had children together but did not marry)'),
+            h('div', h('label', { title: 'The people themselves stay, but not how they are connected' }, priv, ' Private (can be left out of an export)'))),
           h('div.form-sec', h('h4', 'Marriage and other events'), evs.el),
           h('div.form-sec', h('h4', 'Children'), kidsWrap),
           h('div.form-sec', h('h4', 'Notes'), notes.el));

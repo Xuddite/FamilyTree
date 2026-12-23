@@ -1,13 +1,13 @@
-/* app.js — the main window: top bar, side bar, the six views, and every command
+/* app.js — the main window: top bar, tabs, the views, and every command
  * (open/save, navigation, adding relatives, undo...). */
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, act, clear, personLink, toast, confirm, choose, pickPerson } = FT.UI;
+  const { h, clear, personLink, toast, confirm, choose, pickPerson } = FT.UI;
   const Storage = FT.Storage;
   const Dates = FT.Dates;
 
-  const VIEW_ORDER = ['family', 'pedigree', 'descendants', 'individual', 'timeline', 'namelist', 'relationship'];
+  const VIEW_ORDER = ['pedigree', 'family', 'namelist', 'descendants', 'individual', 'timeline', 'relationship', 'sources'];
 
   const app = {
     tree: null,
@@ -17,6 +17,8 @@
     history: [],
     histPos: -1,
     famChoice: {}, // which spouse family to show per person in the Family view
+    parentChoice: {}, // and which set of parents
+    highlight: null, // the person highlighted in the Family view, if not the one it is about: { on: that one, id }
     viewState: {}, // per-view settings (e.g. Name List sort)
     forms: [], // edit forms open now (see "forms being filled in")
 
@@ -29,17 +31,23 @@
       root.addEventListener('beforeunload', (e) => { if (!Storage.isNative && ((this.tree && this.tree.dirty) || this.forms.some(f => f.changed()))) { e.preventDefault(); e.returnValue = ''; } });
       this.bindDrop();
       let rz;
-      root.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (this.tree && ['pedigree', 'timeline', 'namelist'].includes(this.view) && !document.querySelector('.overlay')) this.keepingFocus(() => this.render()); }, 200); });
+      root.addEventListener('resize', () => { FT.Sidebar.fit(); clearTimeout(rz); rz = setTimeout(() => this.relayout(), 200); });
       try { this.viewState = JSON.parse(localStorage.getItem('ft.viewState') || '{}'); } catch (e) { this.viewState = {}; }
       const lastView = localStorage.getItem('ft.view');
       if (VIEW_ORDER.includes(lastView)) this.view = lastView;
       let opened = await this.offerRecovery();
       setInterval(() => this.writeRecovery(), 60000);
+      FT.program.version = await Storage.version().catch(() => '');
       if (!opened) try {
         const s = await Storage.startup();
         opened = this.loadFile(s);
       } catch (e) { toast('Could not reopen the last file: ' + e.message, true); }
       if (!opened) this.render();
+    },
+
+    /** The room for the view has changed: draw again the ones that are made to fit it. */
+    relayout() {
+      if (this.tree && ['pedigree', 'timeline', 'namelist'].includes(this.view) && !document.querySelector('.overlay')) this.keepingFocus(() => this.render());
     },
 
     // ---------- recovery of unsaved changes ----------
@@ -149,21 +157,18 @@
       if (!Storage.isNative) top.append(fileBtn);
       this.bindQuickFind();
 
-      const side = document.getElementById('side');
+      const tabs = document.getElementById('tabs');
       this.el.nav = {};
       VIEW_ORDER.forEach((v, i) => {
         const V = FT.Views[v];
-        const b = h('button.navbtn', { onclick: () => this.setView(v), title: V.label + ' (Ctrl+' + (i + 1) + ')' },
-          h('span.ico', V.icon), V.label, h('span.key', String(i + 1)));
+        const b = h('button.tab', { onclick: () => this.setView(v), title: V.label + ' (Ctrl+' + (i + 1) + ')' },
+          h('span.ico', V.icon), V.label);
         this.el.nav[v] = b;
-        side.appendChild(b);
+        tabs.appendChild(b);
       });
-      side.appendChild(h('h4', 'Bookmarks'));
-      this.el.bookmarks = h('div#bookmarks');
-      side.appendChild(this.el.bookmarks);
-      side.appendChild(h('h4', 'Recent'));
-      this.el.recentPeople = h('div#recent-people');
-      side.appendChild(this.el.recentPeople);
+      this.el.names = h('button.tb.names', { title: 'Show or hide the list of names at the side (Ctrl+B)', onclick: () => FT.Sidebar.toggle() }, h('span.ico', '◨'), 'Names');
+      tabs.append(h('span.spacer'), this.el.names);
+      FT.Sidebar.build(this);
 
       this.el.status = document.getElementById('status');
       this.el.main = document.getElementById('main');
@@ -218,14 +223,15 @@
         if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); if (!modal) this.command(e.shiftKey ? 'saveAs' : 'save'); return; }
         if (modal) return;
         if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); this.command('open'); }
-        else if (ctrl && e.key.toLowerCase() === 'f') { e.preventDefault(); this.el.find.focus(); }
+        else if (ctrl && e.key.toLowerCase() === 'f') { e.preventDefault(); (FT.Sidebar.shown() ? FT.Sidebar.search : this.el.find).focus(); }
+        else if (ctrl && !inField && e.key.toLowerCase() === 'b') { e.preventDefault(); this.command('names'); }
         else if (ctrl && e.key.toLowerCase() === 'h') { e.preventDefault(); this.command('home'); }
         else if (ctrl && !inField && e.key.toLowerCase() === 'z') { e.preventDefault(); this.command(e.shiftKey ? 'redo' : 'undo'); }
         else if (ctrl && !inField && e.key.toLowerCase() === 'y') { e.preventDefault(); this.command('redo'); }
-        else if (ctrl && /^[1-7]$/.test(e.key)) { e.preventDefault(); this.setView(VIEW_ORDER[+e.key - 1]); }
+        else if (ctrl && /^[1-8]$/.test(e.key)) { e.preventDefault(); this.setView(VIEW_ORDER[+e.key - 1]); }
         else if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); this.command('back'); }
         else if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); this.command('forward'); }
-        else if (e.key === 'F2' && this.current) { e.preventDefault(); this.editPerson(this.current); }
+        else if (e.key === 'F2' && this.current) { e.preventDefault(); this.editPerson(this.selected); }
       });
     },
 
@@ -258,7 +264,7 @@
 
     /**
      * Open any family tree file. A GEDCOM 7 file (this program's own format) is edited in place.
-     * An older GEDCOM (e.g. 5.5.1 from Ancestral Quest) is opened as a new,
+     * An older GEDCOM (5.5.1, say) is opened as a new,
      * unsaved tree: Save then writes a GEDCOM 7 copy and the original file is left as it was.
      * note: something to tell the person about how the file was read (see decodeText in files.js).
      */
@@ -272,7 +278,8 @@
       if (r.kind === 'ged7') {
         this.setTree(tree, path);
         this.newName = null;
-        if (note || damaged) FT.UI.confirm('Please check this tree', [damaged, note].filter(Boolean).join('\n\n'), 'OK');
+        const lost = r.report.lost.join('\n');
+        if (note || damaged || lost) FT.UI.confirm('Please check this tree', [damaged, note, lost].filter(Boolean).join('\n\n'), 'OK');
         return true;
       }
       tree.dirty = true;
@@ -300,7 +307,7 @@
       Storage.setTreePath(this.path);
       this.unsub = tree.onChange((kind) => this.onTreeChange(kind));
       this._changeSeq = (this._changeSeq || 0) + 1;
-      this.history = []; this.histPos = -1; this.famChoice = {};
+      this.history = []; this.histPos = -1; this.famChoice = {}; this.parentChoice = {}; this.highlight = null;
       this.recentPeople = this.loadRecentPeople();
       // The program always starts on the primary individual
       const start = tree.meta.homePerson && tree.person(tree.meta.homePerson) ? tree.meta.homePerson : tree.personIds()[0];
@@ -375,18 +382,18 @@
       const r = await Storage.addPhotos(this.path);
       if (!r) return;
       if (r.error) { toast('Could not add the photo: ' + r.error, true); return; }
-      const hadMain = !!this.tree.mainPhoto(this.tree.person(pid));
+      const hadMain = !!this.tree.mainPhoto(pid);
       this.tree.addPhotos(pid, r.files);
-      toast(r.files.length === 1 ? 'Photo added' + (hadMain ? '' : ' as the main photo') : r.files.length + ' photos added');
+      toast(r.files.length === 1 ? 'Photo added' + (hadMain || !this.tree.person(pid) ? '' : ' as the main photo') : r.files.length + ' photos added');
     },
 
     /** A photo, large, with its caption and what can be done with it. */
     viewPhoto(pid, mid) {
       const t = this.tree;
-      const ph = t.photos(t.person(pid)).find(x => x.id === mid);
+      const ph = t.photos(pid).find(x => x.id === mid);
       if (!ph) return;
       const rec = ph.rec;
-      const isMain = t.photos(t.person(pid))[0].id === mid;
+      const isMain = t.photos(pid)[0].id === mid;
       const users = Object.values(t.data.people).filter(p => (p.media || []).some(l => l.id === mid) && p.id !== pid);
       const caption = h('input.f', { type: 'text', value: rec.title || '', placeholder: 'Caption, e.g. "Wedding day, 1985"', style: { width: '100%' } });
       const form = this.addForm({ what: 'this photo\'s caption', changed: () => caption.value.trim() !== (rec.title || ''), save: () => d.close(), discard: () => { caption.value = rec.title || ''; d.close(); } });
@@ -394,8 +401,8 @@
         title: rec.title || FT.MediaFiles.name(rec.file) || 'Photo',
         onClose: () => { this.removeForm(form); const v = caption.value.trim(); if (v !== (rec.title || '')) t.updatePhoto(mid, { title: v }); },
         buttons: [
-          { label: 'Remove from ' + t.displayName(pid), danger: true, action: async (close) => {
-            if (await confirm('Remove photo?', 'Take this photo off ' + t.displayName(pid) + '?' + (users.length ? '' : '\n\nThe picture file itself stays in the media folder.'), 'Remove', true)) { close(); t.removePhoto(pid, mid); }
+          { label: 'Remove from ' + t.ownerName(pid), danger: true, action: async (close) => {
+            if (await confirm('Remove photo?', 'Take this photo off ' + t.ownerName(pid) + '?' + (users.length ? '' : '\n\nThe picture file itself stays in the media folder.'), 'Remove', true)) { close(); t.removePhoto(pid, mid); }
           } },
           isMain ? null : { label: 'Make main photo', action: (close) => { close(); t.setMainPhoto(pid, mid); toast('Main photo changed'); } },
           Storage.isNative ? { label: 'Open in Windows', action: async () => { const err = await Storage.openPhoto(this.path, rec.file); if (err) toast(err, true); } } : null,
@@ -422,9 +429,9 @@
     exportDialog() {
       return new Promise((resolve) => {
         const versions = [
-          ['7', 'GEDCOM 7.0 (current standard)', 'For FamilySearch and other up-to-date programs. This is the same format FamilyTree saves in.'],
+          ['7', 'GEDCOM 7.0 (current standard)', 'For up-to-date programs and websites. This is the same format FamilyTree saves in.'],
           ['551', 'GEDCOM 5.5.1 (older programs)', 'For programs that don\'t read GEDCOM 7 yet. A few things GEDCOM 5.5.1 can\'t hold are simplified.'],
-          ['aq', 'GEDCOM 5.5.1 for Ancestral Quest', 'GEDCOM 5.5.1 written the way Ancestral Quest reads it best.'],
+          ['simple', 'GEDCOM 5.5.1, simplified', 'For older programs that lose names, photos or marriages from the usual kind. Everything is written in the plainest way.'],
         ];
         const sel = h('select.f', { style: { width: '100%' } }, versions.map(([v, l]) => h('option', { value: v }, l)));
         const hint = h('p.muted', { style: { margin: '6px 0 12px', minHeight: '2.6em' } });
@@ -440,13 +447,19 @@
         d.body.append(h('label.lab', { style: { display: 'block', marginBottom: '4px' } }, 'GEDCOM version'), sel, hint,
           h('label', { style: { display: 'block', marginBottom: '6px' } }, living, ' Hide details of living people'),
           h('p.muted', { style: { margin: '0 0 10px 22px', fontSize: '.85em' } }, 'They are shown as "Living" with their surname, so families still connect. The name and address of whoever made the file are left out too. Living means no death recorded and born in the last 100 years (or no dates at all).'),
-          h('label', priv, ' Leave out people marked private'),
-          h('p.muted', { style: { margin: '6px 0 0 22px', fontSize: '.85em' } }, 'The dates, places and notes of their marriages are left out too. Notes on other people are not changed, so check any that mention them.'));
+          h('label', priv, ' Leave out everything marked private'),
+          h('p.muted', { style: { margin: '6px 0 0 22px', fontSize: '.85em' } }, 'People, families and single events. The dates, places and notes of private people\'s marriages are left out too, and so are sources that are only about what is left out. Notes and sources for other people are not changed, so check any that mention them.'));
         setTimeout(() => sel.focus(), 0);
       });
     },
 
     // ---------- navigation ----------
+    /** The person that commands (Edit, Add spouse, Delete...) are about: the current one, or whoever is highlighted in the Family view. */
+    get selected() {
+      const x = this.highlight;
+      return this.view === 'family' && x && x.on === this.current && this.tree && this.tree.person(x.id) ? x.id : this.current;
+    },
+
     go(pid, view) {
       if (!this.tree || !this.tree.person(pid)) return;
       const form = this.inlineForm();
@@ -468,7 +481,7 @@
     jumpTo(pid) {
       const form = this.inlineForm();
       if (form && pid !== form.pid && this.leavingForm(() => this.jumpTo(pid))) return;
-      this.go(pid);
+      this.go(pid, this.view === 'sources' ? 'individual' : undefined); // the list of sources isn't about a person
       this.revealCurrent();
     },
 
@@ -512,9 +525,10 @@
 
     setView(v) {
       if (v !== 'individual' && this.leavingForm(() => this.setView(v))) return;
+      const who = v === 'sources' ? this.current : this.selected; // someone highlighted in the Family view is who the next view is about
       this.view = v;
       localStorage.setItem('ft.view', v);
-      this.render();
+      if (who !== this.current) { this.go(who); this.revealCurrent(); } else this.render();
     },
 
     saveViewState() { localStorage.setItem('ft.viewState', JSON.stringify(this.viewState)); },
@@ -560,10 +574,10 @@
           const r = await this.exportDialog();
           if (!r) return;
           const stem = this.suggestedName().replace(/\.(ged|gedcom)$/i, '').replace(/ \(GEDCOM 7\)$/, '');
-          const name = stem + (r.version === '7' ? ' (export)' : r.version === 'aq' ? ' (Ancestral Quest)' : ' (GEDCOM 5.5.1)') + '.ged';
+          const name = stem + (r.version === '7' ? ' (export)' : r.version === 'simple' ? ' (GEDCOM 5.5.1 simplified)' : ' (GEDCOM 5.5.1)') + '.ged';
           const src = r.hideLiving ? t.privatizedCopy() : t;
           const text = r.version === '7' ? FT.Gedcom7.exportGedcom7(src, { excludePrivate: r.excludePrivate })
-            : FT.Gedcom.exportGedcom(src, { excludePrivate: r.excludePrivate, aqCompat: r.version === 'aq', filename: name,
+            : FT.Gedcom.exportGedcom(src, { excludePrivate: r.excludePrivate, simplified: r.version === 'simple', filename: name,
               baseDir: this.path && /[\\/]/.test(this.path) ? this.path.replace(/[\\/][^\\/]*$/, '') : '' }); // photos get full paths
           const res = await Storage.exportText(name, text, 'ged');
           if (res) toast('Exported ' + Storage.baseName(res.path));
@@ -579,16 +593,17 @@
           if (this.leavingForm(() => this.command(cmd))) return;
           if (cmd === 'redo') { if (t && t.canRedo()) { const l = t.redoLabel(); t.redo(); toast('Redone: ' + l); } break; }
           if (t && t.canUndo()) { const l = t.undoLabel(); t.undo(); toast('Undone: ' + l); } break;
+        case 'names': FT.Sidebar.toggle(); break;
         case 'home': if (t && t.meta.homePerson) this.jumpTo(t.meta.homePerson); break;
         case 'back': this.step(-1); break;
         case 'forward': this.step(1); break;
         case 'addPerson': this.addPerson(); break;
-        case 'editPerson': if (this.current) this.editPerson(this.current); break;
-        case 'setHome': if (this.current) this.setHome(this.current); break;
-        case 'addSpouse': if (this.current) this.addSpouse(this.current); break;
-        case 'addChild': if (this.current) this.addChildTo(this.current); break;
-        case 'addParents': if (this.current) this.addParents(this.current); break;
-        case 'deletePerson': if (this.current) this.deletePerson(this.current); break;
+        case 'editPerson': if (this.current) this.editPerson(this.selected); break;
+        case 'setHome': if (this.current) this.setHome(this.selected); break;
+        case 'addSpouse': if (this.current) this.addSpouse(this.selected); break;
+        case 'addChild': if (this.current) this.addChildTo(this.selected); break;
+        case 'addParents': if (this.current) this.addParents(this.selected); break;
+        case 'deletePerson': if (this.current) this.deletePerson(this.selected); break;
         case 'view': this.setView(arg); break;
         case 'print': this.el.main.classList.add('printing'); await Storage.printToPDF((t && t.meta.title) || 'Family Tree'); this.el.main.classList.remove('printing'); break;
         case 'about': FT.UI.confirm('About FamilyTree', 'FamilyTree ' + (await Storage.version()) + '\nA family tree editor that keeps your tree in a standard GEDCOM 7 (.ged) file, readable by other family tree programs.\nEverything stays on this computer.', 'OK'); break;
@@ -794,30 +809,16 @@
       this.el.redo.title = t && t.canRedo() ? 'Redo ' + t.redoLabel() + ' (Ctrl+Y)' : 'Redo (Ctrl+Y)';
       this.el.find.disabled = !t;
       for (const [v, b] of Object.entries(this.el.nav)) { b.classList.toggle('active', v === this.view); b.disabled = !t; }
-
-      clear(this.el.bookmarks);
-      clear(this.el.recentPeople);
-      if (t) {
-        if (!t.data.bookmarks.length) this.el.bookmarks.appendChild(h('div.empty', 'Right-click a name and choose Bookmark.'));
-        for (const id of t.data.bookmarks) if (t.person(id)) this.el.bookmarks.appendChild(h('span.bm', { ...act(() => this.jumpTo(id)), title: t.displayName(id) + ' ' + t.lifespan(id) }, t.displayName(id)));
-        const seen = (this.recentPeople || []).filter(id => id !== this.current && t.person(id)).slice(0, 8);
-        for (const id of seen) this.el.recentPeople.appendChild(h('span.bm', { ...act(() => this.jumpTo(id)), title: t.displayName(id) + ' ' + t.lifespan(id) }, t.displayName(id)));
-      }
-
-      clear(this.el.status);
-      if (t) {
-        const fams = Object.keys(t.data.families).length;
-        this.el.status.append(
-          h('span', `${t.count} people · ${fams} families`),
-          h('span', this.current ? 'Selected: ' + t.displayName(this.current) + ' (' + this.current + ')' : ''),
-          h('span.grow'),
-          h('span', this.path ? Storage.baseName(this.path) : 'Not saved yet'),
-          h('span', t.dirty ? 'Unsaved changes' : 'All changes saved'));
-      }
+      this.el.names.classList.toggle('on', !FT.Sidebar.st.hidden);
+      this.el.names.style.display = t && this.view !== 'namelist' ? '' : 'none';
+      FT.Sidebar.render();
+      this.renderStatus();
 
       const form = this.inlineForm(), focused = form && form.el.contains(document.activeElement) ? document.activeElement : null, scroll = this.el.main.scrollTop;
       const main = clear(this.el.main);
-      main.classList.toggle('fill', !!t && !!this.current && this.view === 'namelist'); // the list fills the window and scrolls by itself
+      const showing = (...views) => !!t && !!this.current && views.includes(this.view);
+      main.classList.toggle('fill', showing('namelist', 'sources')); // the list fills the window and scrolls by itself
+      main.classList.toggle('snug', showing('pedigree'));
       if (!t) return this.renderWelcome(main);
       if (!this.current) {
         main.appendChild(h('div.empty-state', h('div.big', 'This tree is empty'), h('button.btn.primary', { onclick: () => this.addPerson(true) }, 'Add the first person')));
@@ -826,6 +827,19 @@
       try { FT.Views[this.view].render(this, main); }
       catch (e) { console.error(e); main.appendChild(h('div.warnlist', 'Something went wrong drawing this view: ' + e.message)); }
       if (form && form.el.isConnected) { main.scrollTop = scroll; if (focused) focused.focus({ preventScroll: true }); }
+    },
+
+    renderStatus() {
+      const t = this.tree;
+      clear(this.el.status);
+      if (!t) return;
+      const fams = Object.keys(t.data.families).length, sel = this.selected;
+      this.el.status.append(
+        h('span', `${t.count} people · ${fams} families`),
+        h('span', sel ? 'Selected: ' + t.displayName(sel) + ' (' + sel + ')' : ''),
+        h('span.grow'),
+        h('span', this.path ? Storage.baseName(this.path) : 'Not saved yet'),
+        h('span', t.dirty ? 'Unsaved changes' : 'All changes saved'));
     },
 
     async renderWelcome(main) {

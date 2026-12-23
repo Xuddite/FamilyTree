@@ -67,7 +67,7 @@
     }
     if (t.length && /^\d{1,2}$/.test(t[t.length - 1])) {
       day = parseInt(t.pop(), 10);
-      // AQ quirk: "21/21 MAR" handled before tokenising
+      // Some programs write "21/21 MAR" handled before tokenising
     }
     if (t.length) return null;
     if (year === null && month === null) return null;
@@ -103,7 +103,7 @@
     return s.toUpperCase()
       .replace(/(\d)(ST|ND|RD|TH)\b/g, '$1')
       .replace(/[.,]/g, ' ')
-      .replace(/\b(\d{1,2})\/\1\b/g, '$1') // AQ export quirk "11/11 FEB 1680/1681"
+      .replace(/\b(\d{1,2})\/\1\b/g, '$1') // some programs write "11/11 FEB 1680/1681"
       .trim().split(/\s+/).filter(Boolean);
   }
 
@@ -197,7 +197,7 @@
     const y = effectiveYear(d);
     const m = d.month || (end ? 12 : 1);
     const day = d.day || (end ? 28 : 1);
-    // Partial dates sort just before full dates in the same year/month (like AQ)
+    // Partial dates sort just before full dates in the same year/month
     const partial = (d.month ? 0 : 0.2) + (d.day ? 0 : 0.1);
     return dayNumber(y, m, day) - (end ? -partial : partial);
   }

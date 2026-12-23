@@ -1,0 +1,308 @@
+/* views/sources.js — where information came from: the list of sources, the forms for a source and for what it is
+ * evidence of, and the Sources panel on the Individual page.
+ * A source (a register, a certificate, a book, someone's memories) is entered once and can be used for any number of
+ * people and events. Each use says where in the source it is, and what it says. */
+(function (root) {
+  'use strict';
+  const FT = root.FT;
+  const { h, clear, dialog, toast, personLink } = FT.UI;
+  const Dates = FT.Dates;
+
+  // These words are what other programs' files use, so they must stay exactly as they are
+  const TYPES = [
+    'Adoption Record', 'Ancestral File', 'Archive', 'Article', 'Baptismal Record', 'Bible Record', 'Birth Certificate', 'Birth Record',
+    'Birth Registration', 'Book', 'Bounty-Land File', 'Burial Record', 'CD-ROM', 'Cemetery Marker', 'Cemetery Marker (Publ.)', 'Cemetery Record',
+    'Census', 'Census Compendium', 'Census Index', 'Church Minute', 'Church Record', 'Citizenship Record', 'Civic Service', 'Compiled Genealogy',
+    'Court Record', 'Death Certificate', 'Death Notice', 'Death Record', 'Death Registration', 'Deed', 'Diary/Journal (Manu.)',
+    'Diary/Journal (Publ.)', 'Directory (City/County)', 'Dissertation/Thesis', 'Draft Registration', 'Electronic Databases', 'Electronic File',
+    'Electronically Publ. Book', 'Email', 'Emigration Record', 'Employment Record', 'Enlistment Papers', 'Eulogy', 'Family Group Sheet', 'Funeral',
+    'Gazetteer', 'Government Doc. (Publ.)', 'Guardianship Record', 'IGI', 'Immigration Record', 'Internet', 'Interview', 'Land Record',
+    'Law, Federal/State', 'Lecture', 'Legal Case', 'Letter', 'Lineage Application', 'Lineage Society', 'Manuscript', 'Manuscript (Publ.)', 'Map',
+    'Marriage Certificate', 'Marriage Record', 'Marriage Registration', 'Medical Record', 'Membership Record', 'Memorabilia', 'Military Record',
+    'Monument', 'Mortuary Record', 'National Archives', 'Naturalization Record', 'Newspaper Clipping (Identified)',
+    'Newspaper Clipping (Not Identified)', 'Obituary', 'Passport', 'Pedigree Chart', 'Pension File', 'Periodical/Syllabus', 'Personal Knowledge',
+    'Photo', 'Prisoner Record', 'Probate File', 'School Record', 'Social Security Death Index', 'Tax Roll', 'Town Record', 'Verbal Communication',
+    'Video/Audio (Home)', 'Video/Audio (Publ.)', 'Vital Record', 'Vital Record (Publ.)', 'Voter Roll', 'Will', 'Written Correspondence',
+  ];
+  const QUALITY = [['0', '0 = Unreliable evidence / estimated data'], ['1', '1 = Questionable (interview, autobiography)'],
+    ['2', '2 = Secondary evidence / recorded after event'], ['3', '3 = Direct / primary evidence'], ['', 'U = Undetermined']];
+  const QUALITY_SHORT = { 3: 'primary evidence', 2: 'secondary evidence', 1: 'questionable', 0: 'unreliable' };
+
+  /** "Smith, John. Parish register of Elmsworth (Elmsworth, 1850), p. 12." as elements */
+  function footnote(t, s, page) {
+    if (!s) return [h('span.muted', '(missing source)')];
+    const out = [];
+    if (s.author) out.push(s.author + (/[.,]$/.test(s.author) ? ' ' : ', '));
+    out.push(h('i', t.sourceTitle(s)));
+    if (s.publ) out.push(' (' + s.publ + ')');
+    if (page) out.push(', ' + page);
+    return out;
+  }
+
+  const row = (label, input, hint) => h('div.src-row', h('label', h('span.lab', label), input), hint ? h('div.hint', hint) : null);
+  const textBox = (value, placeholder) => h('input.f', { type: 'text', value: value || '', placeholder: placeholder || '' });
+  const bigBox = (value, placeholder, rows) => h('textarea.f', { rows: rows || 3, placeholder: placeholder || '' }, value || '');
+
+  /** A dialog whose typing is protected like every other form's. read(): what would be saved; save(value): return false to stay open. */
+  function formDialog(app, { title, what, okLabel, body, read, save, focus, extra }) {
+    const original = JSON.stringify(read());
+    const finish = () => { if (save(read()) !== false) d.close(); };
+    const entry = app.addForm({ what, changed: () => JSON.stringify(read()) !== original, save: finish, discard: () => d.close() });
+    const cancel = async (close) => { if (await FT.PersonEditor.okToDiscard(entry)) close(); };
+    const d = dialog({ title, cancel, onEnter: finish, onClose: () => app.removeForm(entry),
+      buttons: [...(extra || []), { label: 'Cancel', action: cancel }, { label: okLabel || 'Save', primary: true, action: finish }] });
+    d.el.classList.add('src-dialog');
+    d.body.append(...body);
+    setTimeout(() => { if (focus) focus.focus(); }, 0);
+    return d;
+  }
+
+  const qualityBox = (value) => h('select.f', QUALITY.map(([v, l]) => h('option', { value: v, selected: v === (value || '') }, l)));
+
+  // ---------------- a source ----------------
+  /** Edit a source (sid), or describe a new one (sid null). done(fields) is given what was typed. */
+  function sourceForm(app, sid, defaults, done) {
+    const t = app.tree, s = sid ? t.source(sid) : FT.blankSource('');
+    const repo = t.repository(s.repo) || { name: '', address: '' };
+    const from = Object.assign({}, defaults);
+    const title = textBox(s.title || from.title, 'e.g. Parish register of Elmsworth, 1840–1862');
+    // A type from another program's file that isn't in the list is offered too, so it isn't lost
+    const type = h('select.f', [''].concat(TYPES, s.type && !TYPES.includes(s.type) ? [s.type] : []).map(x => h('option', { value: x, selected: x === s.type }, x || 'Unspecified')));
+    const author = textBox(s.author, 'Who wrote or made it');
+    const publ = textBox(s.publ, 'Publisher, place and year, or a website\'s name');
+    const names = h('datalist#ft-repos', Object.values(t.data.repositories).map(r => h('option', { value: r.name })));
+    const repoName = textBox(repo.name, 'Archive, library, website or person');
+    repoName.setAttribute('list', 'ft-repos');
+    const repoAddress = textBox(repo.address, 'Address (optional)');
+    repoName.addEventListener('change', () => { const r = Object.values(t.data.repositories).find(x => x.name === repoName.value.trim()); if (r) repoAddress.value = r.address || ''; });
+    const callno = textBox(s.callno, 'Their reference number, shelf mark or film number');
+    const text = bigBox(s.text, 'What the whole source says, if it is short', 3);
+    const other = textBox(s.other, 'Anything that has no box of its own');
+    const quality = qualityBox(s.quality);
+    const notes = bigBox(s.notes.join('\n\n'), 'How good it is, what is missing, how you came by it…', 2);
+    const v = (x) => x.value.trim();
+    formDialog(app, {
+      title: sid ? 'Edit source' : 'New source', what: sid ? 'this source' : 'the new source', okLabel: sid ? 'Save' : 'Add source', focus: title,
+      body: [names,
+        h('div.src-two', row('Type', type), row('Quality', quality)), row('Title', title), row('Author', author), row('Additional info', other), row('Publisher / facts', publ),
+        h('div.src-two', row('Repository', repoName), row('Call number', callno)), row('Repository address', repoAddress),
+        row('Actual text of the source', text), row('Comments about the source', notes)],
+      read: () => ({ type: type.value, quality: quality.value, title: v(title), author: v(author), publ: v(publ), repoName: v(repoName), repoAddress: v(repoAddress), callno: v(callno), other: v(other), text: v(text),
+        notes: notes.value === s.notes.join('\n\n') ? s.notes : v(notes) ? [v(notes)] : [] }),
+      save: (f) => {
+        if (!f.title && !f.author && !f.text) { toast('Give the source a title', true); title.focus(); return false; }
+        return done(f);
+      },
+    });
+  }
+
+  // ---------------- what a source is evidence of ----------------
+  /** Everything about a person that a source can be given for, with their marriages: [{ ref, label }] */
+  function partsFor(t, pid) {
+    const own = t.citableParts(pid);
+    const fams = t.person(pid) ? t.spouseFamilies(pid).flatMap(sf => t.citableParts(sf.fam).map(x => Object.assign({}, x, {
+      label: (x.ref.part === 'record' ? 'The family' : x.label) + ' with ' + (sf.spouse ? t.displayName(sf.spouse) : 'unknown spouse') }))) : [];
+    return own.concat(fams);
+  }
+  const sameRef = (a, b) => a.owner === b.owner && a.part === b.part && a.index === b.index;
+
+  /**
+   * Add a source to a person, or change how one is used.
+   * opts: ref (what it is evidence of, to start with), index (which citation there is being changed; missing to add one),
+   *       note: { text, put(rest) } a note to move into the source: put is given what should stay in the notes
+   */
+  function citeForm(app, pid, opts) {
+    const t = app.tree, parts = partsFor(t, pid), changing = opts.index != null;
+    const c = changing ? t.citedPart(opts.ref).citations[opts.index] : {};
+    let chosen = changing ? { id: c.source } : null; // { id } or, for one not in the tree yet, { fields }
+
+    const target = h('select.f', parts.map((x, i) => h('option', { value: String(i), selected: sameRef(x.ref, opts.ref) }, x.label)));
+    const page = textBox(c.page, 'e.g. page 12, entry 4');
+    const refn = textBox(c.refn, 'Such as a certificate or film number');
+    const date = textBox(Dates.display(c.date || ''), 'When it was written down');
+    const quality = qualityBox(c.quality);
+    let given = ''; // the quality filled in from the chosen source, until someone picks another
+    const text = bigBox(opts.note ? opts.note.text : c.text, 'Copy the words that matter here', opts.note ? 6 : 3);
+    const note = bigBox(c.note, 'Your own remarks about this evidence', 2);
+    const rest = opts.note ? bigBox('', 'Leave empty to take the whole note out of the notes', 2) : null;
+
+    // ---- choosing the source: type to search, or describe a new one
+    const pickWrap = h('div.src-pick');
+    const find = h('input.f', { type: 'text', placeholder: 'Type part of the title or author…' });
+    const list = h('div.picker-list');
+    const matches = () => searchSources(t, find.value);
+    const drawList = () => {
+      const found = matches();
+      clear(list).append(...found.slice(0, 50).map(s => h('div.item', { ...FT.UI.act(() => choose({ id: s.id })) }, h('span', footnote(t, s)))));
+      if (!found.length) list.appendChild(h('div.item.muted', Object.keys(t.data.sources).length ? 'No source matches. Use "New source…" to add it.' : 'There are no sources yet. Use "New source…" to add the first.'));
+    };
+    find.addEventListener('input', drawList);
+    find.addEventListener('keydown', (e) => { const f = matches(); if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && f.length) { e.preventDefault(); choose({ id: f[0].id }); } });
+    const newSource = () => sourceForm(app, null, { title: find.value.trim() }, (fields) => { choose({ fields }); });
+    const last = app.lastCitation && t.source(app.lastCitation.source) ? app.lastCitation : null;
+    const useLast = () => {
+      choose({ id: last.source });
+      page.value = last.page || ''; refn.value = last.refn || ''; date.value = Dates.display(last.date || ''); quality.value = last.quality || '';
+      if (!opts.note) text.value = last.text || '';
+      note.value = last.note || '';
+    };
+    const drawPick = () => {
+      clear(pickWrap);
+      if (chosen) {
+        const s = chosen.id ? t.source(chosen.id) : chosen.fields;
+        pickWrap.appendChild(h('div.src-chosen', h('span', footnote(t, s), chosen.id ? null : h('span.tagpill', 'new')), h('button.btn.small', { type: 'button', onclick: () => { chosen = null; drawPick(); find.focus(); } }, 'Change…')));
+        return;
+      }
+      pickWrap.append(h('div.form-row', find, h('button.btn', { type: 'button', onclick: newSource }, 'New source…'),
+        last ? h('button.btn', { type: 'button', title: 'Fill in the same source and details as last time: ' + t.sourceTitle(last.source), onclick: useLast }, 'Same as last time') : null), list);
+      drawList();
+    };
+    const choose = (x) => {
+      chosen = x;
+      if (quality.value === given) quality.value = given = (x.id ? t.source(x.id) : x.fields).quality || '';
+      drawPick(); page.focus();
+    };
+    drawPick();
+
+    const v = (x) => x.value.trim();
+    const read = () => {
+      const when = Dates.normalize(date.value);
+      const out = Object.assign({}, c, { source: chosen && chosen.id, page: v(page), refn: v(refn), date: when, quality: quality.value, text: v(text), note: v(note) });
+      if (when !== Dates.normalize(c.date || '')) delete out.datePhrase;
+      return { cite: out, to: +target.value, fields: chosen && chosen.fields, rest: rest ? v(rest) : '' };
+    };
+    formDialog(app, {
+      title: opts.note ? 'Move this note into a source' : changing ? 'Edit source details' : 'Add a source for ' + t.ownerName(pid),
+      what: 'this source', okLabel: opts.note ? 'Move to source' : changing ? 'Save' : 'Add source', focus: chosen ? page : find,
+      body: [row('Evidence for', target), h('div.src-row', h('span.lab', 'Source'), pickWrap),
+        h('div.src-two', row('Volume / page / film number', page), row('Reference', refn)), h('div.src-two', row('Entry date', date), row('Quality', quality)),
+        row(opts.note ? 'Actual text (from the note)' : 'Actual text', text), row('Comments', note), rest ? row('Keep in the notes', rest) : null].filter(Boolean),
+      read,
+      save: ({ cite, to, fields, rest: keep }) => {
+        if (!chosen) { toast('Choose a source, or add a new one', true); find.focus(); return false; }
+        const ref = parts[to].ref;
+        t.change(opts.note ? 'Move note to a source' : changing ? 'Edit source details' : 'Add source', () => {
+          if (fields) cite.source = t.addSource(fields);
+          if (changing) t.updateCitation(opts.ref, opts.index, cite, ref); else t.addCitation(ref, cite);
+          if (opts.note) opts.note.put(keep);
+        });
+        const { extra, ...plain } = cite;
+        app.lastCitation = plain;
+      },
+    });
+  }
+
+  /** Move one of a person's notes, or the note on an event, into a source. */
+  function moveNote(app, pid, from) {
+    const t = app.tree, p = t.person(pid);
+    if (from.ref) {
+      const e = t.citedPart(from.ref);
+      citeForm(app, pid, { ref: from.ref, note: { text: e.note, put: (rest) => { const x = t.citedPart(from.ref); if (rest) x.note = rest; else delete x.note; } } });
+    } else {
+      citeForm(app, pid, { ref: { owner: pid, part: 'record', index: 0 },
+        note: { text: p.notes[from.note], put: (rest) => { const q = t.person(pid); if (rest) q.notes[from.note] = rest; else q.notes.splice(from.note, 1); t.touch(q); } } });
+    }
+  }
+
+  // ---------------- on the Individual page ----------------
+  /** Every use of a source for this person and their marriages: [{ ref, label, index, citation }] */
+  function usesFor(t, pid) {
+    return partsFor(t, pid).flatMap(x => (x.part.citations || []).map((citation, index) => ({ ref: x.ref, label: x.label, index, citation })));
+  }
+
+  function panel(app, pid) {
+    const t = app.tree, uses = usesFor(t, pid);
+    const add = (ref) => citeForm(app, pid, { ref: ref || { owner: pid, part: 'record', index: 0 } });
+    return h('div.panel', { id: 'ind-sources' }, h('h3', 'Sources' + (uses.length ? ' (' + uses.length + ')' : ''), h('button.btn.small', { onclick: () => add() }, '+ Add')),
+      uses.length ? uses.map(({ ref, label, index, citation: c }) => h('div.src-use', { 'data-ref': [ref.owner, ref.part, ref.index].join(':') },
+        h('div', h('b', label), ' — ', footnote(t, t.source(c.source), [c.page, c.refn && 'ref. ' + c.refn].filter(Boolean).join(', ')), c.quality ? h('span.tagpill', QUALITY_SHORT[c.quality]) : null),
+        c.text ? h('div.notes-text.src-text', c.text) : null,
+        c.note ? h('div.notes-text.muted', c.note) : null,
+        h('div.src-tools',
+          h('button.btn.small', { onclick: () => citeForm(app, pid, { ref, index }) }, 'Edit…'), ' ',
+          h('button.btn.small', { onclick: () => open(app, c.source) }, 'See source'), ' ',
+          h('button.btn.small', { title: 'Take this source off. The source itself stays in the list.', onclick: () => { t.removeCitation(ref, index); toast('Source taken off — Ctrl+Z to undo'); } }, 'Remove'))))
+        : h('div.muted', 'No sources yet. Add where you found this information, so it can be checked later.'));
+  }
+
+  /** The small mark beside an event that says it has sources, or offers to add one. */
+  function mark(app, pid, ref) {
+    const n = (app.tree.citedPart(ref).citations || []).length;
+    if (!n) return h('button.src-mark.none', { title: 'Add a source for this', onclick: () => citeForm(app, pid, { ref }) }, '+ source');
+    return h('button.src-mark', { title: 'See ' + (n === 1 ? 'the source' : 'the sources') + ' for this', onclick: () => {
+      const at = document.querySelector('[data-ref="' + [ref.owner, ref.part, ref.index].join(':') + '"]');
+      if (at) { at.scrollIntoView({ block: 'center' }); at.classList.remove('found'); void at.offsetWidth; at.classList.add('found'); }
+    } }, n === 1 ? '1 source' : n + ' sources');
+  }
+
+  // ---------------- the Sources screen ----------------
+  function searchSources(t, query) {
+    const words = FT.UI.fold(query).split(/\s+/).filter(Boolean);
+    return t.sources().filter(s => {
+      const r = t.repository(s.repo);
+      const txt = FT.UI.fold([s.title, s.type, s.author, s.publ, s.abbr, s.text, s.callno, s.other, r && r.name, ...s.notes].filter(Boolean).join(' '));
+      return words.every(w => txt.includes(w));
+    });
+  }
+
+  function open(app, sid) { app.sourceShown = sid; app.setView('sources'); }
+
+  function render(app, el) {
+    const t = app.tree, uses = t.sourceUses(), total = Object.keys(t.data.sources).length;
+    const add = () => sourceForm(app, null, {}, (f) => { app.sourceShown = t.addSource(f); app.render(); });
+    el.appendChild(h('div.view-head', h('h1', 'Sources ', h('span.muted', { style: { fontSize: '.7em' } }, String(total))),
+      h('div.tools', h('button.btn.primary', { onclick: add }, '+ New source'))));
+    if (!total) {
+      el.appendChild(h('div.empty-state', h('div.big', 'No sources yet'),
+        h('p', 'A source is where you found something out: a register, a certificate, a book, a letter, or what someone told you.'),
+        h('p', 'Add one here, or use "+ source" beside an event on someone\'s Individual page.')));
+      return;
+    }
+    const find = h('input.f', { type: 'search', placeholder: 'Search sources…', value: app.sourceFind || '' });
+    const body = h('tbody'), side = h('div.src-detail');
+    const drawList = () => {
+      const list = searchSources(t, find.value);
+      if (!list.some(s => s.id === app.sourceShown)) app.sourceShown = list[0] ? list[0].id : null;
+      clear(body).append(...list.map(s => h('tr' + (s.id === app.sourceShown ? '.sel' : ''), { ...FT.UI.act(() => { app.sourceShown = s.id; for (const r of body.children) r.classList.toggle('sel', r.dataset.id === s.id); drawSide(); }), role: 'row', 'data-id': s.id,
+        ondblclick: () => editSource(app, s.id) },
+        h('td', t.sourceTitle(s)), h('td', s.type), h('td', s.author), h('td', { style: { textAlign: 'right' } }, String((uses.get(s.id) || []).length)))));
+      if (!list.length) body.appendChild(h('tr', h('td.muted', { colspan: '4' }, 'No source matches.')));
+      drawSide();
+    };
+    const drawSide = () => clear(side).append(...detail(app, t.source(app.sourceShown), uses));
+    find.addEventListener('input', () => { app.sourceFind = find.value; drawList(); });
+    el.appendChild(h('div.src-cols',
+      h('div.src-listing', find, h('div.nl-wrap', h('table.grid', h('thead', h('tr', h('th', 'Title'), h('th', 'Type'), h('th', 'Author'), h('th', { style: { textAlign: 'right' } }, 'Used'))), body))), side));
+    drawList();
+  }
+
+  function editSource(app, sid) { sourceForm(app, sid, {}, (f) => { app.tree.updateSource(sid, f); }); }
+
+  function detail(app, s, uses) {
+    const t = app.tree;
+    if (!s) return [];
+    const used = uses.get(s.id) || [], repo = t.repository(s.repo), photos = t.photos(s);
+    const fact = (label, v) => v ? h('tr', h('th', label), h('td.notes-text', v)) : null;
+    const owner = (u) => {
+      if (t.person(u.owner)) return personLink(app, u.owner, { view: 'individual' });
+      const f = t.family(u.owner), pair = [f.husband, f.wife].filter(Boolean);
+      return h('span', pair.map((id, i) => [i ? ' & ' : '', personLink(app, id, { view: 'individual', years: false })]));
+    };
+    return [h('div.panel',
+      h('h3', 'Source', h('button.btn.small', { onclick: () => editSource(app, s.id) }, 'Edit…'), h('button.btn.small.danger', { style: { marginLeft: '6px' }, onclick: async () => {
+        const n = used.length;
+        if (await FT.UI.confirm('Delete source', `Delete "${t.sourceTitle(s)}"?` + (n ? `\n\nIt is used in ${n} place${n > 1 ? 's' : ''}, and will be taken off ${n > 1 ? 'all of them' : 'it'}, with anything you copied from it there.` : '') + '\n\nYou can undo this with Ctrl+Z.', 'Delete', true)) t.deleteSource(s.id);
+      } }, 'Delete…')),
+      h('div.src-title', t.sourceTitle(s)),
+      h('table.facts', fact('Type', s.type), fact('Quality', s.quality && QUALITY[+s.quality][1].slice(4)), fact('Author', s.author), fact('Additional info', s.other), fact('Publisher / facts', s.publ), fact('Repository', repo && [repo.name, repo.address].filter(Boolean).join('\n')), fact('Call number', s.callno),
+        fact('Short title', s.abbr !== s.title && s.abbr), fact('Actual text', s.text), fact('Comments', s.notes.join('\n\n')))),
+    h('div.panel', h('h3', 'Pictures of it', h('button.btn.small', { onclick: () => app.addPhotos(s.id) }, '+ Add')),
+      photos.length ? h('div.photo-grid', photos.map(ph => h('button.photo-tile', { title: ph.rec.title || FT.MediaFiles.name(ph.rec.file), onclick: () => app.viewPhoto(s.id, ph.id) }, FT.V.photoImg(app, ph.rec, 'thumb'), h('div.photo-cap', ph.rec.title || ''))))
+        : h('div.muted', 'No scans or photos yet.')),
+    h('div.panel', h('h3', 'Used for (' + used.length + ')'),
+      used.length ? used.map(u => h('div.rel', owner(u), h('span.muted', ' · ' + u.label + (u.citation.page ? ', ' + u.citation.page : '')))) : h('div.muted', 'Not used for anyone yet. Add it from someone\'s Individual page.'))];
+  }
+
+  FT.Sources = { panel, mark, moveNote, citeForm, open };
+  FT.Views.sources = { label: 'Sources', icon: '📖', render };
+})(window);
