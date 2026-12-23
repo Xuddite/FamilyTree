@@ -1,7 +1,7 @@
 /* GEDCOM 7: the program's own file format.
  * Every file written here is checked against the rules of the FamilySearch GEDCOM 7.0 specification,
  * and must read back into exactly the same tree.
- * The whole-tree test uses test-tree.ged (400 fictional people); set FT_TREE to a .ged file to use another tree. */
+ * The whole-tree test uses test-tree.ged (about 400 fictional people); set FT_TREE to a .ged file to use another tree. */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

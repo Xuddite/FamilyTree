@@ -483,7 +483,7 @@ module.exports = {
     await t.js(`FT.app.setView('sources'); 0`);
     await t.type('#main input[type=search]', 'vicar');
     assert.strictEqual(await t.js(`document.querySelector('.src-title').textContent`), 'Parish register of Elmsworth');
-    assert.match(await t.js(`document.querySelector('.src-detail').textContent`), /Used for \(3\)/);
+    assert.match(await t.js(`document.querySelector('.src-detail').textContent`), /Used for \(5\)/);
     await t.click('Delete…');
     await t.click('Delete');
     await t.until(`!FT.app.tree.source('S1')`);
@@ -541,8 +541,87 @@ module.exports = {
     await t.until(`!document.querySelector('.overlay')`);
     assert.deepStrictEqual(await t.js(`[FT.app.tree.sources().length, FT.app.tree.source('S1').publ, FT.app.tree.source('S1').title, document.querySelector('.src-title').textContent]`),
       [1, 'Microfilm, 1971', 'Parish register of Elmsworth', 'Parish register of Elmsworth']);
-    assert.match(await t.js(`document.querySelector('.src-detail').textContent`), /Used for \(4\).*with a picture/);
+    assert.match(await t.js(`document.querySelector('.src-detail').textContent`), /Used for \(6\).*with a picture/);
     assert.strictEqual(await t.js(`[...document.querySelectorAll('.src-detail button')].some(b => b.textContent === 'Merge…')`), false, 'there is no other one left');
+  },
+
+  async 'finding and merging people who are in the tree twice'(t) {
+    await ready(t);
+    const pairs = `[...document.querySelectorAll('.dup')].map(x => x.dataset.pair)`, press = (pair, label) => t.js(`[...document.querySelector('.dup[data-pair="${pair}"]').querySelectorAll('button')].find(b => b.textContent === '${label}').click(); 0`);
+    const before = await t.js(`JSON.stringify(FT.app.tree.data)`), count = await t.js(`FT.app.tree.count`);
+    await t.js(`FT.app.go('I405', 'individual'); FT.app.command('duplicates'); 0`);
+    assert.deepStrictEqual((await t.js(pairs)).slice(0, 3).sort(), ['I401 I405', 'I402 I406', 'I403 I407']);
+
+    // Compare: closing after a choice asks first and changes nothing
+    await press('I401 I405', 'Compare…');
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.merge-dialog tr.ask')].map(x => x.dataset.key)`), ['name', 'BIRT']);
+    const pick = (at) => t.js(`document.querySelector('.merge-dialog [data-at="${at}"]').click(); 0`);
+    await pick('BIRT=a');
+    await t.key('Escape');
+    await t.click('Discard');
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
+
+    // Merge, with one choice changed. Whoever was shown is now the one that was kept
+    await press('I401 I405', 'Compare…');
+    await pick('BIRT=a');
+    await t.click('Merge');
+    await t.until(`document.querySelectorAll('.overlay').length === 1`);
+    assert.deepStrictEqual(await t.js(`[FT.app.tree.count, !!FT.app.tree.person('I405'), FT.app.current, FT.app.tree.events(FT.app.tree.person('I401'), 'BIRT').length, FT.app.tree.person('I401').notes.length]`), [count - 1, false, 'I401', 1, 2]);
+    assert.ok(!(await t.js(pairs)).includes('I401 I405'));
+    await t.click('Undo');
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
+
+    // Two different people are not suggested again, until they are put back
+    await press('I401 I405', 'Different people');
+    assert.ok(!(await t.js(pairs)).includes('I401 I405'));
+    await t.click('Close');
+    await t.js(`FT.app.command('duplicates'); 0`);
+    assert.ok(!(await t.js(pairs)).includes('I401 I405'));
+    await t.js(`document.querySelector('.dup-dialog input[type=checkbox]').click(); 0`);
+    await press('I401 I405', 'Put back');
+    await t.js(`document.querySelector('.dup-dialog input[type=checkbox]').click(); 0`);
+    assert.ok((await t.js(pairs)).includes('I401 I405'));
+    await t.click('Close');
+
+    // From the person's menu: a couple is refused, someone else can be chosen
+    await t.js(`FT.UI.personMenu(FT.app, 'I401', 200, 200); [...document.querySelectorAll('.dropdown .item')].find(x => x.textContent.includes('Merge with')).click(); 0`);
+    const choose = async (id) => { await t.type('.merge-dialog input[type=search]', id); await t.js(`document.querySelector('.merge-dialog .picker-list .item').click(); 0`); };
+    await choose('I402');
+    await t.click('Merge');
+    assert.match(await t.js(`document.querySelector('.merge-dialog .warnlist').textContent`), /are a couple/);
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
+    await t.click('Someone else…');
+    await choose('I405');
+    await t.click('⇄ Swap');
+    await t.click('Merge');
+    await t.until(`!document.querySelector('.overlay')`);
+    assert.deepStrictEqual(await t.js(`[!!FT.app.tree.person('I401'), !!FT.app.tree.person('I405')]`), [false, true]);
+    await t.js(`FT.app.command('undo'); 0`);
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
+  },
+
+  async 'correcting a place everywhere'(t) {
+    await ready(t);
+    const right = 'Elmsworth, Northshire, Fictland', rows = `[...document.querySelectorAll('.places-dialog tbody tr')].map(x => x.dataset.place)`;
+    const before = await t.js(`JSON.stringify(FT.app.tree.data)`), uses = `FT.app.tree.placeUsage().get('${right}')`, was = await t.js(uses);
+    await t.js(`FT.app.command('places'); 0`);
+    assert.strictEqual((await t.js(rows)).length, await t.js(`FT.app.tree.placeUsage().size`));
+    await t.js(`document.querySelector('.places-dialog input[type=checkbox]').click(); 0`);
+    assert.strictEqual((await t.js(rows)).length, 3);
+
+    // Two misspelled ones take the right spelling together, and one undo brings them back
+    await t.js(`document.querySelector('.places-dialog tr[data-place="${right}"]').click(); document.querySelectorAll('.tidy-alike input').forEach(x => x.click()); 0`);
+    assert.strictEqual(await t.js(`document.querySelector('.tidy-hint').textContent`), 'Changes 2 events.');
+    await t.click('Change everywhere');
+    assert.deepStrictEqual([await t.js(uses), await t.js(rows)], [was + 2, [undefined]]);
+    await t.click('Undo');
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
+
+    // Typing another spelling changes every use of it
+    await t.js(`document.querySelector('.places-dialog tr[data-place="${right}"]').click(); 0`);
+    await t.type('.places-dialog .src-detail input[type=text]', 'Elmsworth, Northshire, Kingdom of Fictland');
+    await t.click('Change everywhere');
+    assert.deepStrictEqual(await t.js(`[${uses}, FT.app.tree.placeUsage().get('Elmsworth, Northshire, Kingdom of Fictland')]`), [undefined, was]);
   },
 
   async 'the life summary under the list'(t) {

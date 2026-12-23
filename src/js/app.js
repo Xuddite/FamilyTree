@@ -184,6 +184,9 @@
         '-',
         { label: 'Export…', action: () => this.command('exportGedcom') },
         '-',
+        { label: 'Find duplicate people…', action: () => this.command('duplicates') },
+        { label: 'Places…', action: () => this.command('places') },
+        '-',
         { label: 'Tree title…', action: () => this.command('rename') },
       ], r.left, r.bottom + 4);
     },
@@ -609,6 +612,9 @@
         case 'addSpouse': if (this.current) this.addSpouse(this.selected); break;
         case 'addChild': if (this.current) this.addChildTo(this.selected); break;
         case 'addParents': if (this.current) this.addParents(this.selected); break;
+        case 'mergePerson': if (this.current) this.mergePerson(this.selected); break;
+        case 'duplicates': if (t && (await this.finishForms())) FT.Tidy.duplicatesDialog(this); break;
+        case 'places': if (t && (await this.finishForms())) FT.Tidy.placesDialog(this); break;
         case 'deletePerson': if (this.current) this.deletePerson(this.selected); break;
         case 'view': this.setView(arg); break;
         case 'print': this.el.main.classList.add('printing'); await Storage.printToPDF((t && t.meta.title) || 'Family Tree'); this.el.main.classList.remove('printing'); break;
@@ -783,6 +789,26 @@
       if (!ok) return;
       t.deletePerson(pid);
       toast('Deleted ' + t.displayName(p) + ' — Ctrl+Z to undo');
+    },
+
+    /** Choose someone who is the same person as this one, compare the two, and make them one. */
+    async mergePerson(pid) {
+      if (await this.finishForms()) FT.Tidy.mergeForm(this, pid, null);
+    },
+    mergePeople(keep, drop, choices) {
+      const was = this.current;
+      // Wherever the other one was being looked at, it is now the first
+      const now = (id) => (id === drop ? keep : id);
+      this.current = now(this.current);
+      try { FT.Merge.people(this.tree, keep, drop, choices); } catch (e) { this.current = was; throw e; }
+      const at = this.history.slice(0, this.histPos + 1).map(now), after = this.history.slice(this.histPos + 1).map(now);
+      const tidy = (list) => list.filter((id, i) => i === 0 || id !== list[i - 1]);
+      this.histPos = tidy(at).length - 1;
+      this.history = tidy(at.concat(after));
+      this.recentPeople = [...new Set((this.recentPeople || []).map(now))];
+      const rel = this.viewState.relationship;
+      if (rel && rel.other === drop) rel.other = keep;
+      this.render();
     },
 
     async editFamily(fid) {

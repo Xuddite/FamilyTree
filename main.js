@@ -316,6 +316,7 @@ function buildMenu() {
       { label: 'Add parents…', click: () => send('addParents') },
       { type: 'separator' },
       { label: 'Set selected person as primary individual', click: () => send('setHome') },
+      { label: 'Merge selected person with…', click: () => send('mergePerson') },
       { label: 'Delete selected person…', click: () => send('deletePerson') },
     ] },
     { label: '&View', submenu: [
@@ -338,6 +339,10 @@ function buildMenu() {
       { type: 'separator' },
       { role: 'togglefullscreen' },
       ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }, { role: 'reload' }]),
+    ] },
+    { label: '&Tools', submenu: [
+      { label: 'Find duplicate people…', click: () => send('duplicates') },
+      { label: 'Places…', click: () => send('places') },
     ] },
     { label: '&Help', submenu: [{ label: 'Show log file', click: () => showLog() }, { type: 'separator' }, { label: 'About FamilyTree', click: () => send('about') }] },
   ];

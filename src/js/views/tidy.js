@@ -1,0 +1,222 @@
+/* views/tidy.js — keeping the tree tidy: merging two records of one person, finding people who may be in the tree
+ * twice, and correcting the spelling of places. */
+(function (root) {
+  'use strict';
+  const FT = root.FT;
+  const { h, clear, dialog, toast, act, fold, SEX_MARK } = FT.UI;
+  const { Merge, Match } = FT;
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
+  const who = (t, id) => { const p = t.person(id); return [h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || '·'), ' ', t.displayName(p), ' ', h('span.years', [t.lifespan(p), id].filter(Boolean).join(' · '))]; };
+
+  // ---------------- merging two people ----------------
+  /** What there is to see about both, side by side: [{ label, a, b, keys }]. a, b: lists of text; keys: the questions about it. */
+  function sideBySide(t, ids, questions) {
+    const people = ids.map(id => t.person(id)), rows = [], placed = new Set(), about = new Map(questions.map(q => [q.key, q]));
+    const add = (label, get, key) => {
+      const q = about.get(key), [a, b] = people.map(p => [].concat(get(p)).filter(Boolean));
+      if (q) placed.add(key);
+      if (q || a.length || b.length) rows.push({ label, a, b, q });
+    };
+    const events = (type) => (p) => t.events(p, type).map(Merge.eventText);
+    add('Name', p => t.displayName(p), 'name');
+    add('Other names', p => p.names.filter(n => n !== t.primaryName(p)).map(FT.formatName).concat(p.nicks));
+    add('Sex', p => ({ M: 'Male', F: 'Female', X: 'Intersex / other' }[p.sex]), 'sex');
+    add('Title', p => p.title, 'title');
+    const once = ['BIRT', 'CHR', 'BAPM', 'DEAT', 'BURI', 'CREM'];
+    for (const type of once) add(FT.eventLabel({ type }), events(type), type);
+    add('Living', p => p.living && 'Yes');
+    for (const q of questions) if (q.key.includes(':') === false && !placed.has(q.key) && FT.EVENT_LABELS[q.key]) add(q.label, events(q.key), q.key);
+    add('Other events', p => p.events.filter(e => !once.includes(e.type) && !about.has(e.type)).map(e => FT.eventLabel(e) + ': ' + Merge.eventText(e)));
+    add('Marital status', p => p.neverMarried && 'Never married', 'neverMarried');
+    const parents = questions.some(q => q.key === 'parents' || q.label === 'Parents');
+    if (!parents) add('Parents', p => t.parentFamilies(p.id).map(pf => [pf.father, pf.mother].filter(Boolean).map(x => t.displayName(x)).join(' & ') || 'unknown'));
+    for (const q of questions) if (q.key === 'parents' || q.label === 'Parents' || q.key.startsWith('pedi:')) { placed.add(q.key); rows.push({ label: q.label, a: [q.a], b: [q.b], q }); }
+    add('Spouses and children', p => t.spouseFamilies(p.id).map(sf => (sf.spouse ? t.displayName(sf.spouse) : 'unknown spouse') + (sf.family.children.length ? ': ' + t.children(sf.fam).map(c => t.primaryName(c).given || t.displayName(c)).join(', ') : '')));
+    for (const q of questions) if (q.key.includes(':') && !placed.has(q.key)) { placed.add(q.key); rows.push({ label: q.label, a: [q.a], b: [q.b], q }); }
+    add('Description', p => p.description, 'description');
+    add('Notes', p => p.notes);
+    add('Sources', p => { const n = t.citations(p.id).length; return n ? 'used ' + (n === 1 ? 'once' : n + ' times') : ''; });
+    add('Photos', p => { const n = t.photos(p).length; return n ? plural(n, 'photo') : ''; });
+    add('ID #', p => p.refn);
+    add('FamilySearch', p => p.fsid);
+    add('Private', p => p.private && 'Yes');
+    add('Tags', p => (p.tags || []).join(', '));
+    return rows;
+  }
+
+  /** Compare two people and make them one. drop: the other person, or null to choose. done(id): after merging. */
+  function mergeForm(app, keep, drop, done) {
+    const t = app.tree;
+    let choices = {}, result = null;
+    const area = h('div');
+
+    // ---- choosing who
+    const find = h('input.f', { type: 'search', placeholder: 'Type part of a name, a year or an ID…', style: { width: '100%' } });
+    const list = h('div.picker-list');
+    let matches = null;
+    const drawList = () => {
+      matches = matches || Match.matchesFor(t, keep);
+      const typed = find.value.trim(), like = new Map(matches.map(m => [m.id, m]));
+      const ids = typed ? FT.UI.findPeople(t, typed, 100).map(p => p.id).filter(id => id !== keep) : matches.slice(0, 20).map(m => m.id);
+      clear(list).append(...ids.map(id => h('div.item', act(() => choose(id)), h('span', who(t, id)), h('span.sub', like.has(id) ? like.get(id).reasons.join(', ') : ''))));
+      if (!ids.length) list.appendChild(h('div.item.muted', typed ? 'Nobody matches.' : 'Nobody else looks like the same person. Type a name to choose someone.'));
+    };
+    find.addEventListener('input', drawList);
+
+    // ---- comparing
+    const draw = () => {
+      if (!drop) {
+        clear(area).append(h('div.src-row', h('span.lab', 'Keep'), h('div.src-chosen', h('span', who(t, keep)))), h('div.src-row', h('span.lab', 'Who is the same person? The most alike come first.'), find, list));
+        drawList();
+        return;
+      }
+      result = Merge.preview(t, keep, drop, choices);
+      const at = document.activeElement && area.contains(document.activeElement) ? document.activeElement.dataset.at : null;
+      const picked = (q) => (q.options.some(o => o.value === choices[q.key]) ? choices[q.key] : q.pick);
+      const option = (q, o, body) => h('label.src-option', h('input', { type: 'radio', name: 'merge-' + q.key, checked: picked(q) === o.value, 'data-at': q.key + '=' + o.value, onchange: () => { choices[q.key] = o.value; draw(); } }), h('span', body));
+      const lines = (list) => list.map(x => h('div.merge-line', x));
+      const cell = (r, side) => {
+        const o = r.q && r.q.options.find(x => x.side === side), text = r.q ? [r.q[side]] : r[side];
+        return h('td', o ? option(r.q, o, lines(text)) : text.length ? lines(text) : h('span.muted', '—'));
+      };
+      const row = (r) => h('tr' + (r.q ? '.ask' : ''), { 'data-key': r.q ? r.q.key : null }, h('th', r.label), cell(r, 'a'), cell(r, 'b'),
+        h('td', r.q ? [r.q.options.filter(o => o.side === 'both').map(o => option(r.q, o, o.text)), r.q.note ? h('div.muted', r.q.note) : null]
+          : h('span.muted', r.a.length && r.b.length ? (r.a.join('\n') === r.b.join('\n') ? 'the same' : 'both kept') : 'kept')));
+      const rows = result.problem && !result.questions.length ? [] : sideBySide(t, [keep, drop], result.questions), n = result.questions.length;
+      clear(area).append(
+        result.problem ? h('div.warnlist', { style: { margin: '0 0 10px' } }, result.problem)
+          : h('p.merge-say', n ? [h('b', 'They differ in ' + plural(n, 'place') + '.'), ' Choose what to keep in the coloured rows. Everything else is kept from both.'] : 'They don\'t disagree about anything, so there is nothing to choose. Everything is kept from both.'),
+        h('table.grid.merge', h('thead', h('tr', h('th', ''), h('th', h('div.muted', 'Keep'), who(t, keep)), h('th', h('div.muted', 'Merge into the first'), who(t, drop)),
+          h('th', h('button.btn.small', { type: 'button', title: 'Keep the ID and place of the other one instead', 'data-at': 'swap', onclick: () => { [keep, drop] = [drop, keep]; choices = {}; matches = null; draw(); } }, '⇄ Swap'), ' ',
+            h('button.btn.small', { type: 'button', onclick: () => { drop = null; choices = {}; draw(); find.focus(); } }, 'Someone else…')))),
+        h('tbody', rows.map(row))));
+      const again = at && [...area.querySelectorAll('[data-at]')].find(x => x.dataset.at === at);
+      if (again) again.focus({ preventScroll: true });
+    };
+    const choose = (id) => { drop = id; choices = {}; draw(); d.el.focus(); };
+    draw();
+    const d = FT.Sources.formDialog(app, {
+      title: 'Merge two people', what: 'this merge', okLabel: 'Merge', focus: drop ? null : find, body: [area],
+      read: () => Object.assign({}, choices),
+      save: () => {
+        if (!drop) { toast('Choose who is the same person', true); find.focus(); return false; }
+        if (result.problem) { toast(result.problem, true); return false; }
+        app.mergePeople(keep, drop, choices);
+        if (done) done(keep); else toast('Merged into one person — Ctrl+Z to undo');
+      },
+    });
+    d.el.classList.add('merge-dialog');
+  }
+
+  // ---------------- people who may be in the tree twice ----------------
+  /* Pairs marked as two different people are remembered on this computer, by the people's unique IDs. They aren't put in the
+   * tree: GEDCOM has no standard place for it. */
+  const DIFFERENT = 'ft.notDuplicates';
+  function different() { try { const x = JSON.parse(localStorage.getItem(DIFFERENT) || '[]'); return new Set(Array.isArray(x) ? x : []); } catch (e) { return new Set(); } }
+  function setDifferent(key, on) {
+    const set = different();
+    if (on) set.add(key); else set.delete(key);
+    try { localStorage.setItem(DIFFERENT, JSON.stringify([...set].slice(-5000))); } catch (e) { toast('This could not be remembered on this computer', true); }
+  }
+
+  /** A line saying what was just done, with a way to undo it while the window is open (Ctrl+Z only works on the tree itself). */
+  function doneLine(t, text, redraw) {
+    const steps = t.undoStack.length;
+    return () => (text && t.undoStack.length === steps ? h('div.tidy-done', h('span', text), h('button.btn.small', { type: 'button', onclick: () => { t.undo(); redraw(); } }, 'Undo')) : null);
+  }
+
+  function duplicatesDialog(app) {
+    const t = app.tree, area = h('div');
+    let showAll = false, last = () => null;
+    const draw = () => {
+      const marked = different(), all = Match.duplicates(t), open = all.filter(d => !marked.has(d.key)), shown = showAll ? all : open, hidden = all.length - open.length;
+      const top = d.body.scrollTop;
+      clear(area).append(...[last(),
+        h('p.muted', { style: { marginTop: 0 } }, open.length ? `${plural(open.length, 'pair')} of people may be the same person, most likely first. Nothing is merged until you have compared them and said so.` : 'Nobody looks like they are in the tree twice.'),
+        ...shown.slice(0, 200).map(x => h('div.dup' + (marked.has(x.key) ? '.off' : ''), { 'data-pair': x.a + ' ' + x.b },
+          h('div.dup-who', h('div', who(t, x.a)), h('div', who(t, x.b)), h('div.muted', h('b', x.level), ': ' + x.reasons.join(', '))),
+          h('div.dup-do', h('button.btn.primary.small', { type: 'button', onclick: () => mergeForm(app, x.a, x.b, (id) => { last = doneLine(t, 'Merged: ' + t.displayName(id) + '.', draw); draw(); }) }, 'Compare…'),
+            marked.has(x.key) ? h('button.btn.small', { type: 'button', onclick: () => { setDifferent(x.key, false); draw(); } }, 'Put back')
+              : h('button.btn.small', { type: 'button', title: 'Don\'t suggest these two again', onclick: () => { setDifferent(x.key, true); draw(); } }, 'Different people')))),
+        shown.length > 200 ? h('p.muted', `The first 200 of ${shown.length} are shown.`) : null,
+        hidden || showAll ? h('label', h('input', { type: 'checkbox', checked: showAll, onchange: (e) => { showAll = e.target.checked; draw(); } }), ` Show the ${hidden} you marked as different people`) : null].filter(Boolean));
+      d.body.scrollTop = top;
+    };
+    const d = dialog({ title: 'People who may be in the tree twice', buttons: [{ label: 'Close', primary: true }] });
+    d.el.classList.add('dup-dialog');
+    d.body.append(area);
+    draw();
+  }
+
+  // ---------------- places ----------------
+  function placesDialog(app, start) {
+    const t = app.tree;
+    let place = start || null, last = () => null, usage, alike;
+    const find = h('input.f', { type: 'search', placeholder: 'Search places…' });
+    const only = h('input', { type: 'checkbox' }), onlyText = h('span'), body = h('tbody'), side = h('div.src-detail');
+
+    const refresh = () => { usage = t.placeUsage(); alike = Match.alikePlaces([...usage.keys()]); if (!usage.has(place)) place = null; drawList(); };
+    const drawList = () => {
+      const words = fold(find.value).split(/\s+/).filter(Boolean);
+      const list = [...usage.keys()].filter(p => (!only.checked || alike.has(p)) && words.every(w => fold(p).includes(w))).sort((a, b) => a.localeCompare(b));
+      onlyText.textContent = ` Only places that look like another one (${alike.size})`;
+      if (!list.includes(place)) place = list[0] || null;
+      clear(body).append(...list.map(p => h('tr' + (p === place ? '.sel' : ''), { ...act(() => { place = p; for (const r of body.children) r.classList.toggle('sel', r.dataset.place === p); drawSide(); }), role: 'row', 'data-place': p },
+        h('td', p, alike.has(p) ? h('span.tagpill', 'looks like another') : null), h('td', { style: { textAlign: 'right' } }, String(usage.get(p))))));
+      if (!list.length) body.appendChild(h('tr', h('td.muted', { colspan: '2' }, !usage.size ? 'There are no places in this tree yet.' : only.checked && !words.length ? 'No place looks like another one.' : 'No place matches.')));
+      drawSide();
+    };
+    const drawSide = () => {
+      clear(side);
+      const line = last();
+      if (line) side.append(line);
+      if (!place) return;
+      const box = h('input.f', { type: 'text', value: place, 'aria-label': 'Correct spelling', style: { width: '100%' } }), hint = h('div.muted.tidy-hint');
+      const also = (alike.get(place) || []).map(p => ({ p, box: h('input', { type: 'checkbox', onchange: () => update() }) }));
+      const from = () => [place, ...also.filter(x => x.box.checked).map(x => x.p)].filter(p => p !== box.value.trim());
+      const btn = h('button.btn.primary', { type: 'button', onclick: () => change() }, 'Change everywhere');
+      const update = () => {
+        const to = box.value.trim(), list = from(), n = list.reduce((sum, p) => sum + usage.get(p), 0);
+        btn.disabled = !to || !list.length;
+        hint.textContent = btn.disabled ? 'Correct the spelling above, or tick a place below to give it this spelling.'
+          : `Changes ${plural(n, 'event')}.` + (usage.has(to) && to !== place ? ` ${plural(usage.get(to), 'event')} already ${usage.get(to) === 1 ? 'has' : 'have'} that spelling, so they become the same place.` : '');
+      };
+      const change = () => {
+        const to = box.value.trim(), list = from();
+        if (!to || !list.length) return;
+        const n = t.renamePlaces(list, to);
+        last = doneLine(t, `Changed ${plural(n, 'event')} to "${to}".`, refresh);
+        place = to;
+        // Look at the corrected place, even if it no longer fits what was searched for
+        if (!words(find.value).every(w => fold(to).includes(w))) find.value = '';
+        refresh();
+        const row = body.querySelector('tr.sel');
+        if (row) row.scrollIntoView({ block: 'nearest' });
+      };
+      const words = (s) => fold(s).split(/\s+/).filter(Boolean);
+      box.addEventListener('input', update);
+      box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.ctrlKey) { e.preventDefault(); change(); } });
+      const at = t.placeEvents(place), link = (id) => { const a = FT.UI.personLink(app, id, { view: 'individual', years: false }); a.addEventListener('click', () => d.close(), true); return a; };
+      side.append(...[h('div.src-row', h('span.lab', 'Correct spelling'), box), hint,
+        also.length ? h('div.src-row', h('span.lab', 'Is one of these the same place? Tick it to change it too.'), also.map(x => h('div.tidy-alike', h('label', x.box, ' ', x.p, h('span.muted', ' · ' + plural(usage.get(x.p), 'event'))),
+          h('button.btn.small', { type: 'button', title: 'Put this spelling in the box above', onclick: () => { box.value = x.p; x.box.checked = false; update(); box.focus(); } }, 'Use this spelling')))) : null,
+        h('div', { style: { margin: '10px 0' } }, btn),
+        h('h4.tidy-head', 'Used for (' + at.length + ')'),
+        ...at.slice(0, 100).map(({ owner, event }) => {
+          const f = t.family(owner), ids = f ? [f.husband, f.wife].filter(Boolean) : [owner], date = FT.V.dateText(event);
+          return h('div.rel', ids.length ? ids.map((id, i) => [i ? ' & ' : '', link(id)]) : 'A family', h('span.muted', ' · ' + FT.eventLabel(event) + (date ? ', ' + date : '')));
+        }),
+        at.length > 100 ? h('div.muted', `and ${at.length - 100} more`) : null].filter(Boolean));
+      update();
+    };
+    find.addEventListener('input', drawList);
+    only.addEventListener('change', drawList);
+    const d = dialog({ title: 'Places', buttons: [{ label: 'Close' }] });
+    d.el.classList.add('places-dialog');
+    d.body.append(h('div.src-cols', h('div.src-listing', find, h('label', only, onlyText), h('div.nl-wrap', h('table.grid', h('thead', h('tr', h('th', 'Place'), h('th', { style: { textAlign: 'right' } }, 'Used'))), body))), side));
+    refresh();
+    setTimeout(() => find.focus(), 0);
+  }
+
+  FT.Tidy = { mergeForm, duplicatesDialog, placesDialog };
+})(window);

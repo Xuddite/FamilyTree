@@ -408,6 +408,31 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .warnlist { margin: 10px 0 0; padding: 8px 14px; background: var(--warn-soft); color: var(--warn); border-radius: 8px; }
 .warnlist div { margin: 2px 0; }
 
+/* ---------- merging people, duplicates and places ---------- */
+.dialog.merge-dialog { width: min(1080px, 100%); }
+.merge-say { margin: 0 0 10px; }
+table.grid.merge { table-layout: fixed; overflow: visible; }
+table.grid.merge th:first-child { width: 14%; }
+table.grid.merge th:last-child { width: 26%; }
+table.grid.merge thead th { white-space: normal; vertical-align: top; color: var(--ink); position: sticky; top: -14px; z-index: 2; }
+table.grid.merge thead .muted { font-weight: 400; }
+table.grid.merge tbody th { white-space: normal; vertical-align: top; }
+table.grid.merge td { overflow-wrap: anywhere; }
+table.grid.merge tr.ask td, table.grid.merge tr.ask th, table.grid.merge tbody tr.ask:hover td { background: #fff8e6; }
+table.grid.merge .src-option { padding: 0 0 3px; cursor: pointer; }
+.merge-line { white-space: pre-wrap; max-height: 7em; overflow: auto; }
+.dup { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 7px; }
+.dup.off { opacity: .6; }
+.dup-who { flex: 1; min-width: 0; }
+.dup-do { display: flex; gap: 6px; flex: none; }
+.tidy-done { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; margin-bottom: 10px; border-radius: 6px; background: #e8f3ea; }
+.tidy-hint { min-height: 2.7em; font-size: .92em; margin-bottom: 6px; }
+.tidy-alike { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 3px 0; }
+.tidy-alike .btn { flex: none; }
+.tidy-head { margin: 14px 0 4px; }
+.dialog.places-dialog { width: min(1020px, 100%); height: 82vh; }
+.places-dialog .body { flex: 1; min-height: 0; display: flex; }
+
 /* ---------- dialogs ---------- */
 .overlay { position: fixed; inset: 0; background: rgba(30,30,30,.35); display: flex; align-items: flex-start; justify-content: center; z-index: 100; padding: 5vh 20px; overflow: auto; }
 .dialog { background: var(--panel); border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.3); width: min(880px, 100%); display: flex; flex-direction: column; max-height: 90vh; }

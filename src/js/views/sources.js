@@ -469,6 +469,6 @@
       used.length ? used.map(u => h('div.rel', owner(u), h('span.muted', ' · ' + u.label + (u.citation.page ? ', ' + u.citation.page : '') + (t.photos(u.citation).length ? ', with a picture' : '')))) : h('div.muted', 'Not used for anyone yet. Add it from someone\'s Individual page.'))];
   }
 
-  FT.Sources = { panel, mark, moveNote, citeForm, open, count: (t, pid) => usesFor(t, pid).length };
+  FT.Sources = { panel, mark, moveNote, citeForm, open, count: (t, pid) => usesFor(t, pid).length, formDialog };
   FT.Views.sources = { label: 'Sources', icon: '📖', render };
 })(window);

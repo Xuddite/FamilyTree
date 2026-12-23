@@ -26,6 +26,7 @@ The installer lets you choose the install folder, adds a desktop shortcut, and l
 - **Views:** Pedigree (up to 7 generations), Family, Name List, Descendants, Individual, Timeline and Relationship
 - **A list of names** beside every view, with search, recent people, bookmarks and a short life summary
 - **Sources:** record where each fact came from, once, and use it for as many people and events as you need
+- **Tidying up:** find people who are in the tree twice and merge them side by side, and correct a place name everywhere at once
 - **"How are they related?"** Works out blood, half, step and in-law relationships between any two people
 - **Open any GEDCOM file**, including files exported from other genealogy programs
 - **Saves as GEDCOM 7**, and can export to other GEDCOM versions for older software

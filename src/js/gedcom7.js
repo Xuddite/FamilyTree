@@ -911,7 +911,7 @@
     return Object.assign(r, { kind: 'gedcom' });
   }
 
-  const api = { exportGedcom7, importGedcom7, readTreeFile, gedcomVersion, namePayload, EXT, EXT_BASE };
+  const api = { exportGedcom7, importGedcom7, readTreeFile, gedcomVersion, namePayload, EXT, EXT_BASE, FAMILYSEARCH };
   if (isNode) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Gedcom7 = api; }
 })(typeof window !== 'undefined' ? window : globalThis);

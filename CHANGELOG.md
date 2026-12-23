@@ -19,6 +19,13 @@
 - Sources from other programs' files, which used to be kept but not shown, now appear. They are saved in GEDCOM 7 and in every kind of export.
 - Sources that are only about private or living people are left out when those people are left out of an export.
 
+### Tidying the tree
+- New: "Merge with…" makes two records of the same person into one. See both side by side and choose what to keep where they differ; everything else is kept from both. Unless you choose otherwise, both versions are kept, except that an exact date or place takes over from a vaguer one. One Undo puts it all back. It is in the Edit menu and in the menu for a person.
+- If both records have the same husband or wife, their two families become one, with the children of both.
+- FamilyTree won't merge a couple, a parent and child, or anyone with their own ancestor, and says why.
+- New: Tools > "Find duplicate people…" lists people who may be in the tree twice, going by names, dates, places and family, with the reasons. Nothing is merged until you have compared them. Mark a pair as "Different people" and it isn't suggested again on this computer.
+- New: Tools > "Places…" lists every place and who it is used for. Correct a spelling once and it changes everywhere. Places that look like another one are pointed out, so several spellings can become one.
+
 ### Files from other programs
 - GEDCOM 7 files made by other programs keep more when saved: partners and children who are only named, notes on family links, the "locked" mark, surnames split into parts, and a note's language, translations and sources.
 - If notes were shared between several places, FamilyTree says when it opens the file that each place now has its own copy.

@@ -545,6 +545,26 @@
       for (const f of Object.values(this.data.families)) f.events.forEach(e => add(e.place));
       return m;
     }
+    /** Every event at a place: [{ owner, event }] */
+    placeEvents(place) {
+      return [...this.personIds(), ...this.familyIds()].flatMap(id => this.owner(id).events.filter(e => e.place === place).map(event => ({ owner: id, event })));
+    }
+    /** Write one or more places another way, everywhere they are used. Returns how many events that changed.
+     * What else is known about a place there (its position on the map, say) is kept. */
+    renamePlaces(from, to) {
+      to = (to || '').trim();
+      const old = new Set([].concat(from).filter(x => x && x !== to));
+      if (!to || !old.size) return 0;
+      return this.change(old.size > 1 ? 'Correct places' : 'Correct a place', () => {
+        let n = 0;
+        for (const o of [...Object.values(this.data.people), ...Object.values(this.data.families)]) {
+          const at = o.events.filter(e => old.has(e.place));
+          for (const e of at) e.place = to;
+          if (at.length) { n += at.length; this.touch(o); }
+        }
+        return n;
+      });
+    }
 
     // ---------- changes & undo ----------
     /** True when the tree differs from the last save (undoing back to the saved state clears it). */
@@ -990,27 +1010,27 @@
     }
 
     // ---------- families ----------
+    /** Is `top` this person, or an ancestor of theirs? With fid, looks up without going through that family (whose own links are being decided). */
+    isAbove(top, pid, fid) {
+      const seen = new Set(), todo = [pid];
+      while (todo.length) {
+        const id = todo.pop();
+        if (id === top) return true;
+        const p = !seen.has(id) && this.person(id);
+        seen.add(id);
+        for (const fc of (p && p.famc) || []) {
+          const f = fc.fam !== fid && Tree.isParentPedi(fc.pedi) && this.family(fc.fam);
+          if (f) todo.push(...[f.husband, f.wife].filter(Boolean));
+        }
+      }
+      return false;
+    }
     /** Why these people can't be a family, or '' if they can: nobody may end up as their own ancestor.
      * children: [{ id, pedi }]. Step and foster links don't make a parent, so they are always allowed, and a family
      * that already has this problem (from another program's file) can still be edited. */
     familyProblem(fid, parents, children) {
-      // Looks up from a person without going through this family, whose own links are the ones being decided
-      const isAbove = (top, pid) => {
-        const seen = new Set(), todo = [pid];
-        while (todo.length) {
-          const id = todo.pop();
-          if (id === top) return true;
-          const p = !seen.has(id) && this.person(id);
-          seen.add(id);
-          for (const fc of (p && p.famc) || []) {
-            const f = fc.fam !== fid && Tree.isParentPedi(fc.pedi) && this.family(fc.fam);
-            if (f) todo.push(...[f.husband, f.wife].filter(Boolean));
-          }
-        }
-        return false;
-      };
       const loop = (ps, cs) => {
-        for (const c of cs) if (Tree.isParentPedi(c.pedi)) for (const p of ps) if (p && isAbove(c.id, p)) return [c.id, p];
+        for (const c of cs) if (Tree.isParentPedi(c.pedi)) for (const p of ps) if (p && this.isAbove(c.id, p, fid)) return [c.id, p];
         return null;
       };
       const bad = loop(parents, children);
@@ -1513,6 +1533,25 @@
 
   const isCjk = (s) => CJK.test(s || '');
 
+  // ---------- comparing words ----------
+  function soundex(s) {
+    s = fold(s).toUpperCase().replace(/[^A-Z]/g, '');
+    if (!s) return '';
+    const codes = { B: 1, F: 1, P: 1, V: 1, C: 2, G: 2, J: 2, K: 2, Q: 2, S: 2, X: 2, Z: 2, D: 3, T: 3, L: 4, M: 5, N: 5, R: 6 };
+    let out = s[0], last = codes[s[0]] || 0;
+    for (let i = 1; i < s.length && out.length < 4; i++) {
+      const ch = s[i], c = codes[ch] || 0;
+      if (c && c !== last) out += c;
+      if (ch !== 'H' && ch !== 'W') last = c;
+    }
+    return (out + '000').slice(0, 4);
+  }
+
+  // Letters that don't break down into a plain letter plus an accent
+  const PLAIN = { 'ł': 'l', 'ø': 'o', 'đ': 'd', 'ð': 'd', 'þ': 'th', 'ß': 'ss', 'æ': 'ae', 'œ': 'oe', 'ı': 'i', '’': "'", '‘': "'" };
+  /** Text for searching and sorting: lower case, no accents, plain apostrophes. */
+  function fold(s) { return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[łøđðþßæœı’‘]/g, c => PLAIN[c]); }
+
   // ---------- photo files ----------
   const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
     tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic', avif: 'image/avif', pdf: 'application/pdf' };
@@ -1571,7 +1610,7 @@
     return true;
   }
 
-  const api = { program, MAX_AGE, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, clean };
+  const api = { program, MAX_AGE, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, clean, fold, soundex, rawBlocks, joinRaw, dropRaw, relinkRaw, sameContent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

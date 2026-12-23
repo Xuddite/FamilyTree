@@ -2,6 +2,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
+  const { fold, soundex } = FT;
 
   /** h('div.card.sex-M', {onclick}, child, 'text', [more]) */
   function h(sel, attrs, ...kids) {
@@ -128,6 +129,7 @@
       { label: t.meta.homePerson === pid ? '★ Primary individual' : 'Set as primary individual', disabled: t.meta.homePerson === pid, action: () => app.setHome(pid) },
       { label: bm ? 'Remove bookmark' : 'Bookmark', action: () => t.toggleBookmark(pid) },
       '-',
+      { label: 'Merge with…', action: () => app.mergePerson(pid) },
       { label: 'Delete person…', danger: true, action: () => app.deletePerson(pid) },
     ], x, y);
   }
@@ -206,24 +208,6 @@
   }
 
   // ---------- searching people ----------
-  function soundex(s) {
-    s = fold(s).toUpperCase().replace(/[^A-Z]/g, '');
-    if (!s) return '';
-    const codes = { B: 1, F: 1, P: 1, V: 1, C: 2, G: 2, J: 2, K: 2, Q: 2, S: 2, X: 2, Z: 2, D: 3, T: 3, L: 4, M: 5, N: 5, R: 6 };
-    let out = s[0], last = codes[s[0]] || 0;
-    for (let i = 1; i < s.length && out.length < 4; i++) {
-      const ch = s[i], c = codes[ch] || 0;
-      if (c && c !== last) out += c;
-      if (ch !== 'H' && ch !== 'W') last = c;
-    }
-    return (out + '000').slice(0, 4);
-  }
-
-  // Letters that don't break down into a plain letter plus an accent
-  const PLAIN = { 'ł': 'l', 'ø': 'o', 'đ': 'd', 'ð': 'd', 'þ': 'th', 'ß': 'ss', 'æ': 'ae', 'œ': 'oe', 'ı': 'i', '’': "'", '‘': "'" };
-  /** Text for searching and sorting: lower case, no accents, plain apostrophes. */
-  function fold(s) { return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[łøđðþßæœı’‘]/g, c => PLAIN[c]); }
-
   /** Search text for a person: all names, nicknames, ID. */
   function searchText(tree, p) {
     const parts = [p.id, ...(p.nicks || []), p.title];
