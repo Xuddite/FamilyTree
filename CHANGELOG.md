@@ -20,6 +20,12 @@
 - Sources from other programs' files, which used to be kept but not shown, now appear. They are saved in GEDCOM 7 and in every kind of export.
 - Sources that are only about private or living people are left out when those people are left out of an export.
 
+### Searching
+- New: "Find everywhere" looks for words in the whole tree at once: names, places, notes, sources, photo captions, and details such as occupations and addresses. The words found are marked, and clicking a result takes you to it. Use the Search button at the top, Tools > "Find everywhere…" or Ctrl+Shift+F.
+- New: Tools > "Advanced search…" finds people who fit several conditions at once, such as born before 1850 *and* with no death date. Choose from names, dates, places, events, family and more, and ask for people who fit all of the conditions or any of them.
+- An uncertain date, such as "bet 1845 and 1855", only counts if all of it fits. Tick "Include uncertain dates that might fit" to see the others too.
+- "Show in Name List" puts the people found in the Name List, where you can sort them, choose the columns and export them.
+
 ### Tidying the tree
 - New: "Merge with…" makes two records of the same person into one. See both side by side and choose what to keep where they differ; everything else is kept from both. Unless you choose otherwise, both versions are kept, except that an exact date or place takes over from a vaguer one. One Undo puts it all back. It is in the Edit menu and in the menu for a person.
 - If both records have the same husband or wife, their two families become one, with the children of both.

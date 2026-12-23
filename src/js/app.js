@@ -152,7 +152,8 @@
       this.el.add = tb('＋', 'Add person', 'Add a person who is not yet linked to anyone', 'addPerson');
       this.el.save = tb('💾', 'Save', 'Save (Ctrl+S)', 'save');
       const fileBtn = h('button.tb', { title: 'File', onclick: (e) => this.fileMenu(e.currentTarget) }, h('span.ico', '☰'), 'File');
-      top.append(this.el.title, this.el.back, this.el.fwd, this.el.home, this.el.findWrap, h('span.spacer'),
+      this.el.search = tb('⌕', 'Search', 'Find words anywhere: names, places, notes, sources… (Ctrl+Shift+F)', 'findEverywhere');
+      top.append(this.el.title, this.el.back, this.el.fwd, this.el.home, this.el.findWrap, this.el.search, h('span.spacer'),
         this.el.add, this.el.undo, this.el.redo, this.el.save);
       if (!Storage.isNative) top.append(fileBtn);
       this.bindQuickFind();
@@ -183,6 +184,9 @@
         { label: 'Save as…', action: () => this.command('saveAs') },
         '-',
         { label: 'Export…', action: () => this.command('exportGedcom') },
+        '-',
+        { label: 'Find everywhere…', sub: 'Ctrl+Shift+F', action: () => this.command('findEverywhere') },
+        { label: 'Advanced search…', action: () => this.command('advancedSearch') },
         '-',
         { label: 'Find duplicate people…', action: () => this.command('duplicates') },
         { label: 'Places…', action: () => this.command('places') },
@@ -226,6 +230,7 @@
         if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); if (!modal) this.command(e.shiftKey ? 'saveAs' : 'save'); return; }
         if (modal) return;
         if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); this.command('open'); }
+        else if (ctrl && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); this.command('findEverywhere'); }
         else if (ctrl && e.key.toLowerCase() === 'f') { e.preventDefault(); (FT.Sidebar.shown() ? FT.Sidebar.search : this.el.find).focus(); }
         else if (ctrl && !inField && e.key.toLowerCase() === 'b') { e.preventDefault(); this.command('names'); }
         else if (ctrl && e.key.toLowerCase() === 'h') { e.preventDefault(); this.command('home'); }
@@ -613,6 +618,8 @@
         case 'addChild': if (this.current) this.addChildTo(this.selected); break;
         case 'addParents': if (this.current) this.addParents(this.selected); break;
         case 'mergePerson': if (this.current) this.mergePerson(this.selected); break;
+        case 'findEverywhere': if (t && (await this.finishForms())) FT.Find.everywhereDialog(this); break;
+        case 'advancedSearch': if (t && (await this.finishForms())) FT.Find.advancedDialog(this); break;
         case 'duplicates': if (t && (await this.finishForms())) FT.Tidy.duplicatesDialog(this); break;
         case 'places': if (t && (await this.finishForms())) FT.Tidy.placesDialog(this); break;
         case 'deletePerson': if (this.current) this.deletePerson(this.selected); break;
@@ -834,7 +841,7 @@
       Storage.setTitle((t && t.dirty ? '• ' : '') + title + ' — FamilyTree');
       this.el.back.disabled = this.histPos <= 0;
       this.el.fwd.disabled = this.histPos >= this.history.length - 1;
-      for (const b of [this.el.home, this.el.add, this.el.save]) b.disabled = !t;
+      for (const b of [this.el.home, this.el.search, this.el.add, this.el.save]) b.disabled = !t;
       this.el.undo.disabled = !t || !t.canUndo();
       this.el.redo.disabled = !t || !t.canRedo();
       this.el.undo.title = t && t.canUndo() ? 'Undo ' + t.undoLabel() + ' (Ctrl+Z)' : 'Undo (Ctrl+Z)';

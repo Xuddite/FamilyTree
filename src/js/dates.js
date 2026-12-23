@@ -89,11 +89,12 @@
     if (month === 0 || !y || (day !== null && (day < 1 || day > 31))) return null;
     const qual = m[1] || '', end = qual === 'AFT';
     const astro = m[6] ? 1 - y : y; // there is no year 0: 1 BCE is followed by 1 CE
-    let key = dayNumber(astro, month || (end ? 12 : 1), day || (end ? 28 : 1));
-    if (m[2]) key += Math.floor(astro / 100) - Math.floor(astro / 400) - 2; // the Julian calendar runs behind
+    const behind = m[2] ? Math.floor(astro / 100) - Math.floor(astro / 400) - 2 : 0; // the Julian calendar runs behind
+    let key = dayNumber(astro, month || (end ? 12 : 1), day || (end ? 28 : 1)) + behind;
+    const days = openEnded(qual, [dayNumber(astro, month || 1, day || 1) + behind, dayNumber(astro, month || 12, day || daysIn(month || 12, astro)) + behind]);
     if (end) key += 0.5; else if (qual === 'BEF') key -= 0.5;
     const shown = [qual ? QUAL_DISPLAY[qual] : '', simpleToDisplay({ day, month, year: y }) + (m[6] ? ' BCE' : ''), m[2] ? '(Julian)' : ''].filter(Boolean).join(' ');
-    return { text: s, shown, qual, year: m[6] ? -y : y, sortKey: key };
+    return { text: s, shown, qual, year: m[6] ? -y : y, sortKey: key, days };
   }
 
   /** A year as people write it: 1850, or "44 BCE" for -44. */
@@ -119,7 +120,7 @@
     if (!raw) return out;
 
     const other = parseOther(raw);
-    if (other) return Object.assign(out, { kind: 'other', qual: other.qual, year: other.year, sortKey: other.sortKey, text: other.text, shown: other.shown });
+    if (other) return Object.assign(out, { kind: 'other', qual: other.qual, year: other.year, sortKey: other.sortKey, days: other.days, text: other.text, shown: other.shown });
 
     // ISO yyyy-mm-dd
     let iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
@@ -206,6 +207,23 @@
   function daysIn(month, year) {
     if (month === 2) return year == null || (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0 || year < 1753)) ? 29 : 28;
     return [4, 6, 9, 11].includes(month) ? 30 : 31;
+  }
+
+  /** The days a qualifier leaves possible: before the first of them, or after the last */
+  function openEnded(qual, [first, last]) { return qual === 'BEF' ? [-Infinity, first - 1] : qual === 'AFT' ? [last + 1, Infinity] : [first, last]; }
+
+  /**
+   * The days a date could be, as [first, last] day numbers, for searching: all of 1850 for "1850", and everything up to the
+   * end of 1849 for "BEF 1850". "ABT 1850" counts as 1850 itself. null if it isn't a date, or has no year.
+   */
+  function span(input) {
+    const p = parse(input);
+    if (p.kind === 'other') return p.days;
+    const all = (d) => { const y = effectiveYear(d); return [dayNumber(y, d.month || 1, d.day || 1), dayNumber(y, d.month || 12, d.day || daysIn(d.month || 12, y))]; };
+    if ((!p.d1 && !p.d2) || [p.d1, p.d2].some(d => d && d.year == null)) return null;
+    if (p.kind === 'simple') return openEnded(p.qual, all(p.d1));
+    const a = p.d1 ? all(p.d1) : [-Infinity], b = p.d2 ? all(p.d2) : [Infinity, Infinity];
+    return p.d1 && p.d2 ? [Math.min(a[0], b[0]), Math.max(a[1], b[1])] : [a[0], b[1]];
   }
 
   function finish(out) {
@@ -418,7 +436,7 @@
     return phrase && s ? 'INT ' + s + ' (' + phrase + ')' : s;
   }
 
-  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, normalize, display, compare, sortKey, year, ageBetween, daysBetween, today, dayNumber, toGed7, fromGed7, isGed7Date };
+  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, normalize, display, compare, sortKey, span, year, ageBetween, daysBetween, today, dayNumber, toGed7, fromGed7, isGed7Date };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Dates = api; }
 })(typeof window !== 'undefined' ? window : globalThis);

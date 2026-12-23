@@ -624,6 +624,104 @@ module.exports = {
     assert.deepStrictEqual(await t.js(`[${uses}, FT.app.tree.placeUsage().get('Elmsworth, Northshire, Kingdom of Fictland')]`), [undefined, was]);
   },
 
+  async 'finding words everywhere'(t) {
+    await ready(t);
+    const before = await t.js(`JSON.stringify(FT.app.tree.data)`);
+    const look = async (text) => {
+      await t.js(`document.activeElement.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })); 0`);
+      await t.until(`document.querySelector('.find-dialog')`);
+      await t.type('.find-dialog input', text);
+      await t.until(`[...document.querySelectorAll('.find-dialog mark, .find-dialog .item')].length && FT.app.findText === ${JSON.stringify(text)}`);
+    };
+    const groups = `[...document.querySelectorAll('.find-out section')].map(x => x.dataset.group)`;
+
+    // A note: go to the person, with the note pointed out
+    await look('kept bees');
+    assert.deepStrictEqual(await t.js(groups), ['notes']);
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.find-dialog mark')].map(x => x.textContent)`), ['Kept', 'bees']);
+    await t.key('ArrowDown');
+    await t.key('Enter');
+    const first = `FT.app.tree.people().find(p => (p.tags || []).includes('Test: in the tree twice, first record')).id`;
+    assert.deepStrictEqual(await t.js(`[FT.app.view, FT.app.current === ${first}, document.querySelector('.found-here').textContent.includes('Kept bees'), !!document.querySelector('.overlay')]`), ['individual', true, true, false]);
+
+    // Several kinds at once, a few of each, and all of them when asked
+    await look('fictland');
+    assert.ok((await t.js(groups)).includes('places') && (await t.js(groups)).includes('sources'));
+    const places = `document.querySelectorAll('[data-group=places] .item').length`, few = await t.js(places);
+    assert.strictEqual(few, 6);
+    await t.js(`document.querySelector('[data-group=places] button').click(); 0`);
+    assert.ok(await t.js(places) > few);
+    assert.ok(await t.js(`document.activeElement === document.querySelectorAll('[data-group=places] .item')[6]`));
+
+    // A place opens in the Places window
+    const place = await t.js(`{ const x = document.querySelector('[data-group=places] .item'); x.click(); x.firstChild.textContent }`);
+    assert.deepStrictEqual(await t.js(`[document.querySelectorAll('.overlay').length, document.querySelector('.places-dialog tr.sel').dataset.place]`), [1, place]);
+    await t.key('Escape');
+
+    // A source, even if the list of sources was filtered to something else
+    await t.js(`FT.app.sourceFind = 'zzz'; 0`);
+    await look('microfilm');
+    await t.key('Enter');
+    assert.deepStrictEqual(await t.js(`[FT.app.view, document.querySelector('.src-listing tr.sel').dataset.id]`), ['sources', 'S2']);
+
+    // What was taken from a source, and a person by name
+    await look('p. 40');
+    await t.js(`document.querySelector('[data-group=sources] .item').click(); 0`);
+    assert.ok(await t.js(`document.querySelector('.src-use.found-here').textContent.includes('p. 40')`));
+    await look('Edith Hartley');
+    await t.js(`document.querySelector('[data-group=people] .item').click(); 0`);
+    assert.strictEqual(await t.js(`FT.app.current`), 'I1');
+
+    // Everything in the tree can be gone to without a mistake
+    const failed = await t.js(`{ const bad = [], t = FT.app.tree, err = console.error; console.error = (e) => bad.push(String(e));
+      const words = new Set(FT.Search.index(t).filter(x => x.group !== 'places').map(x => x.text.split(/\\s+/).slice(0, 4).join(' ')));
+      for (const w of [...words].slice(0, 150)) { FT.app.findText = w; FT.Find.everywhereDialog(FT.app); const x = document.querySelector('.find-dialog .item'); if (!x) { bad.push('not found: ' + w); } else x.click(); document.querySelectorAll('.overlay header .x').forEach(b => b.click()); }
+      console.error = err; bad }`);
+    assert.deepStrictEqual(failed, []);
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
+  },
+
+  async 'advanced search'(t) {
+    await ready(t);
+    const count = `document.querySelector('.adv-result h4').textContent`, rows = `[...document.querySelectorAll('.adv-row')]`;
+    const set = (row, box, value) => t.js(`{ const x = ${rows}[${row}].querySelectorAll('select, input')[${box}]; x.value = ${JSON.stringify(value)}; x.dispatchEvent(new Event(x.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); 0 }`);
+    const want = await t.js(`FT.Search.people(FT.app.tree, { all: true, conds: [{ field: 'birthDate', op: 'before', a: '1850' }, { field: 'deathDate', op: 'blank' }] }).map(p => p.id).sort()`);
+    await t.js(`FT.app.command('advancedSearch'); 0`);
+    await t.until(`document.querySelector('.adv-dialog')`);
+    assert.match(await t.js(count), /Fill in a condition/);
+
+    // Born before 1850, and no death date
+    await set(0, 0, 'birthDate');
+    await set(0, 2, '5/10/1849');
+    await t.until(`/Check the date/.test(${count})`);
+    assert.match(await t.js(`document.querySelector('.adv-problem').textContent`), /year or a date/);
+    await set(0, 2, '1850');
+    await t.click('+ Add a condition');
+    await set(1, 0, 'deathDate');
+    await set(1, 1, 'blank');
+    await t.until(`${count} === '${want.length} people found'`);
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.adv-result tbody tr')].map(x => x.dataset.pid).sort()`), want);
+
+    // The same people in the Name List, until it is taken off
+    await t.click('Show in Name List');
+    const listed = `[...document.querySelectorAll('#main .nl-wrap tbody tr')].length`;
+    assert.deepStrictEqual(await t.js(`[FT.app.view, ${listed}, document.querySelector('.nl-adv span').textContent]`), ['namelist', want.length, 'Advanced search: Birth date is before 1850, and Death date is blank']);
+    await t.click('Remove');
+    assert.strictEqual(await t.js(listed), await t.js(`FT.app.tree.count`));
+
+    // It is still there next time; clicking someone goes to them
+    await t.js(`FT.app.setView('family'); FT.app.command('advancedSearch'); 0`);
+    await t.until(`${count} === '${want.length} people found'`);
+    const pid = await t.js(`{ const x = document.querySelector('.adv-result tbody tr'); x.click(); x.dataset.pid }`);
+    assert.deepStrictEqual(await t.js(`[FT.app.current, FT.app.view, !!document.querySelector('.overlay')]`), [pid, 'family', false]);
+
+    // A kept search this version can't use doesn't stop it, and Start again empties it
+    await t.js(`FT.app.viewState.search = { conds: [{ field: 'gone', op: 'is' }, { field: 'sex', op: 'is', a: 'X' }, null] }; FT.app.command('advancedSearch'); 0`);
+    await t.until(`/2 people found/.test(${count})`);
+    await t.click('Start again');
+    assert.deepStrictEqual(await t.js(`[${rows}.length, /Fill in/.test(${count}), FT.app.tree.dirty]`), [1, true, false]);
+  },
+
   async 'the life summary under the list'(t) {
     await ready(t);
     const text = `document.querySelector('.sb-sum-body').textContent`;

@@ -1,6 +1,6 @@
 /* views/namelist.js — everyone in a table. Click any column heading to sort by it
  * (dates sort in true date order); shift-click adds a second sort. Filters by name,
- * soundex, years, place and sex. */
+ * soundex, years, place and sex, or by an advanced search. */
 (function (root) {
   'use strict';
   const FT = root.FT;
@@ -232,9 +232,11 @@
     const sx = f.soundex && words.length ? words.map(soundex) : null;
     const from = parseInt(f.from, 10), to = parseInt(f.to, 10);
     const placeQ = fold(f.place);
+    const adv = f.adv && FT.Search.prepare(t, f.adv); // from the Advanced search window
     const shown = rows.filter(r => {
       const p = r.p;
       if (f.sex && p.sex !== f.sex) return false;
+      if (adv && !adv.test(p)) return false;
       if (f.letter && fold(t.primaryName(p).surname).charAt(0).toUpperCase() !== f.letter) return false;
       if (words.length) {
         if (sx) {
@@ -323,7 +325,11 @@
       placeIn,
       h('select', { onchange: (e) => { f.sex = e.target.value; save(); } },
         [['', 'Any sex'], ['M', 'Male'], ['F', 'Female'], ['X', 'Intersex / other'], ['U', 'Unknown']].map(([v, l]) => h('option', { value: v, selected: f.sex === v }, l))),
-      (f.text || f.from || f.to || f.place || f.sex || f.letter) ? h('button.btn.small', { onclick: () => { st.f = null; state(app); save(); } }, 'Clear filters') : null));
+      h('button.btn.small', { title: 'Find people by several conditions at once', onclick: () => FT.Find.advancedDialog(app, f.adv) }, 'Advanced search…'),
+      (f.text || f.from || f.to || f.place || f.sex || f.letter || f.adv) ? h('button.btn.small', { onclick: () => { st.f = null; state(app); save(); } }, 'Clear filters') : null));
+
+    if (f.adv) el.appendChild(h('div.nl-adv', h('span', h('b', 'Advanced search: '), FT.Search.describe(f.adv) + (f.adv.maybe ? ' (with uncertain dates that might fit)' : '')),
+      h('button.btn.small', { title: 'Take the advanced search off the list', onclick: () => { delete f.adv; save(); } }, 'Remove')));
 
     // ---- table
     const sortIdx = (col) => st.sort.findIndex(s => s.col === col);
@@ -584,5 +590,14 @@
     tr.classList.add('found');
   }
 
-  FT.Views.namelist = { label: 'Name List', icon: '☰', render, reveal };
+  /** Show only the people an advanced search finds. The other filters are cleared, so it is exactly them. */
+  function showSearch(app, query) {
+    state(app).f = null;
+    state(app).f.adv = query;
+    app.saveViewState();
+    app._nlScroll = 0;
+    app.setView('namelist');
+  }
+
+  FT.Views.namelist = { label: 'Name List', icon: '☰', render, reveal, showSearch };
 })(window);

@@ -215,6 +215,8 @@
     d.el.classList.add('places-dialog');
     d.body.append(h('div.src-cols', h('div.src-listing', find, h('label', only, onlyText), h('div.nl-wrap', h('table.grid', h('thead', h('tr', h('th', 'Place'), h('th', { style: { textAlign: 'right' } }, 'Used'))), body))), side));
     refresh();
+    const at = start && body.querySelector('tr.sel');
+    if (at) at.scrollIntoView({ block: 'center' });
     setTimeout(() => find.focus(), 0);
   }
 

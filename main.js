@@ -341,6 +341,9 @@ function buildMenu() {
       ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }, { role: 'reload' }]),
     ] },
     { label: '&Tools', submenu: [
+      { label: 'Find everywhere…', accelerator: 'CmdOrCtrl+Shift+F', click: () => send('findEverywhere') },
+      { label: 'Advanced search…', click: () => send('advancedSearch') },
+      { type: 'separator' },
       { label: 'Find duplicate people…', click: () => send('duplicates') },
       { label: 'Places…', click: () => send('places') },
     ] },
