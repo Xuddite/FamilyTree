@@ -69,23 +69,7 @@
 
     // ---- Events, in date order, with age at each
     const b = t.birth(p);
-    const evs = p.events.map((e, i) => ({ e, i, own: true, ref: { owner: pid, part: 'event', index: i } }));
-    // Include marriages/divorces from their families
-    for (const sf of t.spouseFamilies(pid)) {
-      sf.family.events.forEach((e, i) => evs.push({ e, fam: sf, own: false, ref: { owner: sf.fam, part: 'event', index: i } }));
-    }
-    const bKey = b ? Dates.sortKey(FT.sortDate(b)) : null;
-    const dEv = t.event(p, 'DEAT'), dKey = dEv ? Dates.sortKey(FT.sortDate(dEv)) : null;
-    const keyOf = (e) => {
-      const k = Dates.sortKey(FT.sortDate(e));
-      if (k != null) return k;
-      if (['BIRT', 'CHR', 'BAPM'].includes(e.type) && bKey != null) return bKey + 0.001;
-      if (['DEAT', 'BURI', 'CREM'].includes(e.type) && dKey != null) return dKey + 0.001;
-      if (e.type === 'BIRT') return -Infinity;
-      return Infinity;
-    };
-    evs.forEach(x => { x.k = keyOf(x.e); });
-    evs.sort((a, b2) => (a.k === b2.k ? 0 : a.k < b2.k ? -1 : 1) || (a.own === b2.own ? (a.i || 0) - (b2.i || 0) : a.own ? -1 : 1));
+    const evs = FT.V.lifeEvents(t, pid);
     left.appendChild(h('div.panel', h('h3', 'Events', editBtn('events')),
       evs.length ? h('table.grid', { style: { border: 0 } }, h('tbody', evs.map(({ e, fam, ref }) => h('tr',
         h('td', { style: { fontWeight: 500 } }, FT.eventLabel(e), e.private || (fam && fam.family.private) ? [' ', h('span.tagpill', 'private')] : null),

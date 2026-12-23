@@ -1,4 +1,5 @@
-/* sidebar.js — the list of people beside every view: everyone, those looked at recently, or bookmarks.
+/* sidebar.js — the list of people beside every view: everyone, those looked at recently, or bookmarks,
+ * with a short summary of the highlighted person's life under it.
  * Drag its edge to make it wider or narrower; the "Names" button hides it. */
 (function (root) {
   'use strict';
@@ -11,7 +12,7 @@
   const EMPTY = { all: 'Nobody matches.', recent: 'People you look at are listed here.', bookmarks: 'Right-click a name and choose Bookmark.' };
 
   const sb = {
-    st: { w: START_W, hidden: false, list: 'all' },
+    st: { w: START_W, hidden: false, list: 'all', summary: true },
     drawn: null, // what the list was last drawn from
 
     build(app) {
@@ -37,7 +38,7 @@
         title: 'Drag to change the width · double-click for the standard width',
         onmousedown: (e) => this.drag(e), ondblclick: () => this.setWidth(START_W, true),
         onkeydown: (e) => { const by = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (by) { e.preventDefault(); this.setWidth(this.width() + by, true); } } });
-      this.el.append(grip, h('div.sb-lists', this.tabs), this.search, h('div.sb-head', h('span', 'Name'), h('span', 'Born'), h('span', 'Died')), this.list);
+      this.el.append(grip, h('div.sb-lists', this.tabs), this.search, h('div.sb-head', h('span', 'Name'), h('span', 'Born'), h('span', 'Died')), this.list, this.buildSummary());
       this.setWidth(this.st.w);
     },
 
@@ -73,7 +74,54 @@
     render() {
       document.body.classList.toggle('no-side', !this.shown());
       this.fit();
-      if (this.shown()) this.draw();
+      if (this.shown()) { this.draw(); this.drawSummary(); }
+    },
+
+    // ---------- life summary ----------
+    buildSummary() {
+      this.sumBody = h('div.sb-sum-body', { id: 'sb-sum' });
+      this.sumMark = h('span', { 'aria-hidden': 'true' });
+      this.sumHead = h('button.sb-sum-head', { 'aria-controls': 'sb-sum', title: 'Show or hide the summary of the highlighted person',
+        onclick: () => { this.st.summary = !this.st.summary; this.save(); this.drawSummary(); } }, 'Life summary', this.sumMark);
+      return this.sum = h('div.sb-sum', this.sumHead, this.sumBody);
+    },
+
+    /** About whoever is highlighted. It always has the same height, so the list above doesn't move. */
+    drawSummary() {
+      if (!this.shown()) return;
+      const app = this.app, p = app.tree.person(app.selected), open = this.st.summary;
+      this.sum.classList.toggle('open', open);
+      this.sumHead.setAttribute('aria-expanded', String(open));
+      this.sumMark.textContent = open ? '▾' : '▴';
+      if (!open || !p) { clear(this.sumBody); this.sumFor = null; return; }
+      const top = this.sumFor === p.id ? this.sumBody.scrollTop : 0;
+      clear(this.sumBody).append(...this.summary(p));
+      this.sumBody.scrollTop = top;
+      this.sumFor = p.id;
+    },
+
+    summary(p) {
+      const app = this.app, t = app.tree;
+      const view = app.view === 'sources' ? 'individual' : undefined; // the list of sources isn't about a person
+      const link = (x, opts) => FT.UI.personLink(app, x, Object.assign({ view, sex: false, star: false, years: false }, opts));
+      const row = (label, ...what) => h('tr', h('th', label), h('td', what));
+      const count = (n, one, many) => (n ? n + ' ' + (n === 1 ? one : many || one + 's') : '');
+      const events = FT.V.lifeEvents(t, p.id).map(({ e, fam }) => row(FT.eventLabel(e),
+        FT.happened(e) ? FT.V.eventText(e) : h('span.muted', 'not confirmed'), fam && fam.spouse ? h('span.muted', ' · with ' + t.displayName(fam.spouse)) : null));
+      const pf = t.parentSets(p.id)[0], sibs = t.siblingList(p.id).length;
+      const family = [
+        ...(pf ? [pf.father, pf.mother] : []).filter(Boolean).map(x => row(t.parentLabel(x), link(x))),
+        ...t.spouseFamilies(p.id).map(sf => {
+          const kids = t.children(sf.fam).filter(c => !t.addedParents(c.id, p.id).some(a => a.fam === sf.fam)).length; // (not again under a step-parent)
+          return row(sf.family.notMarried ? 'Partner' : t.spouseLabel(sf.spouse), link(sf.spouse, { blank: 'unknown' }), kids ? h('span.muted', ' · ' + count(kids, 'child', 'children')) : null);
+        }),
+        sibs ? row('Siblings', String(sibs)) : null,
+      ].filter(Boolean);
+      const more = [count(p.notes.length, 'note'), count(FT.Sources.count(t, p.id), 'source'), count(t.photos(p).length, 'photo')].filter(Boolean).join(' · ');
+      return [h('div.sb-sum-name', link(p, { view: 'individual', years: true })),
+        h('div.muted', more || 'No notes or sources.'),
+        events.length ? h('table.facts', events) : h('div.muted', 'No events recorded.'),
+        family.length ? h('table.facts', family) : h('div.muted', 'No family recorded.')];
     },
 
     draw() {

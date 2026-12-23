@@ -347,6 +347,10 @@
 1 BIRT
 2 DATE 24 JUL 1871
 2 PLAC New Elmsworth, Maple Province, Newland
+2 SOUR @S2@
+3 PAGE Baptisms 1871, entry 7
+3 QUAY 2
+3 OBJE @M7@
 1 BAPM
 2 DATE 1871
 2 PLAC New Elmsworth, Maple Province, Newland
@@ -359,6 +363,7 @@
 1 FAMC @F7@
 1 FAMS @F88@
 1 UID bbf48d4d-6685-4d86-a4e1-344cfd9a0bee
+1 _TAG Test: a picture on one use of a source, which is in the list twice
 1 CHAN
 2 DATE 1 JAN 2026
 3 TIME 12:00:00Z
@@ -7673,6 +7678,13 @@
 1 CHAN
 2 DATE 1 JAN 2026
 3 TIME 12:00:00Z
+0 @M7@ OBJE
+1 FILE data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAAkAQAAAABqU8PzAAAAdUlEQVR42t3QsQmAMBAF0NvTwgEkZABxpGCVS2XGiOBBHEDEzkLQLzGV1hbi737xjuMT7qHfdamrRnXWcz+IgDA3pmMfopSVXkCwKx/DWGiljXMghO0SrXXcy+VVFqMUU/K79RyzaEHgNWzpVhLu/f+f+di+J/p47u5KdSySAAAAAElFTkSuQmCC
+2 FORM image/png
+2 TITL Entry 7 of the register
+1 CHAN
+2 DATE 1 JAN 2026
+3 TIME 12:00:00Z
 0 @N1@ SNOTE Shared note used by two people
 1 CONT with a second line
 0 @S1@ SOUR
@@ -7685,9 +7697,18 @@
 1 REPO @R1@
 2 CALN 123-A
 3 MEDI BOOK
+0 @S2@ SOUR
+1 TITL Parish Register of Elmsworth
+1 PUBL Microfilm, 1971
+1 TEXT A register, filmed.
+1 REPO @R2@
+2 CALN Film 9
+1 NOTE The same register as the other one, from another file
 0 @R1@ REPO
 1 NAME Fictland Record Office
 1 ADDR 2 Example Street, Elmsworth
+0 @R2@ REPO
+1 NAME Fictland Record Office
 0 @U1@ SUBM
 1 NAME Test Submitter
 0 TRLR

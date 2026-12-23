@@ -138,9 +138,9 @@
   /**
    * A SOUR line under a person, name or event -> a citation, or null if it doesn't point at a source in this file.
    * Anything it holds that the program has no box for stays in its `extra`.
-   * readDate: turns a DATE line into { date, phrase }. own: { isNote, noteText } for notes with details of their own, and refnTag, this file's tag for our reference number (GEDCOM 7).
+   * readDate: turns a DATE line into { date, phrase }. photo: turns an OBJE line into a link { id, extra }, or null. own: { isNote, noteText } for notes with details of their own, and refnTag, this file's tag for our reference number (GEDCOM 7).
    */
-  function readCitation(node, sMap, readDate, own) {
+  function readCitation(node, sMap, readDate, photo, own) {
     const id = sMap.get(node.value.trim());
     if (!id) return null;
     const c = { source: id }, used = new Set();
@@ -165,6 +165,8 @@
     }
     if (!c.text) take('TEXT', 'text');
     if (c.quality) c.quality = c.quality.trim();
+    const pictures = node.children.filter(x => x.tag === 'OBJE').map(x => [x, photo(x)]).filter(x => x[1]);
+    if (pictures.length) { c.media = pictures.map(x => x[1]); for (const [x] of pictures) used.add(x); }
     const extra = node.children.filter(x => !used.has(x));
     if (extra.length) c.extra = extra.flatMap(x => nodeToLines(x, node.level + 1));
     return c;
@@ -338,7 +340,7 @@
       for (const c of node.children) {
         if (c.tag !== 'SOUR') continue;
         writtenOut(c);
-        const x = readCitation(c, sMap, (d) => Dates.from551(d.value));
+        const x = readCitation(c, sMap, (d) => Dates.from551(d.value), mediaLink);
         if (x) { used.add(c); thing.citations = (thing.citations || []).concat(x); }
       }
       return used;
@@ -361,7 +363,7 @@
       data.media[id] = m;
       if (m.file) byFile.set(m.file, m);
     }
-    /** One OBJE under a person or family -> a link { id, extra } (or null) */
+    /** One OBJE under a person, family or citation -> a link { id, extra } (or null) */
     function mediaLink(node) {
       if (node.value && mMap.has(node.value.trim())) {
         const l = { id: mMap.get(node.value.trim()) };

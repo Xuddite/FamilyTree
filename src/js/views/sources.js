@@ -169,6 +169,7 @@
     let given = ''; // the quality filled in from the chosen source, until someone picks another
     const text = bigBox(opts.note ? opts.note.text : c.text, 'Copy the words that matter here', opts.note ? 6 : 3);
     const note = bigBox(c.note, 'Your own remarks about this evidence', 2);
+    const pictures = pictureBox(app, c.media);
     const rest = opts.note ? bigBox('', 'Leave empty to take the whole note out of the notes', 2) : null;
 
     // ---- choosing the source: type to search, or describe a new one
@@ -190,6 +191,7 @@
       page.value = last.page || ''; refn.value = last.refn || ''; date.value = Dates.display(last.date || ''); quality.value = last.quality || '';
       if (!opts.note) text.value = last.text || '';
       note.value = last.note || '';
+      pictures.set(app.lastPictures || []);
     };
     const drawPick = () => {
       clear(pickWrap);
@@ -214,25 +216,139 @@
       const when = Dates.normalize(date.value);
       const out = Object.assign({}, c, { source: chosen && chosen.id, page: v(page), refn: v(refn), date: when, quality: quality.value, text: v(text), note: v(note) });
       if (when !== Dates.normalize(c.date || '')) delete out.datePhrase;
-      return { cite: out, to: +target.value, fields: chosen && chosen.fields, rest: rest ? v(rest) : '' };
+      return { cite: out, to: +target.value, fields: chosen && chosen.fields, rest: rest ? v(rest) : '', pictures: pictures.list() };
     };
     formDialog(app, {
       title: opts.note ? 'Move this note into a source' : changing ? 'Edit source details' : 'Add a source for ' + t.ownerName(pid),
       what: 'this source', okLabel: opts.note ? 'Move to source' : changing ? 'Save' : 'Add source', focus: chosen ? page : find,
       body: [row('Evidence for', target), h('div.src-row', h('span.lab', 'Source'), pickWrap),
         h('div.src-two', row('Volume / page / film number', page), row('Reference', refn)), h('div.src-two', row('Entry date', date), row('Quality', quality)),
-        row(opts.note ? 'Actual text (from the note)' : 'Actual text', text), row('Comments', note), rest ? row('Keep in the notes', rest) : null].filter(Boolean),
+        row(opts.note ? 'Actual text (from the note)' : 'Actual text', text), row('Comments', note),
+        h('div.src-row', h('span.lab', 'Pictures of this entry'), pictures.el), rest ? row('Keep in the notes', rest) : null].filter(Boolean),
       read,
-      save: ({ cite, to, fields, rest: keep }) => {
+      save: ({ cite, to, fields, rest: keep, pictures: pics }) => {
         if (!chosen) { toast('Choose a source, or add a new one', true); find.focus(); return false; }
         const ref = parts[to].ref;
         t.change(opts.note ? 'Move note to a source' : changing ? 'Edit source details' : 'Add source', () => {
           if (fields) cite.source = t.addSource(fields);
-          if (changing) t.updateCitation(opts.ref, opts.index, cite, ref); else t.addCitation(ref, cite);
+          if (changing) t.updateCitation(opts.ref, opts.index, cite, ref, pics); else t.addCitation(ref, cite, pics);
           if (opts.note) opts.note.put(keep);
         });
-        const { extra, ...plain } = cite;
+        const { extra, media, ...plain } = cite;
         app.lastCitation = plain;
+        app.lastPictures = pictures.files();
+      },
+    });
+  }
+
+  /** The pictures in the form for one use of a source. Nothing in the tree changes until the form is saved.
+   * list(): for tree.addCitation; files(): the same as plain files, to use again elsewhere. */
+  function pictureBox(app, links) {
+    const t = app.tree;
+    let pics = (links || []).filter(l => t.data.media[l.id]).map(l => ({ id: l.id, extra: l.extra }));
+    const rec = (x) => (x.id ? t.data.media[x.id] : x), el = h('div');
+    const draw = () => clear(el).append(
+      ...(pics.length ? [h('div.photo-grid', pics.map(x => h('div.photo-tile.src-pic', FT.V.photoImg(app, rec(x), 'thumb'),
+        h('div.photo-cap', rec(x).title || FT.MediaFiles.name(rec(x).file)),
+        h('button.src-pic-off', { type: 'button', title: 'Take this picture off', 'aria-label': 'Take this picture off', onclick: () => { pics = pics.filter(y => y !== x); draw(); } }, '×'))))] : []),
+      h('button.btn.small', { type: 'button', onclick: async () => {
+        const files = await app.pickPictures();
+        if (files) { pics = pics.concat(files.filter(f => !pics.some(x => rec(x).file === f.file))); draw(); }
+      } }, '+ Add picture…'), h('span.muted', ' Such as the one line of a register. A scan of the whole source goes with the source itself.'));
+    draw();
+    return { el, set: (files) => { pics = files.slice(); draw(); }, list: () => pics, files: () => pics.map(rec).map(({ file, form, title }) => ({ file, form, title })) };
+  }
+
+  // ---------------- copying to several things at once ----------------
+  /** Choose what else a source is evidence for: anything about this person, their close family, or someone else. */
+  function copyForm(app, pid, ref, index) {
+    const t = app.tree, c = t.citedPart(ref).citations[index], key = (r) => [r.owner, r.part, r.index].join(':');
+    const seen = new Set([key(ref)]), people = [], boxes = [], groups = h('div');
+    const addGroup = (id, what, open) => {
+      if (people.includes(id)) return null;
+      people.push(id);
+      const parts = partsFor(t, id).filter(x => !seen.has(key(x.ref))); // a marriage is listed once, not for both of them
+      const rows = parts.map(x => {
+        seen.add(key(x.ref));
+        const has = t.hasCitation(x.ref, c), other = !has && (x.part.citations || []).some(y => y.source === c.source);
+        const box = h('input', { type: 'checkbox', checked: has, disabled: has });
+        if (!has) boxes.push({ box, ref: x.ref });
+        return h('label.src-copy-row' + (has ? '.muted' : ''), box, h('span', x.label, has || other ? h('span.muted', has ? ' · already has this' : ' · has this source, with other details') : null));
+      });
+      const group = h('details.src-copy', { open: !!open }, h('summary', h('b', t.displayName(id)), h('span.muted', [' ', t.lifespan(id), what ? ' · ' + what : ''].join(''))), rows.length ? rows : h('div.muted', 'Nothing else to choose.'));
+      groups.appendChild(group);
+      return group;
+    };
+    addGroup(pid, '', true);
+    for (const pf of t.parentSets(pid)) for (const x of [pf.father, pf.mother]) if (x) addGroup(x.id, t.parentLabel(x).toLowerCase());
+    for (const sf of t.spouseFamilies(pid)) if (sf.spouse) addGroup(sf.spouse.id, sf.family.notMarried ? 'partner' : t.spouseLabel(sf.spouse).toLowerCase());
+    for (const x of t.allChildren(pid)) addGroup(x.id, x.sex === 'M' ? 'son' : x.sex === 'F' ? 'daughter' : 'child');
+    const someone = h('button.btn.small', { type: 'button', onclick: async () => {
+      const r = await FT.UI.pickPerson(app, { title: 'Copy to someone else', allowNew: false, exclude: people });
+      const group = r && r.id && addGroup(r.id, '', true);
+      if (group) { group.scrollIntoView({ block: 'nearest' }); group.querySelector('summary').focus(); }
+    } }, '+ Someone else…');
+    formDialog(app, {
+      title: 'Copy this source to…', what: 'what you ticked', okLabel: 'Copy',
+      body: [h('div.src-chosen', h('span', footnote(t, t.source(c.source), c.page))),
+        h('p.muted', 'Tick everything this is also evidence for. The page, text, comments and pictures are copied too, and each copy can be changed afterwards.'), groups, someone],
+      read: () => boxes.filter(x => x.box.checked).map(x => x.ref),
+      save: (refs) => {
+        if (!refs.length) { toast('Tick at least one thing to copy it to', true); return false; }
+        const n = t.copyCitation(ref, index, refs);
+        toast('Copied to ' + n + (n === 1 ? ' place' : ' places') + ' — Ctrl+Z to undo');
+      },
+    });
+  }
+
+  // ---------------- merging two that are the same ----------------
+  /** How alike two sources look, from 0 to 1, by the words in their titles and authors. */
+  function likeness(a, b) {
+    const words = (s) => new Set(FT.UI.fold([s.title || s.abbr, s.author].filter(Boolean).join(' ')).split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+    const x = words(a), y = words(b), both = [...x].filter(w => y.has(w)).length;
+    return both ? both / (x.size + y.size - both) : 0;
+  }
+
+  /** Merge another source into this one: choose it, then choose what to keep where the two differ. */
+  function mergeForm(app, sid) {
+    const t = app.tree, s = t.source(sid), uses = t.sourceUses(), used = (id) => (uses.get(id) || []).length;
+    const times = (n) => (n ? 'used in ' + n + (n === 1 ? ' place' : ' places') : 'not used');
+    let other = null, choices = {};
+    const others = t.sources().filter(x => x.id !== sid).map(x => ({ x, like: likeness(s, x) })).sort((a, b) => b.like - a.like).map(o => o.x);
+    const find = h('input.f', { type: 'search', placeholder: 'Type part of the title or author…' });
+    const list = h('div.picker-list'), area = h('div');
+    const same = (x) => FT.UI.fold(t.sourceTitle(x)).trim() === FT.UI.fold(t.sourceTitle(s)).trim();
+    const drawList = () => {
+      const hits = new Set(searchSources(t, find.value).map(x => x.id)), found = others.filter(x => hits.has(x.id));
+      clear(list).append(...found.slice(0, 50).map(x => h('div.item', { ...FT.UI.act(() => choose(x.id)) }, h('span', footnote(t, x), same(x) ? h('span.tagpill', 'same title') : null), h('span.sub', times(used(x.id))))));
+      if (!found.length) list.appendChild(h('div.item.muted', 'No other source matches.'));
+    };
+    find.addEventListener('input', drawList);
+    const shown = (key, v) => (key === 'quality' ? QUALITY[+v][1].slice(4) : v);
+    const draw = () => {
+      if (!other) { clear(area).append(h('div.src-row', h('span.lab', 'Which source is the same as this one? The most alike come first.'), find, list)); drawList(); return; }
+      const diffs = t.sourceDifferences(sid, other), n = used(other);
+      const option = (d, value, text) => h('label.src-option', h('input', { type: 'radio', name: 'merge-' + d.key, checked: choices[d.key] === value, onchange: () => { choices[d.key] = value; } }), h('span', text));
+      for (const d of diffs) if (!choices[d.key]) choices[d.key] = d.both ? 'both' : 'a';
+      clear(area).append(
+        h('div.src-row', h('span.lab', 'Merge into it, and then remove'), h('div.src-chosen', h('span', footnote(t, t.source(other)), h('span.muted', ' · ' + times(n))),
+          h('button.btn.small', { type: 'button', onclick: () => { other = null; choices = {}; draw(); find.focus(); } }, 'Change…'))),
+        diffs.length ? h('p', 'They differ here. Choose what to keep:') : h('p', 'They say nothing different, so there is nothing to choose.'),
+        ...diffs.map(d => h('fieldset.src-diff', { 'data-key': d.key }, h('legend', d.label), option(d, 'a', shown(d.key, d.a)), option(d, 'b', shown(d.key, d.b)), d.both ? option(d, 'both', h('i', 'Keep both')) : null)),
+        h('p.muted', 'Comments and pictures from both are kept, and so is anything only one of them has.' + (n ? ` The ${n === 1 ? 'place' : n + ' places'} it is used will use the merged source.` : '')));
+    };
+    const choose = (id) => { other = id; choices = {}; draw(); area.querySelector('input, button').focus(); };
+    draw();
+    formDialog(app, {
+      title: 'Merge two sources', what: 'this merge', okLabel: 'Merge', focus: find,
+      body: [h('div.src-row', h('span.lab', 'Keep'), h('div.src-chosen', h('span', footnote(t, s), h('span.muted', ' · ' + times(used(sid)))))), area],
+      read: () => ({ other, choices: Object.assign({}, choices) }),
+      save: () => {
+        if (!other) { toast('Choose the source to merge', true); find.focus(); return false; }
+        if (app.lastCitation && app.lastCitation.source === other) app.lastCitation.source = sid;
+        app.sourceShown = sid;
+        t.mergeSources(sid, other, choices);
+        toast('Sources merged — Ctrl+Z to undo');
       },
     });
   }
@@ -263,8 +379,11 @@
         h('div', h('b', label), ' — ', footnote(t, t.source(c.source), [c.page, c.refn && 'ref. ' + c.refn].filter(Boolean).join(', ')), c.quality ? h('span.tagpill', QUALITY_SHORT[c.quality]) : null),
         c.text ? h('div.notes-text.src-text', c.text) : null,
         c.note ? h('div.notes-text.muted', c.note) : null,
+        t.photos(c).length ? h('div.photo-grid.src-pics', t.photos(c).map(ph => h('button.photo-tile', { title: ph.rec.title || FT.MediaFiles.name(ph.rec.file), onclick: () => app.viewPhoto({ ref, index }, ph.id) },
+          FT.V.photoImg(app, ph.rec, 'thumb'), h('div.photo-cap', ph.rec.title || '')))) : null,
         h('div.src-tools',
           h('button.btn.small', { onclick: () => citeForm(app, pid, { ref, index }) }, 'Edit…'), ' ',
+          h('button.btn.small', { title: 'Use it for other events and people too, with the same details', onclick: () => copyForm(app, pid, ref, index) }, 'Copy to…'), ' ',
           h('button.btn.small', { onclick: () => open(app, c.source) }, 'See source'), ' ',
           h('button.btn.small', { title: 'Take this source off. The source itself stays in the list.', onclick: () => { t.removeCitation(ref, index); toast('Source taken off — Ctrl+Z to undo'); } }, 'Remove'))))
         : h('div.muted', 'No sources yet. Add where you found this information, so it can be checked later.'));
@@ -334,7 +453,9 @@
       return h('span', pair.map((id, i) => [i ? ' & ' : '', personLink(app, id, { view: 'individual', years: false })]));
     };
     return [h('div.panel',
-      h('h3', 'Source', h('button.btn.small', { onclick: () => editSource(app, s.id) }, 'Edit…'), h('button.btn.small.danger', { style: { marginLeft: '6px' }, onclick: async () => {
+      h('h3', 'Source', h('button.btn.small', { onclick: () => editSource(app, s.id) }, 'Edit…'),
+        Object.keys(t.data.sources).length > 1 ? h('button.btn.small', { style: { marginLeft: '6px' }, title: 'If another source in the list is the same one, make the two into one', onclick: () => mergeForm(app, s.id) }, 'Merge…') : null,
+        h('button.btn.small.danger', { style: { marginLeft: '6px' }, onclick: async () => {
         const n = used.length;
         if (await FT.UI.confirm('Delete source', `Delete "${t.sourceTitle(s)}"?` + (n ? `\n\nIt is used in ${n} place${n > 1 ? 's' : ''}, and will be taken off ${n > 1 ? 'all of them' : 'it'}, with anything you copied from it there.` : '') + '\n\nYou can undo this with Ctrl+Z.', 'Delete', true)) t.deleteSource(s.id);
       } }, 'Delete…')),
@@ -345,9 +466,9 @@
       photos.length ? h('div.photo-grid', photos.map(ph => h('button.photo-tile', { title: ph.rec.title || FT.MediaFiles.name(ph.rec.file), onclick: () => app.viewPhoto(s.id, ph.id) }, FT.V.photoImg(app, ph.rec, 'thumb'), h('div.photo-cap', ph.rec.title || ''))))
         : h('div.muted', 'No scans or photos yet.')),
     h('div.panel', h('h3', 'Used for (' + used.length + ')'),
-      used.length ? used.map(u => h('div.rel', owner(u), h('span.muted', ' · ' + u.label + (u.citation.page ? ', ' + u.citation.page : '')))) : h('div.muted', 'Not used for anyone yet. Add it from someone\'s Individual page.'))];
+      used.length ? used.map(u => h('div.rel', owner(u), h('span.muted', ' · ' + u.label + (u.citation.page ? ', ' + u.citation.page : '') + (t.photos(u.citation).length ? ', with a picture' : '')))) : h('div.muted', 'Not used for anyone yet. Add it from someone\'s Individual page.'))];
   }
 
-  FT.Sources = { panel, mark, moveNote, citeForm, open };
+  FT.Sources = { panel, mark, moveNote, citeForm, open, count: (t, pid) => usesFor(t, pid).length };
   FT.Views.sources = { label: 'Sources', icon: '📖', render };
 })(window);

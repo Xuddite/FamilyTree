@@ -373,27 +373,33 @@
     },
 
     // ---------- photos ----------
-    /** Photos live in a "media" folder beside the tree file, so the tree must be saved somewhere first. */
-    async addPhotos(pid) {
+    /** Choose picture files. They go in a "media" folder beside the tree file, so the tree must be saved somewhere first.
+     * Returns [{ file, form, title }], or null if none were chosen. */
+    async pickPictures() {
       if (Storage.isNative && !this.path) {
         const ok = await confirm('Save the tree first', 'Photos are kept in a "media" folder beside your tree file, so the tree needs to be saved before you add photos.\n\nSave it now?', 'Save…');
-        if (!ok || !(await this.save(false))) return;
+        if (!ok || !(await this.save(false))) return null;
       }
       const r = await Storage.addPhotos(this.path);
-      if (!r) return;
-      if (r.error) { toast('Could not add the photo: ' + r.error, true); return; }
+      if (!r) return null;
+      if (r.error) { toast('Could not add the photo: ' + r.error, true); return null; }
+      return r.files;
+    },
+    async addPhotos(pid) {
+      const files = await this.pickPictures();
+      if (!files) return;
       const hadMain = !!this.tree.mainPhoto(pid);
-      this.tree.addPhotos(pid, r.files);
-      toast(r.files.length === 1 ? 'Photo added' + (hadMain || !this.tree.person(pid) ? '' : ' as the main photo') : r.files.length + ' photos added');
+      this.tree.addPhotos(pid, files);
+      toast(files.length === 1 ? 'Photo added' + (hadMain || !this.tree.person(pid) ? '' : ' as the main photo') : files.length + ' photos added');
     },
 
-    /** A photo, large, with its caption and what can be done with it. */
+    /** A photo, large, with its caption and what can be done with it. pid: whose it is, as for tree.owner(). */
     viewPhoto(pid, mid) {
       const t = this.tree;
       const ph = t.photos(pid).find(x => x.id === mid);
       if (!ph) return;
       const rec = ph.rec;
-      const isMain = t.photos(pid)[0].id === mid;
+      const oneUse = !!pid.ref, isMain = !oneUse && t.photos(pid)[0].id === mid; // the pictures of one use of a source have no main one
       const users = Object.values(t.data.people).filter(p => (p.media || []).some(l => l.id === mid) && p.id !== pid);
       const caption = h('input.f', { type: 'text', value: rec.title || '', placeholder: 'Caption, e.g. "Wedding day, 1985"', style: { width: '100%' } });
       const form = this.addForm({ what: 'this photo\'s caption', changed: () => caption.value.trim() !== (rec.title || ''), save: () => d.close(), discard: () => { caption.value = rec.title || ''; d.close(); } });
@@ -404,7 +410,7 @@
           { label: 'Remove from ' + t.ownerName(pid), danger: true, action: async (close) => {
             if (await confirm('Remove photo?', 'Take this photo off ' + t.ownerName(pid) + '?' + (users.length ? '' : '\n\nThe picture file itself stays in the media folder.'), 'Remove', true)) { close(); t.removePhoto(pid, mid); }
           } },
-          isMain ? null : { label: 'Make main photo', action: (close) => { close(); t.setMainPhoto(pid, mid); toast('Main photo changed'); } },
+          isMain || oneUse ? null : { label: 'Make main photo', action: (close) => { close(); t.setMainPhoto(pid, mid); toast('Main photo changed'); } },
           Storage.isNative ? { label: 'Open in Windows', action: async () => { const err = await Storage.openPhoto(this.path, rec.file); if (err) toast(err, true); } } : null,
           Storage.isNative ? { label: 'Use a different file…', action: async (close) => {
             // e.g. a photo whose file was on another computer: point it at a copy (it's copied into the media folder)

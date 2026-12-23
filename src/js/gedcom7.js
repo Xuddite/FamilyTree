@@ -15,7 +15,7 @@
  *   description      DSCR;   cause of death: CAUS
  *   main parents     listed first among the FAMC lines (GEDCOM 7: the first is the preferred one)
  *   photos           OBJE records (FILE "media/x.jpg" beside the tree file, FORM image/jpeg, TITL caption),
- *                    linked from people with OBJE pointers; a person's first photo is their main photo
+ *                    linked from people, families, sources and citations with OBJE pointers; a person's first photo is their main photo
  *   sources          SOUR records (TITL, AUTH, PUBL, ABBR, TEXT, NOTE, REPO + CALN) and REPO records, cited with
  *                    SOUR pointers (PAGE, DATA.DATE, DATA.TEXT, QUAY, NOTE) under people, families, names and events
  *   dates            GEDCOM 7 dates; anything GEDCOM 7 can't express ("1680/81", "27 AUG", free text)
@@ -162,6 +162,7 @@
         if (c.text) out.push(...lines(level + 2, 'TEXT', c.text));
       }
       if (c.quality) out.push(`${level + 1} QUAY ${c.quality}`);
+      for (const l of c.media || []) if (known.has(ptr(l.id))) out.push(`${level + 1} OBJE ${ptr(l.id)}`, ...rawLines(l.extra, level + 2, known));
       if (c.note) out.push(...noteLines(level + 1, c.note));
       out.push(...rawLines(c.extra, level + 1, known));
     }
@@ -619,7 +620,8 @@
     const keep = (node, base) => nodeToLines(node, base);
     /** Put a SOUR line onto the person, family, name or event it is under. False if it isn't a citation we can use. */
     const cite = (c, thing) => {
-      const x = c.tag === 'SOUR' && G.readCitation(c, sMap, (d) => Dates.fromGed7(d.value, childVal(d, 'PHRASE')), { noteText, isNote, refnTag: T.refn });
+      const x = c.tag === 'SOUR' && G.readCitation(c, sMap, (d) => Dates.fromGed7(d.value, childVal(d, 'PHRASE')),
+        (o) => (mMap.has(o.value.trim()) ? M.clean({ id: mMap.get(o.value.trim()), extra: o.children.flatMap(k => keep(k, o.level + 1)) }) : null), { noteText, isNote, refnTag: T.refn });
       if (x) thing.citations = (thing.citations || []).concat(x);
       return !!x;
     };

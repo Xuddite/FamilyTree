@@ -5,10 +5,14 @@
 ### Layout
 - The views are now tabs along the top, in this order: Pedigree, Family, Name List, Descendants, Individual, Timeline, Relationship and Sources. Ctrl+1 to Ctrl+8 follow the new order, so some numbers have changed.
 - A list of names stays beside every view except the Name List. Search it, or switch it to recent people or bookmarks. Drag its edge to make it wider or narrower. The Names button or Ctrl+B hides it.
+- New: a life summary under the list of names, about whoever is highlighted: their events, parents, spouses, children, and how many notes, sources and photos they have. Click its heading to hide it.
 
 ### Sources
 - New: say where information came from. Describe a source (a register, certificate, book or letter) once, then use it for any number of people, names, events and marriages. Each use has its own page, date, quality, text and comments. Source types, quality levels and all the details are kept when a tree goes to another program and back.
 - "+ source" beside an event adds one there. "Same as last time" fills in the source and details you used last.
+- Add a picture to one use of a source, such as the one line of a register that matters. Pictures like this in files from other programs are now shown too.
+- "Copy to…" uses the same source for several things at once: for example one certificate for a birth, a name and both parents. The details and pictures are copied too.
+- "Merge…" in the Sources tab makes two sources that are the same into one, for example after opening a file that lists a register twice. Where they differ, you choose what to keep.
 - "Move to a source" turns a long note into a source, so notes can be kept short.
 - The form for a source explains each box as you go, with examples that suit the type of source.
 - The Sources tab lists every source, with its scans and everything it is used for.
@@ -32,6 +36,7 @@
 - Mark a single event or a whole family as private. "Leave out everything marked private" in Export then leaves those out too, with sources that are only about them. Private marks from other programs count as well.
 - Give an event a "Sort as" date to place it in the order when its real date is unknown or vague. Use the ⋯ button beside the event. Sort dates from other programs are used too.
 - An occupation, residence or similar with nothing filled in is no longer saved.
+- On the Individual page, a burial or baptism with only a year now comes after a death or birth in that same year.
 
 ### People
 - New: Living, Yes or No, when editing someone. Choose No if you know they have died but not when: this adds a death with no date. Until you choose, it shows what the dates suggest.

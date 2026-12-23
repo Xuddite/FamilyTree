@@ -489,6 +489,84 @@ module.exports = {
     await t.until(`!FT.app.tree.source('S1')`);
   },
 
+  async 'a picture of one entry, and copying a source to other things'(t) {
+    await ready(t);
+    const birth = `FT.app.tree.birth(FT.app.tree.person('I19'))`;
+    await t.js(`FT.app.go('I19', 'individual'); 0`);
+    assert.strictEqual(await t.js(`document.querySelectorAll('#ind-sources .photo-tile img').length`), 1);
+
+    // Add another while editing: nothing changes until it is saved
+    const file = path.join(t.dir, 'Line of the register.png');
+    fs.copyFileSync(path.join(__dirname, '..', 'assets', 'icon.png'), file);
+    t.answers.push({ filePaths: [file] });
+    await t.js(`[...document.querySelectorAll('#ind-sources button')].find(b => b.textContent === 'Edit…').click()`);
+    await t.click('+ Add picture…');
+    await t.until(`document.querySelectorAll('.overlay .src-pic').length === 2`);
+    assert.strictEqual(await t.js(`${birth}.citations[0].media.length`), 1);
+    await t.click('Save');
+    await t.until(`!document.querySelector('.overlay')`);
+    const added = await t.js(`FT.app.tree.photos(${birth}.citations[0]).map(x => x.rec.file)`);
+    assert.strictEqual(added[1], 'media/Line-of-the-register.png');
+    await t.until(`[...document.querySelectorAll('#ind-sources .photo-tile img')].every(i => i.naturalWidth > 0)`);
+
+    // Look at it, and take it off
+    await t.js(`document.querySelectorAll('#ind-sources .photo-tile')[1].click()`);
+    assert.strictEqual(await t.js(`[...document.querySelectorAll('.overlay button')].some(b => /main photo/.test(b.textContent))`), false);
+    await t.click('Remove from this entry');
+    await t.click('Remove');
+    await t.until(`${birth}.citations[0].media.length === 1`);
+
+    // Copy it to her death and her father's birth
+    await t.js(`[...document.querySelectorAll('#ind-sources button')].find(b => b.textContent === 'Copy to…').click()`);
+    assert.deepStrictEqual((await t.js(`[...document.querySelectorAll('.src-copy summary')].map(x => x.textContent.split(' · ')[1])`)).slice(1, 4), ['father', 'mother', 'husband']);
+    await t.click('Copy');
+    assert.match(await t.js(`document.querySelector('.toast.err').textContent`), /at least one/);
+    await t.js(`for (const [g, name] of [[0, 'Death'], [1, 'Birth']]) [...document.querySelectorAll('.src-copy')[g].querySelectorAll('label')].find(l => l.textContent === name).click()`);
+    await t.click('Copy');
+    await t.until(`!document.querySelector('.overlay')`);
+    assert.ok(await t.js(`(() => { const T = FT.app.tree, c = JSON.stringify(${birth}.citations[0]);
+      return [T.event(T.person('I19'), 'DEAT'), T.event(T.primaryParents('I19').father, 'BIRT')].every(e => JSON.stringify(e.citations) === '[' + c + ']'); })()`));
+    await t.js(`FT.app.command('undo'); 0`);
+    assert.strictEqual(await t.js(`FT.app.tree.sourceUses().get('S2').length`), 1);
+  },
+
+  async 'merging two sources'(t) {
+    await ready(t);
+    await t.js(`FT.app.sourceShown = 'S1'; FT.app.setView('sources'); 0`);
+    await t.click('Merge…');
+    await t.js(`document.querySelector('.overlay .picker-list .item').click()`);
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.src-diff legend')].map(x => x.textContent)`), ['Title', 'Publisher / facts', 'Call number', 'Actual text']);
+    await t.js(`document.querySelector('[data-key=publ]').querySelectorAll('input')[1].click()`);
+    await t.click('Merge');
+    await t.until(`!document.querySelector('.overlay')`);
+    assert.deepStrictEqual(await t.js(`[FT.app.tree.sources().length, FT.app.tree.source('S1').publ, FT.app.tree.source('S1').title, document.querySelector('.src-title').textContent]`),
+      [1, 'Microfilm, 1971', 'Parish register of Elmsworth', 'Parish register of Elmsworth']);
+    assert.match(await t.js(`document.querySelector('.src-detail').textContent`), /Used for \(4\).*with a picture/);
+    assert.strictEqual(await t.js(`[...document.querySelectorAll('.src-detail button')].some(b => b.textContent === 'Merge…')`), false, 'there is no other one left');
+  },
+
+  async 'the life summary under the list'(t) {
+    await ready(t);
+    const text = `document.querySelector('.sb-sum-body').textContent`;
+    await t.js(`FT.app.go('I19', 'family'); 0`);
+    assert.match(await t.js(text), /Beatrice Nora Underhay 1871–19541 sourceBirth24 Jul 1871.*Baptism1871.*Marriage.*with .*Death18 Sep 1954.*Burial.*Father.*Mother.*Husband.*child.*Siblings\d+$/s);
+    // It follows whoever is highlighted, and the list above keeps its height
+    const tall = `document.querySelector('.sb-list').offsetHeight`, height = await t.js(tall);
+    const father = await t.js(`FT.app.tree.primaryParents('I19').father.id`);
+    await t.js(`document.querySelector('#main [data-pid="${father}"]').click()`);
+    assert.strictEqual(await t.js(`${text}.startsWith(FT.app.tree.displayName('${father}'))`), true);
+    assert.deepStrictEqual([await t.js(tall), await t.js(`FT.app.current`)], [height, 'I19']);
+    // Every kind of person in the tree can be shown
+    await t.js(`FT.app.go('I1', 'individual'); for (const p of FT.app.tree.people()) FT.Sidebar.summary(p); 0`);
+    // Hiding it is remembered, and gives the list the room
+    await t.js(`document.querySelector('.sb-sum-head').click()`);
+    assert.ok(await t.js(tall) > height);
+    assert.deepStrictEqual(await t.js(`[${text}, JSON.parse(localStorage.getItem('ft.sidebar')).summary]`), ['', false]);
+    // From the list of sources a name goes to the person's own page
+    await t.js(`document.querySelector('.sb-sum-head').click(); FT.app.setView('sources'); document.querySelector('.sb-sum-body table .plink').click()`);
+    assert.strictEqual(await t.js(`FT.app.view`), 'individual');
+  },
+
   async 'the source form says what each box is for'(t) {
     await ready(t);
     await t.js(`FT.app.setView('sources'); 0`);

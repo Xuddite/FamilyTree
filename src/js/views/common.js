@@ -24,6 +24,34 @@
     return parts;
   }
 
+  /** Everything that happened to someone, with their marriages and divorces, in order: [{ e, i, own, fam, ref }].
+   * fam: for a family's event, that spouseFamilies entry. An event with no date goes by what it is. */
+  function lifeEvents(t, pid) {
+    const p = t.person(pid), b = t.birth(p), dEv = t.event(p, 'DEAT');
+    const evs = p.events.map((e, i) => ({ e, i, own: true, ref: { owner: pid, part: 'event', index: i } }));
+    for (const sf of t.spouseFamilies(pid)) {
+      sf.family.events.forEach((e, i) => evs.push({ e, fam: sf, own: false, ref: { owner: sf.fam, part: 'event', index: i } }));
+    }
+    const bKey = b ? Dates.sortKey(FT.sortDate(b)) : null, dKey = dEv ? Dates.sortKey(FT.sortDate(dEv)) : null;
+    // "Buried 1954" with a death on 18 Sep 1954: the less exact date fits after it, though it sorts to the start of the year
+    const fitsAfter = (e, main) => {
+      const x = Dates.parse(FT.sortDate(e)), y = Dates.parse(FT.sortDate(main)), a = x.kind === 'simple' && /^(ABT)?$/.test(x.qual) && x.d1, b2 = y.kind === 'simple' && y.d1;
+      return !!a && !!b2 && !a.day && a.year === b2.year && (!a.month || a.month === b2.month);
+    };
+    const keyOf = (e) => {
+      const k = Dates.sortKey(FT.sortDate(e));
+      if (['CHR', 'BAPM'].includes(e.type) && bKey != null && (k == null || (k < bKey && fitsAfter(e, b)))) return bKey + 0.001;
+      if (['BURI', 'CREM'].includes(e.type) && dKey != null && (k == null || (k < dKey && fitsAfter(e, dEv)))) return dKey + 0.001;
+      if (k != null) return k;
+      if (e.type === 'BIRT' && bKey != null) return bKey + 0.001;
+      if (e.type === 'DEAT' && dKey != null) return dKey + 0.001;
+      if (e.type === 'BIRT') return -Infinity;
+      return Infinity;
+    };
+    evs.forEach(x => { x.k = keyOf(x.e); });
+    return evs.sort((a, b2) => (a.k === b2.k ? 0 : a.k < b2.k ? -1 : 1) || (a.own === b2.own ? (a.i || 0) - (b2.i || 0) : a.own ? -1 : 1));
+  }
+
   // Labels come from FT.eventLabel so every screen names events the same way (Birth, Marriage, Separation...).
   const MAIN_TYPES = ['BIRT', 'CHR', 'BAPM', 'DEAT', 'BURI', 'CREM'].map(type => [type, FT.eventLabel({ type })]);
 
@@ -80,5 +108,5 @@
     return img;
   }
 
-  FT.V = { dateText, eventText, vitalTable, pediLabel, addedParentLabel, childTags, ageText, MAIN_TYPES, photoImg };
+  FT.V = { dateText, eventText, lifeEvents, vitalTable, pediLabel, addedParentLabel, childTags, ageText, MAIN_TYPES, photoImg };
 })(window);

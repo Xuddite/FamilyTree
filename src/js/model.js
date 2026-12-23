@@ -18,8 +18,8 @@
  *     repo: the repository (archive, library, person...) that has it; callno: its reference number there
  *     repoExtra, callExtra: lines from other programs that belong with those two
  *   repositories[id] = { id, name, address, extra, changed }
- *   citations:[{ source, page, refn, date, datePhrase, text, quality, note, extra }] on a person, a family, a name or an event:
- *     the evidence for it. quality is GEDCOM's 0 (unreliable) to 3 (primary evidence), or missing if not judged
+ *   citations:[{ source, page, refn, date, datePhrase, text, quality, note, media:[{ id }], extra }] on a person, a family, a name or an event:
+ *     the evidence for it. quality is GEDCOM's 0 (unreliable) to 3 (primary evidence), or missing if not judged; media: pictures of that one entry
  *   private: true on a person, a family or an event: left out of an export without private people
  *   an event's sortDate: where it goes in the order, when its date doesn't say (sortExtra: what else was with it)
  *   Kept from other programs' GEDCOM 7 files, not shown, and written back:
@@ -196,9 +196,13 @@
     family(id) { return id ? this.data.families[id] || null : null; }
     source(id) { return id ? this.data.sources[id] || null : null; }
     repository(id) { return id ? this.data.repositories[id] || null : null; }
-    /** Whatever has this ID and can have photos: a person, a family or a source. */
-    owner(id) { return this.person(id) || this.family(id) || this.source(id); }
+    /** Whatever has this ID and can have photos: a person, a family or a source; or one use of a source, given as { ref, index }. */
+    owner(id) {
+      if (id && id.ref) return ((this.citedPart(id.ref) || {}).citations || [])[id.index] || null;
+      return this.person(id) || this.family(id) || this.source(id);
+    }
     ownerName(id) {
+      if (id && id.ref) return 'this entry';
       const f = this.family(id);
       if (f) return [f.husband, f.wife].filter(Boolean).map(x => this.displayName(x)).join(' & ') || 'this family';
       return this.person(id) ? this.displayName(id) : this.source(id) ? this.sourceTitle(id) : '';
@@ -606,6 +610,8 @@
     markSaved() { this._forceDirty = false; this.dirty = false; this._emit('saved'); }
 
     touch(obj) { if (obj) obj.changed = nowStamp(); }
+    /** The same for whatever owner(id) gives. A use of a source has no date of its own: the person or family it is on does. */
+    _touchOwner(id) { this.touch(this.owner(id && id.ref ? id.ref.owner : id)); }
 
     nextId(prefix) {
       const coll = this.data[{ F: 'families', M: 'media', S: 'sources', R: 'repositories' }[prefix] || 'people'];
@@ -617,7 +623,7 @@
     // ---------- photos ----------
     /** A person's (or family's) photos, main one first: [{ id, rec, link }] */
     photos(owner) {
-      if (typeof owner === 'string') owner = this.owner(owner);
+      if (typeof owner === 'string' || (owner && owner.ref)) owner = this.owner(owner);
       return ((owner && owner.media) || []).map(link => ({ id: link.id, link, rec: this.data.media[link.id] })).filter(x => x.rec);
     }
     mainPhoto(owner) { return this.photos(owner)[0] || null; }
@@ -630,17 +636,21 @@
         if (!p) return;
         p.media = p.media || [];
         for (const f of files) {
-          let rec = Object.values(this.data.media).find(m => m.file === f.file);
-          if (!rec) {
-            const id = this.nextId('M');
-            rec = this.data.media[id] = { id, file: f.file, form: f.form || '', title: f.title || '', changed: nowStamp() };
-          }
-          if (!p.media.some(l => l.id === rec.id)) p.media.push({ id: rec.id });
-          ids.push(rec.id);
+          const id = this._mediaFor(f);
+          if (!p.media.some(l => l.id === id)) p.media.push({ id });
+          ids.push(id);
         }
-        this.touch(p);
+        this._touchOwner(pid);
       });
       return ids;
+    }
+    /** The ID of the photo record for a file, made if there isn't one yet. */
+    _mediaFor(f) {
+      const was = Object.values(this.data.media).find(m => m.file === f.file);
+      if (was) return was.id;
+      const id = this.nextId('M');
+      this.data.media[id] = { id, file: f.file, form: f.form || '', title: f.title || '', changed: nowStamp() };
+      return id;
     }
 
     /** Take a photo off a person. The photo itself is forgotten once nobody uses it (the file stays on disk). */
@@ -649,7 +659,8 @@
         const p = this.owner(pid);
         if (!p) return;
         p.media = (p.media || []).filter(l => l.id !== mid);
-        this.touch(p);
+        if (pid.ref && !p.media.length) delete p.media;
+        this._touchOwner(pid);
         this._pruneMedia();
       });
     }
@@ -681,7 +692,7 @@
     _pruneMedia() {
       const owners = [...Object.values(this.data.people), ...Object.values(this.data.families), ...Object.values(this.data.sources)];
       const used = linkedFrom([owners, this.data.meta.noteDetails], 'OBJE');
-      for (const o of owners) for (const l of o.media || []) used.add(l.id);
+      for (const o of owners) for (const x of [o, ...citationsOn(o)]) for (const l of x.media || []) used.add(l.id);
       for (const id of Object.keys(this.data.media)) if (!used.has(id)) delete this.data.media[id];
     }
 
@@ -728,30 +739,62 @@
       return m;
     }
 
-    addCitation(ref, citation) {
+    /** pictures (here and in updateCitation): the photos of this one entry, in order, if they are to change: [{ id, extra }] for one
+     * already in the tree, or [{ file, form, title }]. */
+    addCitation(ref, citation, pictures) {
       return this.change('Add source', () => {
         const part = this.citedPart(ref);
         if (!part || !this.source(citation.source)) return;
-        part.citations = (part.citations || []).concat(clean(citation));
+        part.citations = (part.citations || []).concat(clean(this._withPictures(citation, pictures)));
         this.touch(this.person(ref.owner) || this.family(ref.owner));
       });
     }
+    _withPictures(citation, pictures) {
+      if (!pictures) return citation;
+      const media = [];
+      for (const x of pictures) {
+        const link = x.id ? clean({ id: x.id, extra: x.extra }) : { id: this._mediaFor(x) };
+        if (this.data.media[link.id] && !media.some(l => l.id === link.id)) media.push(link);
+      }
+      return Object.assign({}, citation, { media });
+    }
     /** Change a citation, and move it if it is now evidence for something else (toRef). */
-    updateCitation(ref, index, citation, toRef) {
+    updateCitation(ref, index, citation, toRef, pictures) {
       return this.change('Edit source details', () => {
         const from = this.citedPart(ref), to = toRef ? this.citedPart(toRef) : from;
         if (!from || !to || !(from.citations || [])[index]) return;
+        citation = this._withPictures(citation, pictures);
         if (from === to) from.citations[index] = clean(citation);
         else { from.citations.splice(index, 1); to.citations = (to.citations || []).concat(clean(citation)); }
         for (const r of [ref, toRef || ref]) this.touch(this.person(r.owner) || this.family(r.owner));
+        this._pruneMedia();
       });
     }
+    /** Use a source for more things, with the same details and pictures. Each copy can then be changed by itself.
+     * Returns how many were added: one that is already there, exactly the same, isn't added again. */
+    copyCitation(ref, index, refs) {
+      return this.change('Copy source', () => {
+        const c = ((this.citedPart(ref) || {}).citations || [])[index];
+        let n = 0;
+        for (const to of c ? refs : []) {
+          const part = this.citedPart(to);
+          if (!part || this.hasCitation(to, c)) continue;
+          part.citations = (part.citations || []).concat(JSON.parse(JSON.stringify(c)));
+          this.touch(this.person(to.owner) || this.family(to.owner));
+          n++;
+        }
+        return n;
+      });
+    }
+    /** Is exactly this citation already there? */
+    hasCitation(ref, citation) { return ((this.citedPart(ref) || {}).citations || []).some(x => sameContent(x, citation)); }
     removeCitation(ref, index) {
       return this.change('Remove source', () => {
         const part = this.citedPart(ref);
         if (!part || !part.citations) return;
         part.citations.splice(index, 1);
         this.touch(this.person(ref.owner) || this.family(ref.owner));
+        this._pruneMedia();
       });
     }
 
@@ -787,6 +830,97 @@
         }
       }
       this.touch(s);
+    }
+    /**
+     * What two sources say differently, so someone can choose before merging them: [{ key, label, a, b, both }].
+     * a, b: what each says, as text; both: the two can be kept together. What only one of them says isn't listed: it is always kept.
+     */
+    sourceDifferences(idA, idB) {
+      const a = this.source(idA), b = this.source(idB), out = [];
+      if (!a || !b) return out;
+      const add = (key, label, x, y, both) => { if (x && y && x.trim() !== y.trim()) out.push(clean({ key, label, a: x, b: y, both })); };
+      const kept = (s) => { const r = this.repository(s.repo); return r ? [r.name, r.address, s.callno && 'Call number: ' + s.callno].filter(Boolean).join('\n') : ''; };
+      const short = (s) => (s.abbr !== s.title ? s.abbr : ''); // some programs fill it in with the title
+      add('type', 'Type', a.type, b.type);
+      add('quality', 'Quality', a.quality, b.quality);
+      add('title', 'Title', a.title, b.title);
+      add('abbr', 'Short title', short(a), short(b));
+      add('author', 'Author', a.author, b.author);
+      add('other', 'Additional info', a.other, b.other, true);
+      add('publ', 'Publisher / facts', a.publ, b.publ);
+      if (a.repo && b.repo && !this._sameRepository(a.repo, b.repo)) add('repo', 'Repository', kept(a), kept(b));
+      else add('callno', 'Call number', a.callno, b.callno, true);
+      add('text', 'Actual text', a.text, b.text, true);
+      return out;
+    }
+    _sameRepository(idA, idB) {
+      const a = this.repository(idA), b = this.repository(idB), same = (x, y) => (x || '').trim() === (y || '').trim();
+      return idA === idB || !!a && !!b && same(a.name, b.name) && (same(a.address, b.address) || !a.address || !b.address);
+    }
+    /**
+     * Two sources that are the same become one: everything `drop` was evidence for uses `keep` instead, and `drop` goes.
+     * choices: for the keys from sourceDifferences, 'b' to take what `drop` says or 'both'; otherwise `keep` has its way.
+     * What only one of them says, and all notes and pictures, are kept.
+     */
+    mergeSources(keep, drop, choices) {
+      return this.change('Merge sources', () => {
+        const a = this.source(keep), b = this.source(drop);
+        if (!a || !b || a === b) return;
+        choices = choices || {};
+        const had = { abbrIsTitle: [a, b].some(s => s.abbr && s.abbr === s.title), abbr: [a, b].map(s => (s.abbr !== s.title ? s.abbr : '')) };
+        const pick = (key, x, y) => (!x || !y || x.trim() === y.trim() ? x || y : choices[key] === 'b' ? y : choices[key] === 'both' ? x + (key === 'text' ? '\n\n' : '; ') + y : x);
+
+        // Where it is kept: the call number and anything else about that go with the repository
+        const repos = [a.repo, b.repo];
+        if (a.repo && b.repo && !this._sameRepository(a.repo, b.repo)) {
+          if (choices.repo === 'b') for (const k of ['repo', 'callno', 'repoExtra', 'callExtra']) { if (b[k]) a[k] = b[k]; else delete a[k]; }
+          a.callno = a.callno || '';
+        } else {
+          const callB = !a.callno || choices.callno === 'b';
+          if (callB && b.callExtra) a.callExtra = b.callExtra; else if (callB && a.callno && b.callno && a.callno !== b.callno) delete a.callExtra;
+          a.callno = pick('callno', a.callno, b.callno);
+          if (b.repo && (!a.repo || (!this.repository(a.repo).address && this.repository(b.repo).address))) a.repo = b.repo;
+          const more = joinRaw(a.repoExtra, b.repoExtra);
+          if (more.length) a.repoExtra = more;
+        }
+
+        const authorB = b.author && (!a.author || (a.author.trim() !== b.author.trim() && choices.author === 'b'));
+        if (authorB) { if (b.authorExtra) a.authorExtra = b.authorExtra; else delete a.authorExtra; }
+        else if (!a.authorExtra && b.authorExtra && b.author.trim() === a.author.trim()) a.authorExtra = b.authorExtra;
+        for (const k of ['type', 'quality', 'title', 'author', 'other', 'publ', 'text']) a[k] = pick(k, a[k], b[k]) || '';
+        a.abbr = pick('abbr', ...had.abbr) || (had.abbrIsTitle ? a.title : '');
+        for (const n of b.notes) if (!a.notes.includes(n)) a.notes.push(n);
+        for (const l of b.media || []) if (!(a.media || []).some(x => x.id === l.id)) a.media = (a.media || []).concat(l);
+        a.extra = joinRaw(a.extra, b.extra);
+        const about = joinRaw(a.changeExtra, b.changeExtra);
+        if (about.length) a.changeExtra = about;
+
+        // Everything that used the other one. Two uses that are now exactly the same become one
+        for (const o of [...Object.values(this.data.people), ...Object.values(this.data.families)]) {
+          for (const x of [o, ...(o.names || []), ...o.events]) {
+            if (!(x.citations || []).some(c => c.source === drop)) continue;
+            const own = x.citations.filter(c => c.source === keep), list = [];
+            for (const c of x.citations) {
+              if (c.source === drop) {
+                c.source = keep;
+                if (own.some(y => sameContent(y, c))) continue;
+                own.push(c);
+              }
+              list.push(c);
+            }
+            x.citations = list;
+            this.touch(o);
+          }
+        }
+        delete this.data.sources[drop];
+        relinkRaw(this.data, '@' + drop + '@', '@' + keep + '@');
+        for (const r of repos) {
+          const rec = this.repository(r);
+          if (rec && !(rec.extra || []).length && !Object.values(this.data.sources).some(s => s.repo === r)) delete this.data.repositories[r];
+        }
+        this._pruneMedia();
+        this.touch(a);
+      });
     }
     /** Forget a source, and take it off everything it was evidence for. */
     deleteSource(id) {
@@ -826,6 +960,7 @@
           if (k in fields) p[k] = JSON.parse(JSON.stringify(fields[k]));
         }
         this.touch(p);
+        this._pruneMedia(); // an event may have gone, with the pictures of its sources
       });
     }
 
@@ -911,6 +1046,7 @@
         if ('private' in fields) { if (fields.private) f.private = true; else delete f.private; }
         if ('notMarried' in fields) { if (fields.notMarried) f.notMarried = true; else delete f.notMarried; }
         this.touch(f);
+        this._pruneMedia();
       });
     }
 
@@ -1008,6 +1144,7 @@
         for (const c of f.children.slice()) this._unlinkChild(fid, c, true);
         for (const role of ['husband', 'wife']) if (f[role]) this._unlinkSpouse(fid, f[role], true);
         delete this.data.families[fid];
+        this._pruneMedia();
       });
     }
 
@@ -1245,8 +1382,15 @@
       walk(owners);
       for (const id of linkedFrom(details.filter(n => texts.has(n.text)), 'SOUR')) ids.add(id);
     }
-    for (const o of owners) for (const x of [o, ...(o.names || []), ...(o.events || [])]) for (const c of x.citations || []) ids.add(c.source);
+    for (const o of owners) for (const c of citationsOn(o)) ids.add(c.source);
     return ids;
+  }
+  /** Every citation on a person or family, their names and their events. */
+  function citationsOn(o) { return [o, ...(o.names || []), ...(o.events || [])].flatMap(x => x.citations || []); }
+  /** Do two citations (or anything else that is plain data) say the same, whatever order it is in? */
+  function sameContent(a, b) {
+    const tidy = (x) => (Array.isArray(x) ? x.map(tidy) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(clean(x)).sort(([p], [q]) => (p < q ? -1 : 1)).map(([k, v]) => [k, tidy(v)])) : x);
+    return JSON.stringify(tidy(a)) === JSON.stringify(tidy(b));
   }
   /** Sources that are only evidence for people or families left out of `kept`: they would give those people away
    * (a birth certificate's title, say). A source nobody uses isn't one of them. */
@@ -1270,6 +1414,35 @@
       under = match(l) ? level : Infinity;
       return under === Infinity;
     });
+  }
+
+  /** Kept raw lines as blocks: each line at this level with everything under it. */
+  function rawBlocks(lines, level) {
+    const out = [];
+    for (const l of lines || []) { if (parseInt(l, 10) <= level || !out.length) out.push([]); out[out.length - 1].push(l); }
+    return out;
+  }
+  /** The kept lines of two sources together, without what both have. */
+  function joinRaw(a, b) {
+    const add = (list, more, level) => {
+      for (const x of more) {
+        if (list.some(y => y.join('\n') === x.join('\n'))) continue;
+        // A source has only one DATA, and that has only one agency (AGNC): a second agency becomes a note there
+        const one = level === 0 && x[0] === '0 DATA' && list.find(y => y[0] === '0 DATA');
+        if (one) one.splice(1, Infinity, ...add(rawBlocks(one.slice(1), 1), rawBlocks(x.slice(1), 1), 1).flat());
+        else if (level === 1 && /^1 AGNC /.test(x[0]) && list.some(y => /^1 AGNC /.test(y[0]))) list.push(['1 NOTE Agency: ' + x[0].slice(7), ...x.slice(1)]);
+        else list.push(x);
+      }
+      return list;
+    };
+    return add(rawBlocks(a, 0), rawBlocks(b, 0), 0).flat();
+  }
+  /** Point kept raw lines, wherever they are in these records, at another record. from, to: "@S2@" */
+  function relinkRaw(x, from, to) {
+    if (!x || typeof x !== 'object') return;
+    for (const [k, v] of Object.entries(x)) {
+      if (Array.isArray(v) && /extra$/i.test(k)) { if (v.some(l => l.endsWith(' ' + from))) x[k] = v.map(l => (/^\d+ (?:@[^@ ]+@ )?\S+ @[^@ ]+@$/.test(l) && l.endsWith(' ' + from) ? l.slice(0, -from.length) + to : l)); } else relinkRaw(v, from, to);
+    }
   }
 
   /** Take matching lines out of everything kept from other programs, wherever it is in these records. */

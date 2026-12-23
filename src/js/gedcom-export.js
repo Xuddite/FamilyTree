@@ -62,8 +62,8 @@
   // Attributes: what they are about goes on the line itself. Other events say it with a TYPE line.
   const ATTRS = new Set(['CAST', 'EDUC', 'IDNO', 'NATI', 'NCHI', 'NMR', 'OCCU', 'PROP', 'RELI', 'RESI', 'SSN', 'TITL', 'EVEN', 'FACT']);
 
-  /** The evidence given for a person, family, name or event */
-  function citationLines(level, thing) {
+  /** The evidence given for a person, family, name or event. photos: writes the pictures of one (see photoLinks) */
+  function citationLines(level, thing, photos) {
     return (thing.citations || []).flatMap(c => {
       const out = [`${level} SOUR @${c.source}@`];
       if (c.page) out.push(...textLines(level + 1, 'PAGE', c.page));
@@ -72,6 +72,7 @@
       if (c.date || c.datePhrase) out.push(`${level + 2} DATE ${Dates.to551(c.date || '', c.datePhrase)}`);
       if (c.text) out.push(...textLines(level + 2, 'TEXT', c.text));
       if (c.quality) out.push(`${level + 1} QUAY ${c.quality}`);
+      out.push(...photos(c, false, level + 1));
       if (c.note) out.push(...textLines(level + 1, 'NOTE', c.note));
       return out.concat(relevel(c.extra, 0, level + 1));
     });
@@ -101,7 +102,7 @@
     return out;
   }
 
-  function eventLines(ev, simplified) {
+  function eventLines(ev, simplified, photos) {
     const out = [];
     if (M.isBlankAttribute(ev)) return out;
     const hasDetail = ev.date || ev.place || ev.cause || ev.note || (ev.citations && ev.citations.length) || (ev.extra && ev.extra.length);
@@ -122,7 +123,7 @@
     if (ev.cause) out.push(...textLines(2, 'CAUS', ev.cause));
     const note = [simplified && ev.datePhrase ? 'Date: ' + ev.datePhrase : '', ev.note].filter(Boolean).join('\n');
     if (note) out.push(...textLines(2, 'NOTE', note));
-    out.push(...citationLines(2, ev));
+    out.push(...citationLines(2, ev, photos));
     out.push(...relevel(ev.extra, 0, 2));
     return out;
   }
@@ -192,18 +193,18 @@
     if (!opts.simplified) out.push(...relevel((d.meta.headExtra || []), 0, 1).filter((l, i, all) => { let j = i; while (!/^1 /.test(all[j])) j--; return /^1 (COPR|NOTE|SUBM)\b/.test(all[j]); }));
 
     const usedMedia = new Set();
-    /** A person's or family's photos: inline in the simplified form, else pointers to OBJE records */
-    function photoLinks(owner, isPerson) {
+    /** The photos of a person, family, source or citation (which is at a deeper level): inline in the simplified form, else pointers to OBJE records */
+    function photoLinks(owner, isPerson, level = 1) {
       const res = [];
       (owner.media || []).filter(l => d.media[l.id]).forEach((l, i) => {
         const m = d.media[l.id];
         usedMedia.add(l.id);
-        if (!opts.simplified) { res.push(`1 OBJE ${xi(l.id)}`, ...relevel(l.extra, 0, 2)); return; }
-        res.push('1 OBJE', `2 FORM ${M.MediaFiles.ext551(m.form, m.file)}`);
-        res.push(...textLines(2, 'FILE', M.MediaFiles.toPath(m.file, opts.baseDir)));
-        if (m.title && !(l.extra || []).some(x => /^0 TITL\b/.test(x))) res.push(...textLines(2, 'TITL', m.title));
-        if (l.extra && l.extra.length) res.push(...relevel(l.extra, 0, 2));
-        else res.push('2 _SCBK Y', `2 _PRIM ${isPerson && i === 0 ? 'Y' : 'N'}`, '2 _TYPE PHOTO');
+        if (!opts.simplified) { res.push(`${level} OBJE ${xi(l.id)}`, ...relevel(l.extra, 0, level + 1)); return; }
+        res.push(`${level} OBJE`, `${level + 1} FORM ${M.MediaFiles.ext551(m.form, m.file)}`);
+        res.push(...textLines(level + 1, 'FILE', M.MediaFiles.toPath(m.file, opts.baseDir)));
+        if (m.title && !(l.extra || []).some(x => /^0 TITL\b/.test(x))) res.push(...textLines(level + 1, 'TITL', m.title));
+        if (l.extra && l.extra.length) res.push(...relevel(l.extra, 0, level + 1));
+        else if (level === 1) res.push('2 _SCBK Y', `2 _PRIM ${isPerson && i === 0 ? 'Y' : 'N'}`, '2 _TYPE PHOTO');
       });
       return res;
     }
@@ -230,7 +231,7 @@
           out.push(...relevel(n.extra, 0, 3));
         } else if (opts.simplified) out.push(`2 ${n.type === 'married' ? '_MARNM' : '_AKA'} ${plain(n)}`);
       }
-      out.push(...citationLines(2, main));
+      out.push(...citationLines(2, main, photoLinks));
       out.push(...surnamePrefix(main, 2), ...relevel(main.extra, 0, 2));
       if (!opts.simplified) {
         for (const n of names) {
@@ -239,7 +240,7 @@
           out.push(`2 TYPE ${n.type === 'married' ? 'married' : 'aka'}`);
           out.push(...nameOrderLines(n, false, 2));
           if (n.prefix) out.push(`2 NPFX ${n.prefix}`);
-          out.push(...citationLines(2, n));
+          out.push(...citationLines(2, n, photoLinks));
           out.push(...surnamePrefix(n, 2), ...relevel((n.extra || []).filter((l, i, all) => !/^0 TYPE\b/.test(l)), 0, 2));
         }
         out.push(...restriction(1, p));
@@ -247,7 +248,7 @@
       }
       if (p.title) out.push(...textLines(1, 'TITL', p.title));
       if (p.sex === 'M' || p.sex === 'F' || (p.sex === 'X' && !opts.simplified)) out.push(`1 SEX ${p.sex}`);
-      for (const ev of p.events) out.push(...eventLines(ev, opts.simplified));
+      for (const ev of p.events) out.push(...eventLines(ev, opts.simplified, photoLinks));
       if (p.description) out.push(...textLines(1, 'DSCR', p.description));
       if (p.neverMarried) out.push('1 _STAT Never Married');
       if (p.refn) out.push(`1 REFN ${p.refn}`);
@@ -261,7 +262,7 @@
         if (fc.pedi && fc.pedi !== 'birth') out.push(`2 PEDI ${fc.pedi}`);
       }
       for (const n of p.notes) out.push(...textLines(1, 'NOTE', n));
-      out.push(...citationLines(1, p));
+      out.push(...citationLines(1, p, photoLinks));
       out.push(...photoLinks(p, true));
       out.push(...relevel(p.extra, 0, 1));
       out.push(...chanLines(p.changed));
@@ -285,11 +286,11 @@
           events = events.filter(e => e.type !== 'MARR').concat(marrs.slice(1), [marrs[0]]);
         }
       }
-      for (const ev of events) out.push(...eventLines(ev, opts.simplified));
+      for (const ev of events) out.push(...eventLines(ev, opts.simplified, photoLinks));
       // A couple who didn't marry: the simplified form has a marriage dated NOT MARRIED; otherwise the common _STAT tag
       if (f.notMarried) out.push(...(opts.simplified ? ['1 MARR', '2 DATE NOT MARRIED'] : ['1 _STAT NOT MARRIED']));
       for (const n of f.notes) out.push(...textLines(1, 'NOTE', n));
-      out.push(...citationLines(1, f));
+      out.push(...citationLines(1, f, photoLinks));
       out.push(...photoLinks(f, false));
       // GEDCOM 5.5.1 can't name someone with no record of their own: that becomes a note
       const only = M.namedOnly(f, () => true);

@@ -141,8 +141,8 @@ test('sources are read, and survive every format', () => {
 test('a deleted source is gone from everywhere, and nothing in the saved file still points to it', () => {
   const t = open(TEXT), before = JSON.stringify(t.data);
   t.deleteSource('S1');
-  assert.strictEqual(t.sourceUses().size, 0);
-  for (const text of [exportGedcom7(t), exportGedcom(t), exportGedcom(t, { simplified: false })]) assert.ok(!/SOUR @/.test(text), text.match(/.*SOUR @.*/));
+  assert.ok(!t.sourceUses().has('S1'));
+  for (const text of [exportGedcom7(t), exportGedcom(t), exportGedcom(t, { simplified: false })]) assert.ok(!/SOUR @S1@/.test(text), text.match(/.*SOUR @S1@.*/));
   t.undo();
   assert.strictEqual(JSON.stringify(t.data), before);
 });
@@ -201,4 +201,99 @@ test('sources with every box another program has: read, shown and written back t
   assert.match(back, /\r\n1 QUAY 2\r\n/);
   t.updateSource('S1', { author: 'Someone else' });
   assert.ok(!exportGedcom(t).includes('City Archives'));
+});
+
+const PICTURED = 'a picture on one use of a source, which is in the list twice';
+const birthOf = (id) => ({ owner: id, part: 'event', index: 0 });
+
+test('a picture of one entry in a source survives every format, and goes when nothing uses it', () => {
+  const t = open(TEXT), who = tagged(t, PICTURED);
+  assert.deepStrictEqual(who.events[0].citations, [{ source: 'S2', page: 'Baptisms 1871, entry 7', quality: '2', media: [{ id: 'M7' }] }]);
+  for (const text of [exportGedcom7(t), exportGedcom(t), exportGedcom(t, { simplified: false })]) {
+    const back = open(text), [c] = back.person(who.id).events[0].citations;
+    assert.deepStrictEqual([c.page, c.extra, back.photos(c).map(x => [x.rec.title, x.rec.file, x.link.extra])], ['Baptisms 1871, entry 7', undefined, [['Entry 7 of the register', t.data.media.M7.file, undefined]]]);
+  }
+  // Left out with the person, or when they are hidden as living
+  who.private = true;
+  for (const write of [exportGedcom7, exportGedcom]) assert.ok(!write(t, { excludePrivate: true }).includes('Entry 7'));
+  delete who.private;
+  const alive = open(TEXT), her = alive.person(who.id);
+  her.events = her.events.filter(e => !['DEAT', 'BURI'].includes(e.type));
+  assert.ok(!alive.privatizedCopy(1900).data.media.M7);
+
+  t.deletePerson(who.id);
+  assert.ok(!t.data.media.M7);
+  t.undo();
+  const use = { ref: birthOf(who.id), index: 0 };
+  assert.deepStrictEqual(t.photos(use).map(x => x.id), ['M7']);
+  t.removePhoto(use, 'M7');
+  assert.ok(!t.data.media.M7);
+  assert.deepStrictEqual(t.person(who.id).events[0].citations, [{ source: 'S2', page: 'Baptisms 1871, entry 7', quality: '2' }]);
+});
+
+test('pictures are added and taken off with a use of a source, in one step', () => {
+  const t = open(TEXT), ref = birthOf('I6'), files = [{ file: 'media/line.png', form: 'image/png', title: 'A line' }];
+  t.addCitation(ref, { source: 'S1' }, files);
+  const [c] = t.citedPart(ref).citations, id = c.media[0].id;
+  assert.strictEqual(t.data.media[id].file, 'media/line.png');
+  t.updateCitation(ref, 0, c, undefined, [{ id }, { id: 'M7' }, files[0]]);
+  assert.deepStrictEqual(t.citedPart(ref).citations[0].media, [{ id }, { id: 'M7' }], 'the same file is only there once');
+  t.updateCitation(ref, 0, t.citedPart(ref).citations[0], undefined, []);
+  assert.deepStrictEqual([t.citedPart(ref).citations, t.data.media[id], !!t.data.media.M7], [[{ source: 'S1' }], undefined, true]);
+  // An event that is deleted takes its picture with it
+  t.undo();
+  t.updatePerson('I6', { events: t.person('I6').events.slice(1) });
+  assert.ok(!t.data.media[id]);
+  assert.deepStrictEqual(t.checkLinks(), []);
+});
+
+test('a source is copied to several things at once, each its own copy, and never twice', () => {
+  const t = open(TEXT), who = tagged(t, PICTURED), ref = birthOf(who.id), before = JSON.stringify(t.data);
+  const to = [{ owner: who.id, part: 'event', index: 1 }, { owner: who.fams[0], part: 'record', index: 0 }, { owner: 'I6', part: 'name', index: 0 }];
+  assert.strictEqual(t.copyCitation(ref, 0, to.concat(ref)), 3);
+  const [c] = t.citedPart(ref).citations;
+  for (const x of to) assert.deepStrictEqual(t.citedPart(x).citations, [c]);
+  assert.strictEqual(t.citedPart(ref).citations.length, 1);
+  assert.ok(!t.copyCitation(ref, 0, to), 'they already have it');
+  t.updateCitation(to[0], 0, Object.assign({}, c, { page: 'other' }));
+  assert.strictEqual(t.citedPart(to[1]).citations[0].page, c.page);
+  t.undo();
+  t.undo();
+  assert.strictEqual(JSON.stringify(t.data), before);
+});
+
+test('two sources that are the same become one, with nothing lost', () => {
+  const t = open(TEXT), who = tagged(t, PICTURED), uses = t.sourceUses().get('S1').length;
+  assert.deepStrictEqual(t.sourceDifferences('S1', 'S2').map(d => [d.key, !!d.both]), [['title', false], ['publ', false], ['callno', true], ['text', true]]);
+  t.person('I6').events[0].citations = [{ source: 'S2', page: '1' }, { page: '1', source: 'S1' }, { source: 'S2', page: '2' }];
+  t.data.meta.noteDetails.push({ text: 'x', extra: ['0 NOTE x', '1 SOUR @S2@', '1 NOTE about @S2@'] });
+  t.source('S1').extra = ['0 DATA', '1 AGNC One', '1 EVEN BIRT'];
+  t.source('S2').extra = ['0 DATA', '1 AGNC Two', '1 EVEN BIRT', '0 REFN 5'];
+  t.source('S2').media = [{ id: 'M2' }];
+  t.mergeSources('S1', 'S2', { title: 'b', text: 'both', callno: 'both' });
+  const s = t.source('S1');
+  assert.strictEqual(t.source('S2'), null);
+  assert.deepStrictEqual([s.title, s.author, s.publ, s.abbr, s.text, s.callno, s.notes, s.media], ['Parish Register of Elmsworth', 'The (fictional) vicar', 'Never published', 'Elmsworth PR',
+    'A register.\nWith two lines.\n\nA register, filmed.', '123-A; Film 9', ['The same register as the other one, from another file'], [{ id: 'M2' }]]);
+  assert.deepStrictEqual(s.extra, ['0 DATA', '1 AGNC One', '1 EVEN BIRT', '1 NOTE Agency: Two', '0 REFN 5']);
+  assert.deepStrictEqual(Object.values(t.data.repositories).map(r => [r.id, r.address]), [['R1', '2 Example Street, Elmsworth']], 'the archive was in the list twice too');
+  assert.deepStrictEqual(t.person(who.id).events[0].citations, [{ source: 'S1', page: 'Baptisms 1871, entry 7', quality: '2', media: [{ id: 'M7' }] }]);
+  assert.deepStrictEqual(t.person('I6').events[0].citations, [{ page: '1', source: 'S1' }, { source: 'S1', page: '2' }]);
+  assert.deepStrictEqual(t.data.meta.noteDetails.pop().extra, ['0 NOTE x', '1 SOUR @S1@', '1 NOTE about @S2@']);
+  assert.strictEqual(t.sourceUses().get('S1').length, uses + 3);
+  for (const text of [exportGedcom7(t), exportGedcom(t), exportGedcom(t, { simplified: false })]) assert.ok(!/ @(S2|R2)@/.test(text));
+  t.undo();
+  assert.ok(t.source('S2') && t.repository('R2'));
+});
+
+test('merging sources kept in different places keeps the call number with the place chosen', () => {
+  for (const [choice, place, callno] of [['a', 'One', '1'], ['b', 'Two', '2']]) {
+    const t = new Tree();
+    const a = t.addSource({ title: 'Book', abbr: 'Book', repoName: 'One', callno: '1' }), b = t.addSource({ title: 'The book', author: 'Ann Example', repoName: 'Two', callno: '2', quality: '0' });
+    assert.deepStrictEqual(t.sourceDifferences(a, b).map(d => d.key), ['title', 'repo']);
+    t.mergeSources(a, b, { repo: choice, title: choice });
+    const s = t.source(a);
+    assert.deepStrictEqual([t.repository(s.repo).name, s.callno, Object.keys(t.data.repositories).length, s.author, s.quality], [place, callno, 1, 'Ann Example', '0']);
+    assert.strictEqual(s.abbr, s.title, 'a short title that was only the title follows it');
+  }
 });

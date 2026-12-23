@@ -25,6 +25,7 @@
       app.highlight = id === pid ? null : { on: pid, id };
       showSelected();
       app.renderStatus();
+      FT.Sidebar.drawSummary();
     };
     const showSelected = () => {
       for (const x of el.querySelectorAll('[data-pid]')) {
@@ -166,7 +167,7 @@
     const weddings = t.spouseFamilies(p.id).flatMap(sf => t.events(sf.family, 'MARR').map(m => ({ m, sf })));
     const d = t.death(p), pf = t.parentSets(p.id)[0];
     const shortLabel = (e, word) => (e ? FT.eventLabel(e) : word);
-    const nSources = t.citations(p.id).length;
+    const nSources = FT.Sources.count(t, p.id);
     return h('div.card.sex-' + p.sex,
       photo ? h('button.card-photo', { title: 'Main photo: click to see it', onclick: () => app.viewPhoto(p.id, photo.id) }, FT.V.photoImg(app, photo.rec, 'avatar-img')) : null,
       h('div.name', t.displayName(p), h('span.years', '  ' + [t.lifespan(p), p.id].filter(Boolean).join(' · ')),
