@@ -154,7 +154,7 @@
       { label: 'Descendants', action: () => app.go(pid, 'descendants') },
       { label: 'Individual', action: () => app.go(pid, 'individual') },
       { label: 'Timeline', action: () => app.go(pid, 'timeline') },
-      { label: 'How related…', action: () => app.go(pid, 'relationship') },
+      { label: 'Relationship', action: () => app.go(pid, 'relationship') },
       '-',
       { label: 'Add spouse…', action: () => app.addSpouse(pid) },
       { label: 'Add child…', action: () => app.addChildTo(pid) },
@@ -288,13 +288,13 @@
           { label: 'Cancel' },
         ].filter(Boolean),
       });
-      const input = h('input.f', { type: 'text', placeholder: 'Type part of a name, a year or an ID…', style: { width: '100%' } });
+      const input = h('input.f', { type: 'text', placeholder: 'Search by name, year or ID…', style: { width: '100%' } });
       const list = h('div.picker-list');
       const render = () => {
         clear(list);
         results = findPeople(app.tree, input.value, 200).filter(p => !(opts.exclude || []).includes(p.id));
         if (!input.value.trim()) { list.appendChild(h('div.item.muted', 'Start typing to search ' + app.tree.count + ' people')); return; }
-        if (!results.length) list.appendChild(h('div.item.muted', 'Nobody matches. Use "New person" to add them.'));
+        if (!results.length) list.appendChild(h('div.item.muted', 'No matches. Use "New person" to add someone new.'));
         results.forEach((p, i) => {
           list.appendChild(h('div.item' + (i === active ? '.active' : ''), { onclick: () => d.close({ id: p.id }) },
             h('span', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || '·'), ' ', nameText(app.tree, p), numberMark(p, true)),

@@ -9,7 +9,7 @@
 
   const MIN_W = 190, START_W = 290, KEY = 'ft.sidebar';
   const LISTS = [['all', 'Everyone'], ['recent', 'Recent'], ['bookmarks', 'Bookmarks']];
-  const EMPTY = { all: 'Nobody matches.', recent: 'People you look at are listed here.', bookmarks: 'Right-click a name and choose Bookmark.' };
+  const EMPTY = { all: 'No matches.', recent: 'Recently viewed people appear here.', bookmarks: 'No bookmarks yet. Right-click a name to add one.' };
 
   const sb = {
     st: { w: START_W, hidden: false, list: 'all', summary: true },
@@ -37,8 +37,8 @@
         const to = row && { ArrowDown: row.nextElementSibling, ArrowUp: row.previousElementSibling || this.search, Home: this.list.firstElementChild, End: this.list.lastElementChild }[e.key];
         if (to) { e.preventDefault(); to.focus(); }
       });
-      const grip = h('div.sb-grip', { role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': 'Width of the list of names',
-        title: 'Drag to change the width · double-click for the standard width',
+      const grip = h('div.sb-grip', { role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': 'Names sidebar width',
+        title: 'Drag to resize · double-click to reset',
         onmousedown: (e) => this.drag(e), ondblclick: () => this.setWidth(START_W, true),
         onkeydown: (e) => { const by = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (by) { e.preventDefault(); this.setWidth(this.width() + by * this.side(), true); } } });
       this.el.append(grip, h('div.sb-lists', this.tabs), this.search, h('div.sb-head', h('span', 'Name'), h('span', 'Born'), h('span', 'Died')), this.list, this.buildSummary());
@@ -86,7 +86,7 @@
     buildSummary() {
       this.sumBody = h('div.sb-sum-body', { id: 'sb-sum' });
       this.sumMark = h('span', { 'aria-hidden': 'true' });
-      this.sumHead = h('button.sb-sum-head', { 'aria-controls': 'sb-sum', title: 'Show or hide the summary of the highlighted person',
+      this.sumHead = h('button.sb-sum-head', { 'aria-controls': 'sb-sum', title: 'Show or hide the life summary',
         onclick: () => { this.st.summary = !this.st.summary; this.save(); this.drawSummary(); } }, 'Life summary', this.sumMark);
       return this.sum = h('div.sb-sum', this.sumHead, this.sumBody);
     },

@@ -41,14 +41,14 @@
     const editBtn = (sec, label) => h('button.btn.small', { onclick: () => startEdit(sec) }, label || 'Edit');
 
     // Notes that only say where something was found are better as a source
-    const noteToSource = (from) => h('button.src-mark.none', { title: 'Move this note into a source, so the notes stay short', onclick: () => FT.Sources.moveNote(app, pid, from) }, 'move to a source');
+    const noteToSource = (from) => h('button.src-mark.none', { title: 'Move this note to a source', onclick: () => FT.Sources.moveNote(app, pid, from) }, 'move to source');
 
     const n = t.primaryName(p);
     const first = (s) => Array.from((s || '').trim())[0] || '';
     const initials = (n.surnameFirst ? first(n.surname) + first(n.given) : first(n.given) + first(n.surname) || '?').toUpperCase() || '?';
     const main = t.mainPhoto(p);
     el.appendChild(h('div.ind-head',
-      main ? h('button.avatar-photo', { title: 'Main photo: click to see it', onclick: () => app.viewPhoto(pid, main.id) }, FT.V.photoImg(app, main.rec, 'avatar-img'))
+      main ? h('button.avatar-photo', { title: 'Click to view the main photo', onclick: () => app.viewPhoto(pid, main.id) }, FT.V.photoImg(app, main.rec, 'avatar-img'))
         : h('div.avatar.' + p.sex, initials),
       h('div', h('h1', nameText(t, p), numberMark(p, true), t.meta.homePerson === pid ? h('span.home-star', { title: 'Primary individual' }, ' ★') : null,
         p.private ? h('span.tagpill', 'private') : null),
@@ -73,9 +73,9 @@
     left.appendChild(h('div.panel', h('h3', 'Events', editBtn('events')),
       evs.length ? h('table.grid', { style: { border: 0 } }, h('tbody', evs.map(({ e, fam, ref }) => h('tr',
         h('td', { style: { fontWeight: 500 } }, FT.eventLabel(e), e.private || (fam && fam.family.private) ? [' ', h('span.tagpill', 'private')] : null),
-        h('td', h('span' + (Dates.display(e.date).length > 12 ? '' : '.short-date'), Dates.display(e.date) || h('span.muted', '—')), e.datePhrase ? h('div.muted', { title: 'How the date was written originally' }, '“' + e.datePhrase + '”') : null),
+        h('td', h('span' + (Dates.display(e.date).length > 12 ? '' : '.short-date'), Dates.display(e.date) || h('span.muted', '—')), e.datePhrase ? h('div.muted', { title: 'Original date text' }, '“' + e.datePhrase + '”') : null),
         h('td', e.value && e.value !== 'Y' ? h('div', e.value) : null, e.place ? h('div', e.place) : null,
-          FT.happened(e) ? null : h('div.muted', { title: 'The file this came from doesn\'t say that this definitely happened. Adding a date or place confirms it.' }, 'Not confirmed'),
+          FT.happened(e) ? null : h('div.muted', { title: 'The imported file doesn\'t confirm that this event happened. Add a date or place to confirm it.' }, 'Not confirmed'),
           e.cause ? h('div', h('span.muted', 'Cause: '), e.cause) : null,
           fam ? h('div.muted', 'with ', personLink(app, fam.spouse, { years: false, blank: 'unknown spouse' })) : null,
           e.note ? h('div.muted.notes-text', e.note, ' ', noteToSource({ ref })) : null),
@@ -169,7 +169,7 @@
     if (r.kind === 'none') return h('div.rel-line.muted', h('a', { href: '#', onclick: go, title: 'How are they related?' }, 'No relationship found to ★ ' + nameText(t, home)));
     return h('div.rel-line', h('a', { href: '#', onclick: go, title: 'How are they related? Click for the details' },
       'Relationship to ★ ', nameText(t, home), ': ', h('b', r.term)),
-      r.blood ? null : h('span.tagpill.warn', 'not blood'));
+      r.blood ? null : h('span.tagpill.warn', 'not related by blood'));
   }
 
   FT.Views.individual = { label: 'Individual', icon: '👤', render };

@@ -22,7 +22,7 @@
 
     /** Change a setting. Returns what went wrong, or ''. (If it couldn't be saved, it still counts until the program closes.) */
     async set(key, value) {
-      if (!FT.Settings.valid(key, value)) return 'That can\'t be chosen for this setting.';
+      if (!FT.Settings.valid(key, value)) return 'Invalid value for this setting.';
       this.values[key] = value;
       this.apply();
       return (await FT.Storage.setSetting(key, value)) || '';

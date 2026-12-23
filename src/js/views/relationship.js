@@ -29,7 +29,7 @@
 
     const who = (id, label, change) => h('div.rel-who',
       h('div.muted', label),
-      h('div.rel-who-name', id ? personLink(app, id) : h('span.muted', 'nobody chosen')),
+      h('div.rel-who-name', id ? personLink(app, id) : h('span.muted', 'no one selected')),
       h('button.btn.small', { onclick: change }, 'Change…'));
     el.appendChild(h('div.rel-pick',
       who(bId, 'How is', changeB),
@@ -56,8 +56,8 @@
 
     if (r.kind === 'none') {
       panel.append(h('div.rel-sentence', 'No relationship found between ', B, ' and ', A, '.'),
-        h('p.muted', 'They aren\'t connected by blood, by a step or foster link, or by one marriage. ' +
-          'They may be connected more distantly, or some of the people in between haven\'t been entered yet.'));
+        h('p.muted', 'They aren\'t related by blood, through a step or foster link, or through a single marriage. ' +
+          'They may be more distantly connected, or some relatives may be missing from the tree.'));
       return;
     }
 
@@ -65,8 +65,8 @@
       h('div.rel-sentence', B, ' is ', A, '’s ', h('b', r.term), '.'),
       h('div', r.blood
         ? h('span.rel-badge.blood', 'Blood relative')
-        : h('span.rel-badge.notblood', 'Not a blood relation'),
-        r.kind === 'blood' && r.half ? h('span.muted', '  · shares only one ancestor in that generation, not a couple') : null));
+        : h('span.rel-badge.notblood', 'Not a blood relative'),
+        r.kind === 'blood' && r.half ? h('span.muted', '  · related through one shared ancestor, not a couple') : null));
     panel.append(...explain(app, r, aId, bId));
 
     if (r.up) el.appendChild(chart(app, r, aId, null));
@@ -84,9 +84,9 @@
       out.push(h('p', 'Closest common ancestor' + (r.ancestors.length > 1 ? 's' : '') + ': ', h('b', names(r.ancestors)), '.'));
     }
     if (r.kind === 'step' || r.kind === 'foster') {
-      out.push(h('p', 'The line between them goes through a ' + r.kind + ' link rather than a birth parent:'));
+      out.push(h('p', 'This relationship goes through a ' + r.kind + ' link rather than a birth parent:'));
       out.push(h('ul.rel-steps', r.steps.map(s => h('li', stepText(t, s)))));
-      if (r.ancestors && r.gA > 0 && r.gB > 0) out.push(h('p.muted', 'Counted from ' + names(r.ancestors) + ', as if that link were a parent.'));
+      if (r.ancestors && r.gA > 0 && r.gB > 0) out.push(h('p.muted', 'Counted from ' + names(r.ancestors) + ', treating that link as a birth parent.'));
     }
     if (r.kind === 'spouse') out.push(h('p.muted', 'Related by marriage only.'));
     if (r.kind === 'in-law') {
@@ -134,12 +134,12 @@
     const col = (items, parentOf) => h('div.rel-col', items.map((x, i) => [link(parentOf(i)), box(x.person, i === items.length - 1)]));
 
     const wrap = h('div.panel.rel-chart');
-    wrap.appendChild(h('h3', 'How they connect'));
+    wrap.appendChild(h('h3', 'Connection'));
     const topBoxes = top.map(p => box(p, top.length === 1 && (p.id === leftEnd || p.id === app.current)));
     // A couple at the top is drawn as one family unit: a marriage line between the two, from whose
     // middle a single line drops and then forks to both lines of descent.
     const topRow = topBoxes.length === 2
-      ? h('div.rel-top.couple', topBoxes[0], h('div.rel-wed', { title: 'A couple: the parents of both lines' }, h('span', '⚭')), topBoxes[1])
+      ? h('div.rel-top.couple', topBoxes[0], h('div.rel-wed', { title: 'Couple: the shared ancestors of both lines' }, h('span', '⚭')), topBoxes[1])
       : h('div.rel-top', topBoxes);
     const leftCol = col(left, (i) => i === 0 ? r.up[r.up.length - 1] : left[i - 1]);
     const rightCol = col(right, (i) => i === 0 ? r.down[0] : right[i - 1]);

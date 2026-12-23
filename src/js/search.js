@@ -72,7 +72,7 @@
     occupation: F('Life', 'Occupation', 'text', (t, p) => ofType(p.events, 'OCCU').map(e => e.value)),
     cause: F('Life', 'Cause of death', 'text', (t, p) => ofType(p.events, 'DEAT').map(e => e.cause)),
     age: F('Life', 'Age at death', 'num', ageAtDeath),
-    living: F('Life', 'Living', 'choice', (t, p) => [t.livingStatus(p)], { choices: [['living', 'Yes'], ['dead', 'No'], ['unknown', 'Not known']] }),
+    living: F('Life', 'Living', 'choice', (t, p) => [t.livingStatus(p)], { choices: [['living', 'Yes'], ['dead', 'No'], ['unknown', 'Unknown']] }),
     sex: F('Life', 'Sex', 'choice', (t, p) => [p.sex], { choices: [['M', 'Male'], ['F', 'Female'], ['X', 'Intersex / other'], ['U', 'Unknown']] }),
 
     father: F('Family', 'Father\'s name', 'name', (t, p) => parents(t, p, 'M')),
@@ -97,10 +97,10 @@
   /** What to look for between, as [first, last] day; { problem } if what was typed isn't a date */
   function wantedDays(op, a, b) {
     const either = [a, op === 'between' ? b : a].map(s => Dates.read(s).ask).find(Boolean);
-    if (either) return { problem: `Is that ${either.map(d => Dates.display(d)).join(' or ')}? Type the month as a word` };
+    if (either) return { problem: `Did you mean ${either.map(d => Dates.display(d)).join(' or ')}? Type the month as a word.` };
     const read = (s) => { const d = Dates.span(Dates.read(s).date); return d && isFinite(d[0]) && isFinite(d[1]) ? d : null; };
     const x = read(a), y = op === 'between' ? read(b) : x;
-    if (!x || !y) return { problem: 'Type a year or a date, such as 1850 or ' + Dates.display('5 MAR 1850') };
+    if (!x || !y) return { problem: 'Enter a year or a date, such as 1850 or ' + Dates.display('5 MAR 1850') };
     return op === 'before' ? [-Infinity, x[0] - 1] : op === 'after' ? [x[1] + 1, Infinity] : [Math.min(x[0], y[0]), Math.max(x[1], y[1])];
   }
 
@@ -121,7 +121,7 @@
     if (f.kind === 'choice' || f.kind === 'event') return op === 'is' ? some(v => v === a) : none(v => v === a);
     if (f.kind === 'num' || f.kind === 'count') {
       const x = Number(a), y = op === 'between' ? Number(b) : x;
-      if (isNaN(x) || isNaN(y)) return { problem: 'Type a number' };
+      if (isNaN(x) || isNaN(y)) return { problem: 'Enter a number' };
       return some(v => (op === 'min' ? v >= x : op === 'max' ? v <= x : v >= Math.min(x, y) && v <= Math.max(x, y)));
     }
     if (f.kind === 'date') {

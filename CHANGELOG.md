@@ -3,82 +3,82 @@
 ## Unreleased
 
 ### Layout
-- New colours, with the feel of an old library: burgundy and dark brown along the top, cream pages, leather brown buttons and touches of brass. The icons along the top are now plain, to match.
-- The views are now tabs along the top, in this order: Pedigree, Family, Name List, Descendants, Individual, Timeline, Relationship and Sources. Ctrl+1 to Ctrl+8 follow the new order, so some numbers have changed.
-- A list of names stays beside every view except the Name List. Search it, or switch it to recent people or bookmarks. Drag its edge to make it wider or narrower. The Names button or Ctrl+B hides it.
-- New: a life summary under the list of names, about whoever is highlighted: their events, parents, spouses, children, and how many notes, sources and photos they have. Click its heading to hide it.
+- New colour scheme inspired by old libraries: burgundy, dark brown, cream and brass, with simpler toolbar icons to match.
+- Views are now tabs along the top: Pedigree, Family, Name List, Descendants, Individual, Timeline, Relationship and Sources. Ctrl+1 to Ctrl+8 follow the new order, so some shortcuts have changed.
+- New names sidebar in every view except the Name List. Search it, or switch to recent people or bookmarks. Drag its edge to resize it, and use the Names button or Ctrl+B to show or hide it.
+- New life summary under the names sidebar, showing the selected person's events, parents, spouses, children, and number of notes, sources and photos. Click its heading to collapse it.
+- Buttons, messages and settings throughout the app have been reworded to be shorter and clearer.
 
 ### Settings
-- New: File > Settings… (Ctrl+comma) has one window for how FamilyTree starts, where it keeps things and how it shows names and dates. Changes count straight away, and each tab can be put back to the standard settings. Until you change something, FamilyTree works as it did before.
-- Starting: open the last tree or not, on the primary individual or the last person you looked at, in the view you like, with the list of names open or closed.
-- Folders: choose where trees, pictures, exports and PDFs start. The second backup folder is now here instead of in the File menu; the one you chose before is kept. If a folder has gone, such as one on a USB stick, FamilyTree says so and uses the usual place.
-- Choose how many backups of each tree to keep, from 10 to 500. It is 100 unless you change it.
-- Names: show surnames in capitals, nicknames in the name, and a number after it (person number, ID # or FamilySearch ID).
-- Dates: eight ways to show them, such as 10 Jan 1959 or January 10, 1959.
-- Names and dates are only shown this way. Your tree and anything you export keep them as they were.
-- Put the list of names on the left or the right, and choose the size of the text. The size is the same as Zoom in the View menu.
+- New: File > Settings… (Ctrl+comma) puts all your preferences in one window. Changes apply immediately, and "Restore defaults" resets a tab.
+- Startup: choose whether to open the last tree, which person and view to open to, and whether the names sidebar is open.
+- Folders: set default locations for trees, pictures, exports and PDFs. The second backup folder has moved here from the File menu, and your existing choice is kept.
+- Backups: choose how many to keep per tree, from 10 to 500. The default is 100.
+- Names: show surnames in capitals, include nicknames, and show an ID after each name.
+- Dates: choose from eight date formats, such as 10 Jan 1959 or January 10, 1959.
+- Name and date settings only affect how they are displayed, not what is saved or exported.
+- Display: move the names sidebar to the left or right, and set the UI scale.
 
 ### Typing dates
-- A date typed in numbers, such as 25/12/1959, is now understood instead of being kept as plain text. If it could be two dates, like 5/10/1959, FamilyTree asks which you mean, or you can choose in the settings to have them always read the same way. Dates in numbers that are already in a tree are not changed.
-- Fixed: a date typed as 5/5/1959 lost its month and became "5/59".
+- Numeric dates such as 25/12/1959 are now recognised instead of being saved as text. If a date is ambiguous, like 5/10/1959, FamilyTree asks which you mean, or you can set a default in Settings. Existing dates in your tree aren't changed.
+- Fixed: 5/5/1959 was changed to "5/59".
 
 ### Sources
-- New: say where information came from. Describe a source (a register, certificate, book or letter) once, then use it for any number of people, names, events and marriages. Each use has its own page, date, quality, text and comments. Source types, quality levels and all the details are kept when a tree goes to another program and back.
-- "+ source" beside an event adds one there. "Same as last time" fills in the source and details you used last.
-- Add a picture to one use of a source, such as the one line of a register that matters. Pictures like this in files from other programs are now shown too.
-- "Copy to…" uses the same source for several things at once: for example one certificate for a birth, a name and both parents. The details and pictures are copied too.
-- "Merge…" in the Sources tab makes two sources that are the same into one, for example after opening a file that lists a register twice. Where they differ, you choose what to keep.
-- "Move to a source" turns a long note into a source, so notes can be kept short.
-- The form for a source explains each box as you go, with examples that suit the type of source.
-- The Sources tab lists every source, with its scans and everything it is used for.
-- Sources from other programs' files, which used to be kept but not shown, now appear. They are saved in GEDCOM 7 and in every kind of export.
-- Sources that are only about private or living people are left out when those people are left out of an export.
+- New: record where information came from. Add a source (a register, certificate, book or letter) once, then use it for any number of people, names, events and marriages. Each use has its own page, date, quality, text and comments. Source details are kept when importing and exporting.
+- Click "+ source" next to an event to add one. "Use last source" fills in the last source and details you entered.
+- Attach pictures to a single use of a source, such as one line of a register. These pictures are now also imported from other programs' files.
+- "Copy to…" adds the same source, details and pictures to several people or events at once.
+- "Merge…" in the Sources tab combines duplicate sources. Where they differ, choose which details to keep.
+- "Move to source" turns a long note into a source.
+- The source form shows help and examples for each field, based on the source type.
+- The Sources tab lists every source, with its pictures and everything it is used for.
+- Sources from other programs' files are now displayed. Before, they were kept but hidden. They are saved in GEDCOM 7 and included in every export format.
+- Exports that exclude private or living people also exclude sources used only for them.
 
 ### Searching
-- New: "Find everywhere" looks for words in the whole tree at once: names, places, notes, sources, photo captions, and details such as occupations and addresses. The words found are marked, and clicking a result takes you to it. Use the Search button at the top, Tools > "Find everywhere…" or Ctrl+Shift+F.
-- New: Tools > "Advanced search…" finds people who fit several conditions at once, such as born before 1850 *and* with no death date. Choose from names, dates, places, events, family and more, and ask for people who fit all of the conditions or any of them.
-- An uncertain date, such as "bet 1845 and 1855", only counts if all of it fits. Tick "Include uncertain dates that might fit" to see the others too.
-- "Show in Name List" puts the people found in the Name List, where you can sort them, choose the columns and export them.
+- New: "Search tree" searches names, places, notes, sources, photo captions and other details such as occupations and addresses. Matches are highlighted, and clicking a result opens it. Use the Search button, Tools > "Search tree…" or Ctrl+Shift+F.
+- New: Tools > "Advanced search…" finds people using several conditions, such as born before 1850 *and* with no death date. Search by name, date, place, event, family and more, and match all or any of the conditions.
+- Uncertain dates, such as "bet 1845 and 1855", only match if the whole range fits. Select "Include possible matches for uncertain dates" to see the rest.
+- "Show in Name List" opens the results in the Name List, where you can sort them, choose columns and export.
 
-### Tidying the tree
-- New: "Merge with…" makes two records of the same person into one. See both side by side and choose what to keep where they differ; everything else is kept from both. Unless you choose otherwise, both versions are kept, except that an exact date or place takes over from a vaguer one. One Undo puts it all back. It is in the Edit menu and in the menu for a person.
-- If both records have the same husband or wife, their two families become one, with the children of both.
-- FamilyTree won't merge a couple, a parent and child, or anyone with their own ancestor, and says why.
-- New: Tools > "Find duplicate people…" lists people who may be in the tree twice, going by names, dates, places and family, with the reasons. Nothing is merged until you have compared them. Mark a pair as "Different people" and it isn't suggested again on this computer.
-- New: Tools > "Places…" lists every place and who it is used for. Correct a spelling once and it changes everywhere. Places that look like another one are pointed out, so several spellings can become one.
+### Cleaning up your tree
+- New: "Merge with…" combines two records of the same person. Compare them side by side and choose which details to keep where they differ. Other details from both are kept, except that an exact date or place replaces a less exact one. You can undo the merge in one step. Find it in the Edit menu or by right-clicking a person.
+- If both records have the same spouse, their families are combined, along with the children.
+- FamilyTree won't merge a couple, a parent and child, or a person and their ancestor, and explains why.
+- New: Tools > "Find duplicate people…" lists possible duplicates based on names, dates, places and family, with the reasons for each. Nothing is merged until you confirm it. Pairs marked "Not a duplicate" aren't suggested again on this computer.
+- New: Tools > "Places…" lists every place and where it is used. Rename a place once to update it everywhere. Similar places are flagged so you can combine different spellings.
 
 ### Files from other programs
-- GEDCOM 7 files made by other programs keep more when saved: partners and children who are only named, notes on family links, the "locked" mark, surnames split into parts, and a note's language, translations and sources.
-- If notes were shared between several places, FamilyTree says when it opens the file that each place now has its own copy.
-- An event with a cause or note but no date or place is saved as having happened. If another program's file doesn't say it happened, it is shown as "Not confirmed" until you add a date or place.
-- Notes with a language or source of their own now show under Notes instead of "Other imported data".
-
-- Files opened from the older GEDCOM 5.5.1 are saved fully in the GEDCOM 7 way: old record numbers, ages in words, how two people are associated, and languages.
-- Another program's own tags are no longer mistaken for FamilyTree's.
-- Saved files are stricter GEDCOM 7: they start with the UTF-8 mark, give the program's real version, use the registered address for FamilySearch IDs, and never contain characters GEDCOM doesn't allow.
+- More data from other programs' GEDCOM 7 files is kept when saving: partners and children recorded by name only, notes on family links, the "locked" mark, surname parts, and the language, translations and sources of notes.
+- FamilyTree now tells you when shared notes are copied to each place they were used.
+- An event with only a cause or note is now saved as having happened. If an imported file doesn't confirm that an event happened, it is shown as "Not confirmed" until you add a date or place.
+- Notes with their own language or source now appear under Notes instead of "Other imported data".
+- Files opened from GEDCOM 5.5.1 are fully converted to GEDCOM 7, including old record numbers, ages in words, associations between people, and languages.
+- Fixed: custom tags from other programs could be mistaken for FamilyTree's own.
+- Saved files follow the GEDCOM 7 standard more closely: they start with the UTF-8 mark, include the program version, use the registered address for FamilySearch IDs, and never contain characters GEDCOM doesn't allow.
 
 ### Export
-- The two kinds of GEDCOM 5.5.1 are now called "GEDCOM 5.5.1 (older programs)" and "GEDCOM 5.5.1, simplified". What they write is the same as before.
+- The two GEDCOM 5.5.1 options are now called "GEDCOM 5.5.1 (older programs)" and "GEDCOM 5.5.1, simplified". The exported files are unchanged.
 
 ### Events
-- Mark a single event or a whole family as private. "Leave out everything marked private" in Export then leaves those out too, with sources that are only about them. Private marks from other programs count as well.
-- Give an event a "Sort as" date to place it in the order when its real date is unknown or vague. Use the ⋯ button beside the event. Sort dates from other programs are used too.
-- An occupation, residence or similar with nothing filled in is no longer saved.
-- On the Individual page, a burial or baptism with only a year now comes after a death or birth in that same year.
-- On the Individual page, a long date no longer squeezes the place beside it into a very narrow column.
+- Mark a single event or a whole family as private. "Exclude everything marked private" in Export now excludes these too, along with sources used only for them. Privacy marks from other programs are also recognised.
+- Set a "Sort as" date to position an event whose date is unknown or vague. Click the ⋯ button next to the event. Sort dates from other programs are also used.
+- Empty occupations, residences and similar events are no longer saved.
+- On the Individual page, a burial or baptism with only a year is now listed after a death or birth in the same year.
+- Fixed: long dates on the Individual page left too little room for the place.
 
 ### People
-- New: Living, Yes or No, when editing someone. Choose No if you know they have died but not when: this adds a death with no date. Until you choose, it shows what the dates suggest.
-- Someone with no death recorded is now assumed to have died if they were born more than 125 years ago. It was 100 before, so an export that hides living people hides a few more.
-- People with the same name are listed in order of birth, in the list at the side, the Name List and when choosing a person. Those with no birth date come last.
+- New: a Living option (Yes or No) when editing a person. Choose No if you know they have died but not when. This adds a death with no date. Until you choose, FamilyTree works it out from the dates.
+- People with no recorded death are now assumed to have died if they were born more than 125 years ago, up from 100. Exports that hide living people will therefore hide a few more.
+- People with the same name are now sorted by birth date in the names sidebar, the Name List and person pickers. Those with no birth date are listed last.
 
 ### Pedigree
-- Up to 7 generations. If the window is too small for them, FamilyTree says so first.
-- The arrow after the last generation moves the chart one generation along that line, instead of jumping to that person.
-- Fixed: pointing at someone in the last of 6 generations could make scroll bars appear.
+- Show up to 7 generations. FamilyTree warns you if the window is too small.
+- The arrow after the last generation now moves the chart back one generation instead of jumping to that person.
+- Fixed: hovering over someone in the last of 6 generations could make scroll bars appear.
 
 ### Family
-- Clicking someone highlights them and shows their details at the top, and nothing else moves. Double-click to go to their family.
+- Clicking a person now selects them and shows their details at the top without changing the view. Double-click to go to their family.
 
 ## 1.2.1 (2026-12-22)
 

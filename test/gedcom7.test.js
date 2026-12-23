@@ -239,7 +239,7 @@ test('opens older files: GEDCOM 5.5.1', () => {
   assert.strictEqual(r.report.version, '5.5.1');
   assert.strictEqual(r.data.people.I1.fsid, 'LRPW-WQQ');
   assert.strictEqual(gedcomVersion(exportGedcom7(t)), '7.0');
-  assert.throws(() => readTreeFile('hello'), /not a family tree file/);
+  assert.throws(() => readTreeFile('hello'), /not a GEDCOM file/);
 });
 
 test('contact details from older files become a valid GEDCOM 7 residence', () => {

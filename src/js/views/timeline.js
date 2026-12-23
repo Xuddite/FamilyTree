@@ -168,8 +168,8 @@
       h('span', '○ events of ', nameText(t, me)),
       st.ages && kids.length ? h('span', 'number before a child\'s bar = age of ', nameText(t, me), ' at the birth') : null,
       h('span', 'faded bar = death date unknown'),
-      h('span', 'hover for details, click a name or bar to move')));
-    if (warnings.length) el.appendChild(h('div.warnlist', h('strong', 'Dates worth checking'), warnings.map(w => h('div', '• ' + w))));
+      h('span', 'hover for details, click a name or bar to go to that person')));
+    if (warnings.length) el.appendChild(h('div.warnlist', h('strong', 'Possible date errors'), warnings.map(w => h('div', '• ' + w))));
   }
 
   /** Simple sanity checks between a person and the selected person / their parents. */
@@ -177,7 +177,7 @@
     const out = [];
     const bk = r.b ? Dates.sortKey(r.b.date) : null;
     const dk = r.d ? Dates.sortKey(r.d.date) : null;
-    if (bk != null && dk != null && dk < bk) out.push('died before being born');
+    if (bk != null && dk != null && dk < bk) out.push('died before birth');
     if (r.by && r.dy && r.endKind === 'known' && r.dy - r.by > 110) out.push('lived more than 110 years');
     if (r.group === 'Children' && bk != null) {
       if (meSpan.b && Dates.sortKey(meSpan.b.date) != null) {

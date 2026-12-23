@@ -7,18 +7,18 @@
   const { Prefs, Settings, Storage, Dates } = FT;
 
   const TABS = [['program', 'Program'], ['folders', 'Folders'], ['general', 'General'], ['display', 'Display']];
-  // The settings on each tab, for "Put back the standard settings"
+  // The settings on each tab, for "Restore defaults"
   const ON_TAB = {
     program: ['openLast', 'keepBackups', 'namesAtStart', 'typedDates'],
     general: ['startWith', 'startView', 'sideStart', 'capitals', 'nicknames', 'number', 'dateFormat'],
     display: ['sideList', 'textSize'],
   };
   const FOLDER_ROWS = [
-    ['trees', 'Trees', 'the folder of the last tree', 'Where Open and Save as start.'],
-    ['backup', 'Second backup folder', 'none', 'Every save is also copied here. Choose another drive, a USB stick or a cloud folder such as OneDrive, so your tree survives if this computer\'s disk fails. The first backups always stay beside the tree.'],
-    ['pictures', 'Pictures', 'your Pictures folder', 'Where adding a photo starts looking. Photos are still copied beside the tree.'],
-    ['exports', 'Exports', 'the folder of the last tree', 'Where Export starts.'],
-    ['reports', 'Reports and PDFs', 'the folder of the last tree', 'Where Save page as PDF starts.'],
+    ['trees', 'Trees', 'Default (last tree\'s folder)', 'Default location for Open and Save as.'],
+    ['backup', 'Second backup folder', 'Not set', 'Saves an extra backup here each time you save. Use another drive, a USB stick or a cloud folder such as OneDrive to protect your tree if this computer\'s disk fails.'],
+    ['pictures', 'Pictures', 'Default (Pictures)', 'Default location when adding photos. Photos are still copied to the tree\'s media folder.'],
+    ['exports', 'Exports', 'Default (last tree\'s folder)', 'Default location for exported files.'],
+    ['reports', 'Reports and PDFs', 'Default (last tree\'s folder)', 'Default location for saved PDFs.'],
   ];
 
   let tab = 'program', redraw = null; // redraw: set while the window is open
@@ -55,16 +55,16 @@
     };
 
     // ---------- the tabs ----------
-    const fewer = (n) => n >= Prefs.values.keepBackups || confirm('Keep fewer backups?', `The next time you save a tree, all but its newest ${n} backups are deleted, in both backup folders. That can't be undone.`, 'Keep ' + n, true);
+    const fewer = (n) => n >= Prefs.values.keepBackups || confirm('Keep fewer backups?', `The next time you save a tree, all but its ${n} most recent backups will be permanently deleted from both backup folders.`, 'Keep ' + n, true);
     const draw = {
       program: () => {
         const as = { dmy: Dates.display('5 OCT 1959') + ' (day first)', mdy: Dates.display('10 MAY 1959') + ' (month first)' };
         return [
-          tick('openLast', 'Open the last tree at start', 'If this is off, FamilyTree starts with the list of recent files.'),
-          choice('keepBackups', 'Backups to keep of each tree', String, 'Every save first keeps a copy of the tree as it was, with the date and time in its name. When there are more than this, the oldest go.', fewer),
-          choice('namesAtStart', 'List of names at start', { last: 'As last time', open: 'Open', closed: 'Closed' }),
-          choice('typedDates', 'When you type 5/10/1959, read it as', { ask: 'Ask each time', dmy: as.dmy, mdy: as.mdy, windows: 'As Windows does: ' + as[Prefs.windowsDates] },
-            'Only for dates as you type them. Dates like this that are already in a tree are never changed.'),
+          tick('openLast', 'Open last tree on startup', 'When off, FamilyTree opens to the list of recent files.'),
+          choice('keepBackups', 'Backups to keep per tree', String, 'A backup is created each time you save. Once the limit is reached, the oldest is deleted.', fewer),
+          choice('namesAtStart', 'Names sidebar on startup', { last: 'Same as last time', open: 'Open', closed: 'Closed' }),
+          choice('typedDates', 'Interpret 5/10/1959 as', { ask: 'Ask each time', dmy: as.dmy, mdy: as.mdy, windows: 'Windows default: ' + as[Prefs.windowsDates] },
+            'Applies to dates you type. Existing dates in your tree aren\'t changed.'),
         ];
       },
       folders: () => FOLDER_ROWS.map(([kind, label, usual, hint]) => {
@@ -79,37 +79,37 @@
           if (r.problem) toast(r.problem, true);
         };
         const button = (key, text, fn) => h('button.btn.small', { type: 'button', 'data-do': key, disabled: !Storage.isNative, 'aria-label': text.replace('…', '') + ': ' + label, onclick: fn }, text);
-        const r = row(label, h('div.set-folder', h('div.set-path' + (f ? '' : '.muted'), f ? f.path : 'Not chosen: ' + usual),
-          button('choose', 'Choose…', () => change(Storage.chooseFolder, 'choose')),
+        const r = row(label, h('div.set-folder', h('div.set-path' + (f ? '' : '.muted'), f ? f.path : usual),
+          button('choose', 'Browse…', () => change(Storage.chooseFolder, 'choose')),
           f ? button('open', 'Open', async () => { const problem = await Storage.openFolder(kind); if (problem) toast(problem, true); }) : null,
           f ? button('clear', 'Clear', () => change(Storage.clearFolder, 'choose')) : null),
-        [f && !f.found ? h('div.set-gone', kind === 'backup' ? 'This folder can\'t be found, so there may be no second copies until it is back.' : 'This folder can\'t be found, so the usual place is used until it is back.') : null, hint]);
+        [f && !f.found ? h('div.set-gone', kind === 'backup' ? 'Folder not found. Extra backups may not be saved.' : 'Folder not found. The default location will be used.') : null, hint]);
         r.dataset.folder = kind;
         return r;
       }),
       general: () => {
         const t = app.tree, home = t && t.person(t.meta.homePerson);
         const change = h('button.btn.small', { type: 'button', disabled: !t || !t.count, onclick: async () => {
-          const r = await pickPerson(app, { title: 'Choose the primary individual', allowNew: false });
+          const r = await pickPerson(app, { title: 'Choose primary individual', allowNew: false });
           if (r && r.id && r.id !== t.meta.homePerson) { app.setHome(r.id); drawPanel(); }
           const b = panel.querySelector('.set-home button');
           if (b) b.focus();
         } }, 'Change…');
         return [
-          row('Primary individual', h('div.set-home', home ? h('b', nameText(t, home)) : h('span.muted', t ? 'Nobody chosen' : 'Open a tree to change this'), ' ', change), 'Kept in the tree itself. You can undo a change.'),
-          choice('startWith', 'When a tree opens, start with', { home: 'The primary individual', last: 'The last person you looked at' }),
-          choice('startView', 'Start in this view', (v) => (v === 'last' ? 'The last one used' : FT.Views[v].label)),
-          choice('sideStart', 'Start the list of names on', { last: 'As last time', all: 'Everyone', recent: 'Recent', bookmarks: 'Bookmarks' }),
-          tick('capitals', 'Surnames in capitals', 'Such as HARTLEY, McDONALD and van der BERG. The tree itself keeps them as they were typed. The Name List always uses capitals.'),
-          choice('nicknames', 'Nicknames', { none: 'Not in the name', brackets: 'John (Jack) Example', quotes: 'John “Jack” Example' }),
-          choice('number', 'Number after names', { none: 'None', id: 'Person number, such as I12', refn: 'ID #', fsid: 'FamilySearch ID' }),
-          choice('dateFormat', 'Dates look like', (v) => Dates.display('10 JAN 1959', v)),
-          h('p.set-note', 'Names and dates are only shown this way. What is saved and exported stays the same.'),
+          row('Primary individual', h('div.set-home', home ? h('b', nameText(t, home)) : h('span.muted', t ? 'Not set' : 'Open a tree to change this'), ' ', change), 'Saved in the tree file.'),
+          choice('startWith', 'Open trees to', { home: 'Primary individual', last: 'Last viewed person' }),
+          choice('startView', 'Startup view', (v) => (v === 'last' ? 'Last used' : FT.Views[v].label)),
+          choice('sideStart', 'Names sidebar tab on startup', { last: 'Last used', all: 'Everyone', recent: 'Recent', bookmarks: 'Bookmarks' }),
+          tick('capitals', 'Show surnames in capitals', 'For example, HARTLEY or McDONALD. The Name List always uses capitals.'),
+          choice('nicknames', 'Nicknames', { none: 'Don\'t show', brackets: 'John (Jack) Example', quotes: 'John “Jack” Example' }),
+          choice('number', 'Show ID after names', { none: 'None', id: 'Person ID (e.g. I12)', refn: 'ID #', fsid: 'FamilySearch ID' }),
+          choice('dateFormat', 'Date format', (v) => Dates.display('10 JAN 1959', v)),
+          h('p.set-note', 'These settings only affect how names and dates are displayed, not what is saved or exported.'),
         ];
       },
       display: () => [
-        choice('sideList', 'List of names is on the', { right: 'Right', left: 'Left' }),
-        choice('textSize', 'Size of text and everything else', (v) => v + '%', 'The same as Zoom in the View menu.'),
+        choice('sideList', 'Names sidebar position', { right: 'Right', left: 'Left' }),
+        choice('textSize', 'UI scale', (v) => v + '%', 'Also available as Zoom in the View menu.'),
       ],
     };
 
@@ -127,10 +127,10 @@
 
     const standard = async () => {
       const name = TABS.find(([k]) => k === tab)[1];
-      const extra = tab === 'folders' ? '\n\nThis also turns off your second backup folder, if you have one. The folders and what is in them stay where they are.'
-        : tab === 'general' ? '\n\nThe primary individual stays as it is.'
-        : tab === 'program' && Prefs.values.keepBackups > Settings.LIST.keepBackups.std ? `\n\nOnly the newest ${Settings.LIST.keepBackups.std} backups of a tree are then kept. Older ones are deleted the next time you save it.` : '';
-      if (!(await confirm('Put back the standard settings?', `Everything on the ${name} tab goes back to how it was when FamilyTree was new.${extra}`, 'Put back'))) return;
+      const extra = tab === 'folders' ? '\n\nThis also turns off your second backup folder, if you have one. No files will be deleted.'
+        : tab === 'general' ? '\n\nThe primary individual won\'t change.'
+        : tab === 'program' && Prefs.values.keepBackups > Settings.LIST.keepBackups.std ? `\n\nThe next time you save a tree, all but its ${Settings.LIST.keepBackups.std} most recent backups will be permanently deleted.` : '';
+      if (!(await confirm('Restore defaults?', `All settings on the ${name} tab will be reset to their defaults.${extra}`, 'Restore defaults'))) return;
       const problems = [];
       if (tab === 'folders') {
         for (const kind of Settings.FOLDERS) if (Prefs.folders[kind]) { const r = await Storage.clearFolder(kind); if (r) { Prefs.folders = r.folders; problems.push(r.problem); } }
@@ -138,11 +138,11 @@
       again();
       drawPanel();
       const problem = problems.find(Boolean);
-      toast(problem || 'Standard settings put back', !!problem);
+      toast(problem || 'Defaults restored', !!problem);
     };
 
     const d = dialog({ title: 'Settings', onClose: () => { redraw = null; app.relayout(); },
-      buttons: [{ label: 'Put back the standard settings…', left: true, action: standard }, { label: 'Done', primary: true }] });
+      buttons: [{ label: 'Restore defaults…', left: true, action: standard }, { label: 'Done', primary: true }] });
     d.el.classList.add('set-dialog');
     d.body.append(tabs, panel);
     redraw = drawPanel;

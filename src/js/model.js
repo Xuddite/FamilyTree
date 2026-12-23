@@ -557,7 +557,7 @@
       to = (to || '').trim();
       const old = new Set([].concat(from).filter(x => x && x !== to));
       if (!to || !old.size) return 0;
-      return this.change(old.size > 1 ? 'Correct places' : 'Correct a place', () => {
+      return this.change(old.size > 1 ? 'Rename places' : 'Rename place', () => {
         let n = 0;
         for (const o of [...Object.values(this.data.people), ...Object.values(this.data.families)]) {
           const at = o.events.filter(e => old.has(e.place));
@@ -737,7 +737,7 @@
     citableParts(id) {
       const p = this.person(id), f = this.family(id), o = p || f;
       if (!o) return [];
-      const out = [{ ref: { owner: id, part: 'record', index: 0 }, label: p ? 'This person in general' : 'This family in general', part: o }];
+      const out = [{ ref: { owner: id, part: 'record', index: 0 }, label: p ? 'Person (general)' : 'Family (general)', part: o }];
       (o.names || []).forEach((n, i) => out.push({ ref: { owner: id, part: 'name', index: i }, label: i === 0 ? 'Name' : NAME_TYPES[n.type] + ': ' + formatName(n), part: n }));
       o.events.forEach((e, i) => {
         const y = Dates.year(e.date), twin = o.events.filter(x => eventLabel(x) === eventLabel(e)).length > 1;

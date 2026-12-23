@@ -33,7 +33,7 @@ The installer lets you choose the install folder, adds a desktop shortcut, and l
 - **Saves as GEDCOM 7**, and can export to other GEDCOM versions for older software
 - **Private export:** share a copy that hides people who are still living
 - **Automatic backups:** every save keeps a dated copy in a `FamilyTree backups` folder next to your tree
-- **Settings** for names, dates, text size, folders, backups and how the program starts
+- **Settings** for names, dates, UI scale, folders, backups and how the program starts
 - Undo and redo, recent files, print and save pages as PDF
 
 ## Your data

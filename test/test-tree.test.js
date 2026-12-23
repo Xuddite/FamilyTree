@@ -126,7 +126,7 @@ test('sources are read, and survive every format', () => {
   const s = t.source('S1');
   assert.deepStrictEqual([s.title, s.author, s.publ, s.abbr, s.text, s.callno], ['Parish register of Elmsworth', 'The (fictional) vicar', 'Never published', 'Elmsworth PR', 'A register.\nWith two lines.', '123-A']);
   assert.strictEqual(t.repository(s.repo).name, 'Fictland Record Office');
-  assert.deepStrictEqual(t.sourceUses().get('S1').filter(u => u.owner === who.id).map(u => [u.owner, u.label]), [[who.id, 'This person in general'], [who.id, 'Name'], [who.id, 'Birth']]);
+  assert.deepStrictEqual(t.sourceUses().get('S1').filter(u => u.owner === who.id).map(u => [u.owner, u.label]), [[who.id, 'Person (general)'], [who.id, 'Name'], [who.id, 'Birth']]);
 
   for (const [format, text] of [['7', exportGedcom7(t)], ['5.5.1', exportGedcom(t, { simplified: false })], ['5.5.1 simplified', exportGedcom(t)]]) {
     const back = open(text), b = back.person(who.id), id = back.sources()[0].id;

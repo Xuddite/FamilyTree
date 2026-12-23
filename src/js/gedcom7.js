@@ -560,7 +560,7 @@
     const ours = from.value.trim() === 'FamilyTree', oldWriter = ours && childVal(from, 'VERS').trim() === '1.0';
     // lost: what the person should know can't be kept as it was
     const report = { people: 0, families: 0, notes: 0, skipped: {}, warnings: [], source: '', version: '7.0', damaged: roots.damaged, lost: [] };
-    if (sharedNotes.shared && !ours) report.lost.push('Notes shared between several places are now a separate copy in each. Changing one won\'t change the others.');
+    if (sharedNotes.shared && !ours) report.lost.push('Shared notes have been copied to each place they were used. Editing one copy won\'t change the others.');
     const skipped = (what) => { report.skipped[what] = (report.skipped[what] || 0) + 1; };
     const head = roots.find(r => r.tag === 'HEAD') || { children: [] };
     report.source = childVal(child(head, 'SOUR') || { children: [] }, 'NAME') || childVal(head, 'SOUR');
@@ -903,7 +903,7 @@
    * Returns { data, report, kind: 'ged7' | 'gedcom' }. */
   function readTreeFile(text, opts) {
     const t = text.replace(/^﻿/, '');
-    if (!/^0 HEAD\b/.test(t)) throw new Error('This is not a family tree file (GEDCOM).');
+    if (!/^0 HEAD\b/.test(t)) throw new Error('This is not a GEDCOM file.');
     const v = gedcomVersion(t);
     if (/^7\./.test(v)) return Object.assign(importGedcom7(t, opts), { kind: 'ged7' });
     const r = G.importGedcom(t, opts);

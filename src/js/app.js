@@ -78,12 +78,12 @@
       const when = new Date(info.time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
       let r = null;
       while (!r) r = await choose('Restore unsaved changes?', // Escape isn't an answer: ask until one is chosen
-        `FamilyTree closed without saving your latest changes to "${info.title || 'your tree'}" (last copied ${when}).\n\nRestore them? You can then look them over and save.`,
-        [{ key: 'discard', label: 'Throw them away', danger: true }, { key: 'restore', label: 'Restore', primary: true }]);
+        `FamilyTree closed before your latest changes to "${info.title || 'your tree'}" were saved. Do you want to restore them?\n\nLast autosaved: ${when}`,
+        [{ key: 'discard', label: 'Discard', danger: true }, { key: 'restore', label: 'Restore', primary: true }]);
       if (r === 'discard') { Storage.clearRecovery(); return false; }
       const rec = await Storage.restoreRecovery();
       if (!rec || rec.error || !rec.text || !this.load(rec.text, rec.path)) {
-        toast((rec && rec.error) || 'The unsaved changes could not be restored. They are still kept in the recovery folder.', true);
+        toast((rec && rec.error) || 'The unsaved changes could not be restored. A copy is still in the recovery folder.', true);
         return false;
       }
       this.newName = rec.path ? null : (rec.newName || null);
@@ -93,7 +93,7 @@
       this._hasRecovery = true;
       this._recoveredSeq = this._changeSeq;
       this.render();
-      toast('Unsaved changes restored. Save to keep them.');
+      toast('Unsaved changes restored. Save the tree to keep them.');
       return true;
     },
 
@@ -111,15 +111,15 @@
     /** Ask what to do with a form's typing, if there is any. Resolves true once the form is closed. */
     async finishForm(form) {
       if (!form.changed()) { form.discard(); return true; }
-      const r = await choose('Keep what you typed?', `You have changes to ${form.what} that are not in the tree yet.`, [
-        { key: 'back', label: 'Keep editing' }, { key: 'discard', label: 'Discard', danger: true }, { key: 'save', label: 'Keep changes', primary: true }]);
+      const r = await choose('Save changes?', `You have unsaved changes to ${form.what}.`, [
+        { key: 'back', label: 'Keep editing' }, { key: 'discard', label: 'Discard', danger: true }, { key: 'save', label: 'Save changes', primary: true }]);
       if (r === 'discard') { form.discard(); return true; }
       if (r !== 'save') return false;
       const before = new Set(document.querySelectorAll('.overlay'));
       form.save();
       await new Promise(done => setTimeout(done, 0)); // the tree is changed just after the form closes
       if (this.forms.includes(form)) return false; // it couldn't be saved, and says why
-      if ([...document.querySelectorAll('.overlay')].some(o => !before.has(o))) { toast('There is one more step to finish first', true); return false; }
+      if ([...document.querySelectorAll('.overlay')].some(o => !before.has(o))) { toast('Finish the open window first', true); return false; }
       return true;
     },
     async finishForms() {
@@ -152,10 +152,10 @@
       this.el.findWrap = h('div#quickfind-wrap', this.el.find);
       this.el.undo = tb('↶', 'Undo', 'Undo (Ctrl+Z)', 'undo');
       this.el.redo = tb('↷', 'Redo', 'Redo (Ctrl+Y)', 'redo');
-      this.el.add = tb('＋', 'Add person', 'Add a person who is not yet linked to anyone', 'addPerson');
+      this.el.add = tb('＋', 'Add person', 'Add a person with no family links yet', 'addPerson');
       this.el.save = tb('💾', 'Save', 'Save (Ctrl+S)', 'save');
       const fileBtn = h('button.tb', { title: 'File', onclick: (e) => this.fileMenu(e.currentTarget) }, h('span.ico', '☰'), 'File');
-      this.el.search = tb('⌕', 'Search', 'Find words anywhere: names, places, notes, sources… (Ctrl+Shift+F)', 'findEverywhere');
+      this.el.search = tb('⌕', 'Search', 'Search names, places, notes, sources and more (Ctrl+Shift+F)', 'findEverywhere');
       top.append(this.el.title, this.el.back, this.el.fwd, this.el.home, this.el.findWrap, this.el.search, h('span.spacer'),
         this.el.add, this.el.undo, this.el.redo, this.el.save);
       if (!Storage.isNative) top.append(fileBtn);
@@ -170,7 +170,7 @@
         this.el.nav[v] = b;
         tabs.appendChild(b);
       });
-      this.el.names = h('button.tb.names', { title: 'Show or hide the list of names at the side (Ctrl+B)', onclick: () => FT.Sidebar.toggle() }, h('span.ico', '◨'), 'Names');
+      this.el.names = h('button.tb.names', { title: 'Show or hide the names sidebar (Ctrl+B)', onclick: () => FT.Sidebar.toggle() }, h('span.ico', '◨'), 'Names');
       tabs.append(h('span.spacer'), this.el.names);
       FT.Sidebar.build(this);
 
@@ -188,13 +188,13 @@
         '-',
         { label: 'Export…', action: () => this.command('exportGedcom') },
         '-',
-        { label: 'Find everywhere…', sub: 'Ctrl+Shift+F', action: () => this.command('findEverywhere') },
+        { label: 'Search tree…', sub: 'Ctrl+Shift+F', action: () => this.command('findEverywhere') },
         { label: 'Advanced search…', action: () => this.command('advancedSearch') },
         '-',
         { label: 'Find duplicate people…', action: () => this.command('duplicates') },
         { label: 'Places…', action: () => this.command('places') },
         '-',
-        { label: 'Tree title…', action: () => this.command('rename') },
+        { label: 'Rename tree…', action: () => this.command('rename') },
         { label: 'Settings…', sub: 'Ctrl+,', action: () => this.command('settings') },
       ], r.left, r.bottom + 4);
     },
@@ -208,7 +208,7 @@
         if (!this.tree || !inp.value.trim()) return;
         results = FT.UI.findPeople(this.tree, inp.value, 25);
         dd = h('div.dropdown', { style: { top: '36px', left: 0, minWidth: '380px' } });
-        if (!results.length) dd.appendChild(h('div.item.muted', 'No one matches'));
+        if (!results.length) dd.appendChild(h('div.item.muted', 'No matches'));
         results.forEach((p, i) => dd.appendChild(h('div.item' + (i === active ? '.active' : ''), {
           onmousedown: (e) => { e.preventDefault(); pick(p.id); },
         }, h('span', h('span.sexmark.' + p.sex, FT.UI.SEX_MARK[p.sex] || '·'), ' ', nameText(this.tree, p), numberMark(p, true)),
@@ -254,7 +254,7 @@
         e.preventDefault();
         const f = e.dataTransfer.files[0];
         if (!f) return;
-        if (document.querySelector('.overlay')) { toast('Close the window you have open first, then drop the file again', true); return; }
+        if (document.querySelector('.overlay')) { toast('Close the open window first, then drop the file again', true); return; }
         if (!(await this.confirmDiscard())) return;
         // In the Windows program, open it from disk so Save writes back to that file
         const full = Storage.pathForFile(f);
@@ -287,12 +287,12 @@
       try { r = FT.Gedcom7.readTreeFile(text, { title: base.replace(/_+/g, ' ') || 'Family Tree' }); }
       catch (e) { console.error('Could not open ' + (path || '') + ':', e); toast('Could not open: ' + e.message, true); return false; }
       const tree = new FT.Tree(r.data);
-      const damaged = r.report.damaged ? `${r.report.damaged} damaged line${r.report.damaged === 1 ? '' : 's'} could not be understood. ${r.report.damaged === 1 ? 'Its' : 'Their'} text was kept as notes.` : '';
+      const damaged = r.report.damaged ? `${r.report.damaged} damaged line${r.report.damaged === 1 ? '' : 's'} could not be read. ${r.report.damaged === 1 ? 'Its' : 'Their'} text was saved in notes.` : '';
       if (r.kind === 'ged7') {
         this.setTree(tree, path);
         this.newName = null;
         const lost = r.report.lost.join('\n');
-        if (note || damaged || lost) FT.UI.confirm('Please check this tree', [damaged, note, lost].filter(Boolean).join('\n\n'), 'OK');
+        if (note || damaged || lost) FT.UI.confirm('Problems found in this file', [damaged, note, lost].filter(Boolean).join('\n\n'), 'OK');
         return true;
       }
       tree.dirty = true;
@@ -302,12 +302,12 @@
       const rep = r.report;
       const skipped = Object.entries(rep.skipped).map(([k, v]) => `${v} ${k}`).join(', ');
       const what = `a GEDCOM ${rep.version} file${rep.source ? ' from ' + rep.source : ''}`;
-      FT.UI.confirm('Opened an older file',
-        `This is ${what}. It has ${tree.count} ${tree.count === 1 ? 'person' : 'people'}.` +
-        (skipped ? `\nNot carried over: ${skipped}.` : '') +
-        (rep.warnings.length ? `\n${rep.warnings.length} link problem(s) were repaired.` : '') +
+      FT.UI.confirm('File converted to GEDCOM 7',
+        `Opened ${what} with ${tree.count} ${tree.count === 1 ? 'person' : 'people'}.` +
+        (skipped ? `\nNot imported: ${skipped}.` : '') +
+        (rep.warnings.length ? `\nRepaired ${rep.warnings.length} broken ${rep.warnings.length === 1 ? 'link' : 'links'} between people.` : '') +
         (damaged ? '\n' + damaged : '') + (note ? '\n' + note : '') +
-        `\n\nWhen you save, it will be saved as a new GEDCOM 7 file ("${this.newName}"). The file you opened is not changed.`, 'OK');
+        `\n\nSaving will create a new file, "${this.newName}". The original file won't be changed.`, 'OK');
       return true;
     },
 
@@ -359,7 +359,7 @@
         this.syncDirty();
         this.writeRecovery(); // nothing unsaved now: the recovery copy is no longer needed
         if (r.backupWarning) toast(r.backupWarning, true);
-        else toast('Saved' + (r.backup ? ' (previous version kept in "FamilyTree backups")' : ''));
+        else toast('Saved' + (r.backup ? ' (previous version backed up)' : ''));
         this.render();
         return true;
       } catch (e) {
@@ -373,7 +373,7 @@
     async confirmDiscard() {
       if (!(await this.finishForms())) return false;
       if (!this.tree || !this.tree.dirty) return true;
-      const r = await choose('Unsaved changes', 'Save the changes to "' + (this.tree.meta.title || 'this tree') + '" first?', [
+      const r = await choose('Unsaved changes', 'Do you want to save changes to "' + (this.tree.meta.title || 'this tree') + '"?', [
         { key: 'cancel', label: 'Cancel' }, { key: 'discard', label: "Don't save", danger: true }, { key: 'save', label: 'Save', primary: true },
       ]);
       if (r === 'save') return this.save();
@@ -391,7 +391,7 @@
      * Returns [{ file, form, title }], or null if none were chosen. */
     async pickPictures() {
       if (Storage.isNative && !this.path) {
-        const ok = await confirm('Save the tree first', 'Photos are kept in a "media" folder beside your tree file, so the tree needs to be saved before you add photos.\n\nSave it now?', 'Save…');
+        const ok = await confirm('Save the tree first', 'Photos are stored in a "media" folder next to your tree file, so you need to save the tree before adding photos.\n\nSave it now?', 'Save…');
         if (!ok || !(await this.save(false))) return null;
       }
       const r = await Storage.addPhotos(this.path);
@@ -422,17 +422,17 @@
         onClose: () => { this.removeForm(form); const v = caption.value.trim(); if (v !== (rec.title || '')) t.updatePhoto(mid, { title: v }); },
         buttons: [
           { label: 'Remove from ' + ownerText(t, pid), danger: true, action: async (close) => {
-            if (await confirm('Remove photo?', 'Take this photo off ' + ownerText(t, pid) + '?' + (users.length ? '' : '\n\nThe picture file itself stays in the media folder.'), 'Remove', true)) { close(); t.removePhoto(pid, mid); }
+            if (await confirm('Remove photo?', 'Remove this photo from ' + ownerText(t, pid) + '?' + (users.length ? '' : '\n\nThe file will stay in the media folder.'), 'Remove', true)) { close(); t.removePhoto(pid, mid); }
           } },
-          isMain || oneUse ? null : { label: 'Make main photo', action: (close) => { close(); t.setMainPhoto(pid, mid); toast('Main photo changed'); } },
-          Storage.isNative ? { label: 'Open in Windows', action: async () => { const err = await Storage.openPhoto(this.path, rec.file); if (err) toast(err, true); } } : null,
-          Storage.isNative ? { label: 'Use a different file…', action: async (close) => {
+          isMain || oneUse ? null : { label: 'Set as main photo', action: (close) => { close(); t.setMainPhoto(pid, mid); toast('Main photo changed'); } },
+          Storage.isNative ? { label: 'Open in default app', action: async () => { const err = await Storage.openPhoto(this.path, rec.file); if (err) toast(err, true); } } : null,
+          Storage.isNative ? { label: 'Replace file…', action: async (close) => {
             // e.g. a photo whose file was on another computer: point it at a copy (it's copied into the media folder)
             if (!this.path) { toast('Save the tree first', true); return; }
             const r = await Storage.addPhotos(this.path, false);
             if (!r) return;
             if (r.error) { toast('Could not use that file: ' + r.error, true); return; }
-            close(); t.updatePhoto(mid, { file: r.files[0].file, form: r.files[0].form }); toast('Photo file changed');
+            close(); t.updatePhoto(mid, { file: r.files[0].file, form: r.files[0].form }); toast('Photo file replaced');
           } } : null,
           { label: 'Done', primary: true, action: (close) => close() },
         ].filter(Boolean),
@@ -441,7 +441,7 @@
         FT.V.photoImg(this, rec, 'photo-large'),
         h('div', { style: { marginTop: '10px' } }, caption),
         h('div.muted', { style: { marginTop: '6px', fontSize: '.85em', wordBreak: 'break-all' } },
-          isMain ? 'Main photo · ' : '', /^data:/.test(rec.file) ? 'Kept inside the tree' : FT.MediaFiles.toPath(rec.file, this.path ? this.path.replace(/[\\/][^\\/]*$/, '') : ''),
+          isMain ? 'Main photo · ' : '', /^data:/.test(rec.file) ? 'Stored in the tree file' : FT.MediaFiles.toPath(rec.file, this.path ? this.path.replace(/[\\/][^\\/]*$/, '') : ''),
           users.length ? h('div', 'Also on: ', users.map((u, i) => [i ? ', ' : '', personLink(this, u, { years: false })])) : null));
     },
 
@@ -449,9 +449,9 @@
     exportDialog() {
       return new Promise((resolve) => {
         const versions = [
-          ['7', 'GEDCOM 7.0 (current standard)', 'For up-to-date programs and websites. This is the same format FamilyTree saves in.'],
-          ['551', 'GEDCOM 5.5.1 (older programs)', 'For programs that don\'t read GEDCOM 7 yet. A few things GEDCOM 5.5.1 can\'t hold are simplified.'],
-          ['simple', 'GEDCOM 5.5.1, simplified', 'For older programs that lose names, photos or marriages from the usual kind. Everything is written in the plainest way.'],
+          ['7', 'GEDCOM 7.0 (current standard)', 'For current programs and websites. This is the format FamilyTree saves in.'],
+          ['551', 'GEDCOM 5.5.1 (older programs)', 'For programs that don\'t support GEDCOM 7. Details that GEDCOM 5.5.1 doesn\'t support are simplified.'],
+          ['simple', 'GEDCOM 5.5.1, simplified', 'For best compatibility. Use this if names, photos or marriages are missing after importing the standard 5.5.1 file.'],
         ];
         const sel = h('select.f', { style: { width: '100%' } }, versions.map(([v, l]) => h('option', { value: v }, l)));
         const hint = h('p.muted', { style: { margin: '6px 0 12px', minHeight: '2.6em' } });
@@ -466,9 +466,9 @@
         });
         d.body.append(h('label.lab', { style: { display: 'block', marginBottom: '4px' } }, 'GEDCOM version'), sel, hint,
           h('label', { style: { display: 'block', marginBottom: '6px' } }, living, ' Hide details of living people'),
-          h('p.muted', { style: { margin: '0 0 10px 22px', fontSize: '.85em' } }, 'They are shown as "Living" with their surname, so families still connect. The name and address of whoever made the file are left out too. Living means no death recorded and born in the last 125 years (or no dates at all).'),
-          h('label', priv, ' Leave out everything marked private'),
-          h('p.muted', { style: { margin: '6px 0 0 22px', fontSize: '.85em' } }, 'People, families and single events. The dates, places and notes of private people\'s marriages are left out too, and so are sources that are only about what is left out. Notes and sources for other people are not changed, so check any that mention them.'));
+          h('p.muted', { style: { margin: '0 0 10px 22px', fontSize: '.85em' } }, 'Living people are exported as "Living" with their surname, so families stay connected. The submitter\'s name and address are also removed. People count as living if they have no death recorded and were born in the last 125 years, or have no dates.'),
+          h('label', priv, ' Exclude everything marked private'),
+          h('p.muted', { style: { margin: '6px 0 0 22px', fontSize: '.85em' } }, 'Excludes private people, families and events, the marriage details of private people, and sources used only for these. Notes and sources for other people aren\'t changed, so check whether they mention anyone private.'));
         setTimeout(() => sel.focus(), 0);
       });
     },
@@ -606,7 +606,7 @@
         }
         case 'rename': {
           if (!t) return;
-          const v = await promptText('Tree title', 'Title of this family tree:', t.meta.title);
+          const v = await promptText('Rename tree', 'Tree title:', t.meta.title);
           if (v != null && v.trim()) t.change('Rename tree', () => { t.data.meta.title = v.trim(); });
           break;
         }
@@ -655,7 +655,7 @@
 
     setHome(pid) {
       this.tree.setHome(pid);
-      toast(nameText(this.tree, pid) + ' is now the primary individual.' + (FT.Prefs.values.startWith === 'home' ? ' The program will open on them.' : ''));
+      toast(nameText(this.tree, pid) + ' is now the primary individual.' + (FT.Prefs.values.startWith === 'home' ? ' FamilyTree will open to this person.' : ''));
     },
 
     /** Ask for an existing person or create one. Returns {id} (existing), {fields} (new) or null. */
@@ -680,7 +680,7 @@
     async addSpouse(pid) {
       const t = this.tree, p = t.person(pid);
       const sex = p.sex === 'M' ? 'F' : p.sex === 'F' ? 'M' : 'U';
-      const r = await this.getPerson('Add a spouse for ' + nameText(t, p), { sex }, [pid], 'Choose someone already in the tree, or add a new person.');
+      const r = await this.getPerson('Add a spouse for ' + nameText(t, p), { sex }, [pid], 'Choose an existing person or add a new one.');
       if (!r) return;
       const fid = t.change('Add spouse', () => {
         const sid = r.id || t.addPerson(r.fields);
@@ -720,7 +720,7 @@
         : (t.person(parentId) && t.person(parentId).sex !== 'F' ? t.person(parentId) : null);
       const surname = father ? t.primaryName(father).surname : (parentId ? t.primaryName(t.person(parentId)).surname : '');
       const exclude = f ? [f.husband, f.wife, ...f.children].filter(Boolean) : [parentId];
-      const r = await this.getPerson('Add a child', { names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, exclude, 'Choose someone already in the tree, or add a new person.');
+      const r = await this.getPerson('Add a child', { names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, exclude, 'Choose an existing person or add a new one.');
       if (!r) return;
       const cid = this.tryChange('Add child', () => {
         const id = r.id || t.addPerson(r.fields);
@@ -799,7 +799,7 @@
       const t = this.tree, p = t.person(pid);
       const links = t.spouseFamilies(pid).length + t.parentFamilies(pid).length;
       const ok = await confirm('Delete person', `Delete ${nameText(t, p)} ${t.lifespan(p) ? '(' + t.lifespan(p) + ')' : ''} from the tree?` +
-        (links ? `\n\nThey will be unlinked from ${links} family group(s). Their relatives are not deleted.` : '') +
+        (links ? `\n\nThey will be removed from ${links} ${links === 1 ? 'family' : 'families'}. Their relatives won't be deleted.` : '') +
         '\n\nYou can undo this with Ctrl+Z.', 'Delete', true);
       if (!ok) return;
       t.deletePerson(pid);
@@ -872,7 +872,7 @@
         return;
       }
       try { FT.Views[this.view].render(this, main); }
-      catch (e) { console.error(e); main.appendChild(h('div.warnlist', 'Something went wrong drawing this view: ' + e.message)); }
+      catch (e) { console.error(e); main.appendChild(h('div.warnlist', 'This view could not be displayed: ' + e.message)); }
       if (form && form.el.isConnected) { main.scrollTop = scroll; if (focused) focused.focus({ preventScroll: true }); }
     },
 

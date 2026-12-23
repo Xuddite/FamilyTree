@@ -1,4 +1,4 @@
-/* views/search.js — the two search windows: Find everywhere (words in names, places, notes, sources and the rest) and
+/* views/search.js — the two search windows: Search tree (words in names, places, notes, sources and the rest) and
  * Advanced search (people who fit several conditions at once). What is looked for is worked out in js/search.js. */
 (function (root) {
   'use strict';
@@ -42,7 +42,7 @@
 
   function everywhereDialog(app) {
     const t = app.tree, list = Search.index(t), open = new Set();
-    const find = h('input.f', { type: 'search', placeholder: 'A name, a place, or any words from a note or source…', value: app.findText || '', 'aria-label': 'Find everywhere' });
+    const find = h('input.f', { type: 'search', placeholder: 'Search names, places, notes, sources…', value: app.findText || '', 'aria-label': 'Search tree' });
     const out = h('div.find-out');
 
     const about = (x) => {
@@ -65,9 +65,9 @@
       const q = find.value.trim();
       app.findText = q;
       clear(out);
-      if (!q) { out.append(h('p.muted', 'Type a word or two. Every word has to be in the same place: the same name, note or source, for example. Capitals and accents don\'t matter.')); return; }
+      if (!q) { out.append(h('p.muted', 'Enter one or more words. Results contain all of them in the same name, note, source or other detail. Capitals and accents are ignored.')); return; }
       const found = FT.UI.findPeople(t, q).map(p => ({ group: 'people', person: p.id })).concat(Search.everywhere(list, q));
-      if (!found.length) { out.append(h('p.muted', 'Nothing in this tree has ' + (/\s/.test(q) ? 'all those words in one place.' : 'that word.'))); return; }
+      if (!found.length) { out.append(h('p.muted', 'No results.' + (/\s/.test(q) ? ' Try fewer words.' : ''))); return; }
       for (const [group, label] of GROUPS) {
         const some = found.filter(x => x.group === group), n = open.has(group) ? MOST : FEW;
         if (!some.length) continue;
@@ -77,10 +77,10 @@
             open.add(group); draw();
             const next = out.querySelectorAll('[data-group="' + group + '"] .item')[FEW]; // go on from the first new one
             if (next) next.focus({ preventScroll: true });
-          } }, 'Show all ' + some.length) : h('p.muted', `The first ${MOST} are shown. Type another word to narrow it down.`)) : null));
+          } }, 'Show all ' + some.length) : h('p.muted', `Showing the first ${MOST}. Add another word to narrow the results.`)) : null));
       }
     };
-    const d = dialog({ title: 'Find everywhere', buttons: [
+    const d = dialog({ title: 'Search tree', buttons: [
       { label: 'Advanced search…', left: true, action: (close) => { close(); advancedDialog(app); } }, { label: 'Close' }] });
     d.el.classList.add('find-dialog');
     d.body.append(find, out);
@@ -117,18 +117,18 @@
 
     const drawRow = (c, i) => {
       const { FIELDS, OPS } = Search, f = FIELDS[c.field], groups = [...new Set(Object.values(FIELDS).map(x => x.group))];
-      const field = select(c.field, groups.map(g => h('optgroup', { label: g }, Object.entries(FIELDS).filter(([, x]) => x.group === g).map(([k, x]) => h('option', { value: k }, x.label)))), 'What to look at', (v) => {
+      const field = select(c.field, groups.map(g => h('optgroup', { label: g }, Object.entries(FIELDS).filter(([, x]) => x.group === g).map(([k, x]) => h('option', { value: k }, x.label)))), 'Field', (v) => {
         const was = f.kind, now = FIELDS[v], alike = was === now.kind || (['name', 'text'].includes(was) && ['name', 'text'].includes(now.kind));
         c.field = v;
         if (!Object.keys(OPS[now.kind]).includes(c.op)) c.op = Object.keys(OPS[now.kind])[0];
         if (!alike || now.choices) { c.a = now.choices ? now.choices[0][0] : ''; c.b = ''; }
         drawRows(i, 0);
       });
-      const op = select(c.op, Object.entries(OPS[f.kind]).map(([k, l]) => h('option', { value: k }, l)), 'How', (v) => { c.op = v; drawRows(i, 1); });
+      const op = select(c.op, Object.entries(OPS[f.kind]).map(([k, l]) => h('option', { value: k }, l)), 'Condition', (v) => { c.op = v; drawRows(i, 1); });
       const box = (key, label) => (f.choices ? select(c[key], f.choices.map(([k, l]) => h('option', { value: k }, l)), label, (v) => { c[key] = v; search(); })
         : h('input.f', { type: f.kind === 'num' || f.kind === 'count' ? 'number' : 'text', value: c[key], 'aria-label': label, placeholder: f.kind === 'date' ? 'e.g. 1850' : null, oninput: (e) => { c[key] = e.target.value; soon(); } }));
       const n = Search.boxes(c.op);
-      return h('div.adv-row', field, op, h('div.adv-what', n > 0 ? box('a', 'What to look for') : null, n > 1 ? [h('span.muted', 'and'), box('b', 'And')] : null),
+      return h('div.adv-row', field, op, h('div.adv-what', n > 0 ? box('a', 'Value') : null, n > 1 ? [h('span.muted', 'and'), box('b', 'Second value')] : null),
         h('button.iconbtn.del', { type: 'button', title: 'Remove this condition', onclick: () => { q.conds.splice(i, 1); if (!q.conds.length) q.conds.push(NEW()); drawRows(Math.min(i, q.conds.length - 1), 0); } }, '✕'),
         h('div.adv-problem', { role: 'alert' }));
     };
@@ -148,30 +148,30 @@
       found = FT.UI.byName(t, t.people().filter(ready.test));
       const stuck = ready.problems.some(Boolean);
       show.disabled = !found.length;
-      clear(result).append(h('h4.tidy-head', { role: 'status' }, stuck ? 'Check the date or number marked above' : !ready.used ? 'Fill in a condition to see who fits' : found.length ? plural(found.length, 'person', 'people') + ' found' : 'Nobody fits'));
+      clear(result).append(h('h4.tidy-head', { role: 'status' }, stuck ? 'Check the date or number highlighted above' : !ready.used ? 'Enter a condition to search' : found.length ? plural(found.length, 'person', 'people') + ' found' : 'No matches'));
       if (!found.length) return;
       result.append(h('div.nl-wrap', h('table.grid', h('thead', h('tr', ['Name', 'Born', 'Died', 'ID'].map(x => h('th', x)))),
         h('tbody', found.slice(0, 500).map(p => {
           return h('tr', { ...act(() => { d.close(); app.jumpTo(p.id); }), role: 'row', 'data-pid': p.id, title: 'Go to ' + nameText(t, p) },
             h('td', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || ' '), ' ', listName(t, p), numberMark(p, true)), h('td', year(t.birth(p))), h('td', year(t.death(p))), h('td.muted', p.id));
         })))));
-      if (found.length > 500) result.append(h('p.muted', 'The first 500 are shown here. Use "Show in Name List" to see everyone.'));
+      if (found.length > 500) result.append(h('p.muted', 'Showing the first 500. Use "Show in Name List" to see all results.'));
     };
     const soon = debounce(search, 200);
 
     const d = dialog({ title: 'Advanced search', buttons: [
-      { label: 'Start again', left: true, action: () => { q = blankSearch(); drawTop(); drawRows(0, 2); } },
+      { label: 'Clear all', left: true, action: () => { q = blankSearch(); drawTop(); drawRows(0, 2); } },
       { label: 'Show in Name List', action: (close) => { search(); if (found.length) { close(); FT.Views.namelist.showSearch(app, tidySearch(q)); } } },
       { label: 'Close' }] });
     d.el.classList.add('adv-dialog');
     const show = [...d.footer.querySelectorAll('button')].find(b => b.textContent === 'Show in Name List');
-    show.title = 'See these people as a list you can sort, with the columns you choose, and export';
+    show.title = 'Open the results in the Name List to sort, choose columns or export';
     const top = h('div.adv-top'), below = h('div.adv-below');
     const drawTop = () => {
-      clear(top).append('Find people who fit ', select(q.all ? 'all' : 'any', [h('option', { value: 'all' }, 'all'), h('option', { value: 'any' }, 'any')], 'All or any', (v) => { q.all = v === 'all'; search(); }), ' of these:');
-      clear(below).append(h('button.btn.small', { type: 'button', onclick: () => { q.conds.push(NEW()); drawRows(q.conds.length - 1, 0); } }, '+ Add a condition'),
-        h('label', { title: 'For example "bet 1845 and 1855" when looking for before 1850. Dates marked "about" are given five years either way.' },
-          h('input', { type: 'checkbox', checked: q.maybe, onchange: (e) => { q.maybe = e.target.checked; search(); } }), ' Include uncertain dates that might fit'));
+      clear(top).append('Match ', select(q.all ? 'all' : 'any', [h('option', { value: 'all' }, 'all'), h('option', { value: 'any' }, 'any')], 'Match all or any conditions', (v) => { q.all = v === 'all'; search(); }), ' of these conditions:');
+      clear(below).append(h('button.btn.small', { type: 'button', onclick: () => { q.conds.push(NEW()); drawRows(q.conds.length - 1, 0); } }, '+ Add condition'),
+        h('label', { title: 'For example, "bet 1845 and 1855" when searching for before 1850. "About" dates match within five years either way.' },
+          h('input', { type: 'checkbox', checked: q.maybe, onchange: (e) => { q.maybe = e.target.checked; search(); } }), ' Include possible matches for uncertain dates'));
     };
     d.body.append(top, rows, below, result);
     drawTop();

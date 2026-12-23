@@ -219,7 +219,7 @@ test('places that look alike, and correcting them everywhere in one step', () =>
   assert.strictEqual(t.placeEvents(wrong[0]).length, 2);
   assert.strictEqual(t.renamePlaces(wrong, ' ' + right + ' '), 3);
   assert.deepStrictEqual([t.placeUsage().get(right) >= n + 2, wrong.some(w => t.placeUsage().has(w)), t.family(fam).events[0].placeExtra], [true, false, ['0 MAP']]);
-  assert.strictEqual(t.undoLabel(), 'Correct places');
+  assert.strictEqual(t.undoLabel(), 'Rename places');
   t.undo(); t.undo();
   assert.strictEqual(JSON.stringify(t.data), before);
   assert.deepStrictEqual([t.renamePlaces(right, ''), t.renamePlaces(right, right), JSON.stringify(t.data) === before], [0, 0, true]);

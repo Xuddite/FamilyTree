@@ -58,7 +58,7 @@ function saveSettings() {
     return '';
   } catch (e) {
     logError('settings', e.message);
-    return 'This could not be saved, so it will be forgotten when FamilyTree closes: ' + e.message;
+    return 'Couldn\'t save your settings. Changes will be lost when you close FamilyTree. ' + e.message;
   }
 }
 let settings = { recent: [], prefs: {}, folders: {} };
@@ -89,8 +89,8 @@ async function startIn(kind, usual) {
   if (isDir(dir)) { toldMissing.delete(kind); return dir; }
   if (!toldMissing.has(kind)) {
     toldMissing.add(kind);
-    await dialog.showMessageBox(win, { title: 'Folder not found', type: 'info', message: 'A folder chosen in the settings can\'t be found:\n' + dir,
-      detail: 'It may be on a drive that isn\'t connected. The usual place is used for now. You can choose another folder in File > Settings.', buttons: ['OK'] });
+    await dialog.showMessageBox(win, { title: 'Folder not found', type: 'info', message: 'Folder not found:\n' + dir,
+      detail: 'It may be on a drive that isn\'t connected. The default location will be used instead. You can change the folder in File > Settings.', buttons: ['OK'] });
   }
   return usual;
 }
@@ -125,7 +125,7 @@ ipcMain.handle('getSettings', () => {
   return { values: prefs(), folders: folderList(), windowsDates: windowsDates(), problem };
 });
 ipcMain.handle('setSetting', (e, key, value) => {
-  if (!Settings.valid(key, value)) return 'That can\'t be chosen for this setting.';
+  if (!Settings.valid(key, value)) return 'Invalid value for this setting.';
   if (key === 'textSize') return setTextSize(value);
   settings.prefs[key] = value;
   return saveSettings();
@@ -140,7 +140,7 @@ ipcMain.handle('chooseFolder', async (e, kind) => {
 ipcMain.handle('clearFolder', (e, kind) => (Settings.FOLDERS.includes(kind) ? { problem: setFolder(kind, null), folders: folderList() } : null));
 ipcMain.handle('openFolder', async (e, kind) => {
   const dir = Settings.FOLDERS.includes(kind) && folderOf(kind);
-  if (!dir || !isDir(dir)) return 'That folder can\'t be found. It may be on a drive that isn\'t connected.';
+  if (!dir || !isDir(dir)) return 'Folder not found. It may be on a drive that isn\'t connected.';
   return shell.openPath(dir);
 });
 
@@ -160,7 +160,7 @@ ipcMain.on('logError', (e, msg) => logError('window', msg));
 function showLog() {
   const f = logPath();
   if (fs.existsSync(f)) shell.showItemInFolder(f);
-  else dialog.showMessageBox(win, { title: 'Log file', message: 'No problems have been recorded.', detail: 'If something goes wrong, the details are written to:\n' + f });
+  else dialog.showMessageBox(win, { title: 'Log file', message: 'The log is empty.', detail: 'Errors are logged to:\n' + f });
 }
 
 // ---------- which files the window may save to ----------
@@ -198,11 +198,11 @@ function writeWithBackup(file, text) {
   let backupWarning = null;
   if (settings.backupDir && fileKey(settings.backupDir) === fileKey(own)) {
     // Both copies would have the same name, so the second would take the place of the first
-    backupWarning = 'Saved. Your second backup folder is where the first backups already go, so there is no second copy. Choose another one in File > Settings.';
+    backupWarning = 'Saved, but without a second backup: that folder is already used for your main backups. Choose a different one in File > Settings.';
   } else if (settings.backupDir) {
     try { keepCopy(file, settings.backupDir, keep); } catch (e) {
       logError('backup', e.message);
-      backupWarning = 'Saved, but the copy to your second backup folder failed: ' + e.message;
+      backupWarning = 'Saved, but the backup to your second backup folder failed: ' + e.message;
     }
   }
   return { backup, backupWarning };
@@ -212,7 +212,7 @@ function showBackups() {
   const dir = treeFile && path.join(path.dirname(treeFile), BACKUP_FOLDER);
   if (dir && fs.existsSync(dir)) { shell.openPath(dir); return; }
   dialog.showMessageBox(win, { title: 'Backups', message: 'There are no backups of this tree yet.',
-    detail: treeFile ? 'Each time you save, the version before is kept in:\n' + dir : 'Save the tree first. After that, each save keeps the version before.' });
+    detail: treeFile ? 'Each time you save, the previous version is backed up to:\n' + dir : 'Save the tree first. After that, a backup is created each time you save.' });
 }
 
 // ---------- recovery of unsaved changes ----------
@@ -236,7 +236,7 @@ const GED_FILTER = [{ name: 'GEDCOM', extensions: ['ged', 'gedcom'] }];
 
 /** Never write something that isn't a whole GEDCOM file. */
 function checkTree(text) {
-  if (!/^\uFEFF?0 HEAD\r?\n/.test(text) || !/\n0 TRLR\r?\n?$/.test(text)) throw new Error('The tree could not be written (it was not a complete GEDCOM file).');
+  if (!/^\uFEFF?0 HEAD\r?\n/.test(text) || !/\n0 TRLR\r?\n?$/.test(text)) throw new Error('The tree could not be saved because the file data was incomplete.');
 }
 
 function defaultDir() {
@@ -249,7 +249,7 @@ ipcMain.handle('openDialog', async () => {
 });
 ipcMain.handle('openPath', (e, file) => readTree(file));
 ipcMain.handle('save', (e, file, text) => {
-  if (!isAllowed(file)) throw new Error('This file was not opened here. Use "Save as…" to choose where to save it.');
+  if (!isAllowed(file)) throw new Error('Use "Save as…" to choose where to save this file.');
   checkTree(text);
   const r = writeWithBackup(file, text);
   rememberFile(file);
@@ -281,8 +281,8 @@ ipcMain.handle('exportDialog', async (e, name, text, kind) => {
     if (r.canceled) return null;
     // An export can leave people and details out, so it must never replace the tree itself
     if (treeFile && fileKey(r.filePath) === fileKey(treeFile)) {
-      await dialog.showMessageBox(win, { title: 'Choose another name', type: 'warning', message: 'That is the family tree you have open.',
-        detail: 'An export can leave out people and details, so it can\'t replace your tree. Please give the export a different name.', buttons: ['OK'] });
+      await dialog.showMessageBox(win, { title: 'Choose another name', type: 'warning', message: 'That file is the tree you have open.',
+        detail: 'Exports can leave out people and details, so they can\'t overwrite your tree. Please choose a different name.', buttons: ['OK'] });
       continue;
     }
     if (TREE_EXT.test(r.filePath) && fs.existsSync(r.filePath)) keepCopy(r.filePath, path.join(path.dirname(r.filePath), BACKUP_FOLDER), prefs().keepBackups);
@@ -308,15 +308,15 @@ ipcMain.on('setTreePath', (e, p) => { treeFile = isAllowed(p) ? p : null; });
 ipcMain.handle('addPhotos', async (e, base, many) => {
   if (!base) return { error: 'Save the tree first.' };
   if (!isAllowed(base)) return { error: 'Save the tree first (use "Save as…").' };
-  const r = await dialog.showOpenDialog(win, { title: many ? 'Add photos' : 'Choose the photo file', defaultPath: await startIn('pictures', app.getPath('pictures')),
+  const r = await dialog.showOpenDialog(win, { title: many ? 'Add photos' : 'Choose a photo', defaultPath: await startIn('pictures', app.getPath('pictures')),
     filters: [{ name: 'Pictures', extensions: PICTURES }], properties: many ? ['openFile', 'multiSelections'] : ['openFile'] });
   if (r.canceled || !r.filePaths.length) return null;
   try { return { files: copyPhotos(r.filePaths, base) }; } catch (err) { return { error: err.message }; }
 });
 ipcMain.handle('openPhoto', (e, base, fp) => {
   const p = photoPath(fp, base);
-  if (!p && /^file:\/\/(\/\/)?[^/]/i.test(fp || '')) return 'This photo is kept on another computer, so FamilyTree does not open it. Use "Use a different file…" to choose a copy on this one.';
-  if (!p || !fs.existsSync(p)) return 'The photo file was not found' + (p ? ': ' + p : '.');
+  if (!p && /^file:\/\/(\/\/)?[^/]/i.test(fp || '')) return 'This photo is on another computer, so FamilyTree can\'t open it. Use "Replace file…" to choose a copy on this computer.';
+  if (!p || !fs.existsSync(p)) return 'Photo file not found' + (p ? ': ' + p : '.');
   return shell.openPath(p);
 });
 ipcMain.on('saveRecovery', (e, text, info) => {
@@ -362,14 +362,14 @@ function buildMenu() {
       { type: 'separator' },
       { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
       { label: 'Save as…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('saveAs') },
-      { label: 'Show backups folder', click: () => showBackups() },
+      { label: 'Open backups folder', click: () => showBackups() },
       { type: 'separator' },
-      { label: 'Export (choose GEDCOM version)…', click: () => send('exportGedcom') },
+      { label: 'Export GEDCOM…', click: () => send('exportGedcom') },
       { type: 'separator' },
       { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => win && win.webContents.print({ printBackground: true }) },
       { label: 'Save page as PDF…', click: () => send('print') },
       { type: 'separator' },
-      { label: 'Tree title…', click: () => send('rename') },
+      { label: 'Rename tree…', click: () => send('rename') },
       { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => send('settings') },
       { type: 'separator' },
       { label: 'Exit', click: () => win && win.close() },
@@ -400,7 +400,7 @@ function buildMenu() {
       { label: 'Relationship', accelerator: 'CmdOrCtrl+7', click: () => send('view', 'relationship') },
       { label: 'Sources', accelerator: 'CmdOrCtrl+8', click: () => send('view', 'sources') },
       { type: 'separator' },
-      { label: 'List of names at the side', accelerator: 'CmdOrCtrl+B', click: () => send('names') },
+      { label: 'Names sidebar', accelerator: 'CmdOrCtrl+B', click: () => send('names') },
       { type: 'separator' },
       { label: 'Primary individual', accelerator: 'CmdOrCtrl+H', click: () => send('home') },
       { label: 'Back', accelerator: 'Alt+Left', click: () => send('back') },
@@ -414,7 +414,7 @@ function buildMenu() {
       ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }, { role: 'reload' }]),
     ] },
     { label: '&Tools', submenu: [
-      { label: 'Find everywhere…', accelerator: 'CmdOrCtrl+Shift+F', click: () => send('findEverywhere') },
+      { label: 'Search tree…', accelerator: 'CmdOrCtrl+Shift+F', click: () => send('findEverywhere') },
       { label: 'Advanced search…', click: () => send('advancedSearch') },
       { type: 'separator' },
       { label: 'Find duplicate people…', click: () => send('duplicates') },

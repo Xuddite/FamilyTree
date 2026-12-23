@@ -42,11 +42,11 @@
       hint.classList.toggle('ask', !!r.ask);
       const shown = Dates.display(r.date);
       if (r.ask) {
-        say('Which date is it?', h('div', r.ask.map(d => h('button.btn.small', { type: 'button', onclick: () => put(Dates.display(d), d) }, Dates.display(d))),
-          h('button.btn.small', { type: 'button', title: 'Keep it as text. It will not count as a date.', onclick: () => put(v, v) }, 'As typed')));
+        say('Did you mean:', h('div', r.ask.map(d => h('button.btn.small', { type: 'button', onclick: () => put(Dates.display(d), d) }, Dates.display(d))),
+          h('button.btn.small', { type: 'button', title: 'Keep as plain text instead of a date', onclick: () => put(v, v) }, 'Keep as text')));
       } else if (!v) say('');
-      else if (p.kind === 'text') say('Not a recognised date — will be kept as text');
-      else if (!p.valid) say('That day does not exist in that month');
+      else if (p.kind === 'text') say('Not a recognised date. It will be saved as text.');
+      else if (!p.valid) say('This date doesn\'t exist');
       else say(shown === v ? '' : '= ' + shown);
     };
     inp.addEventListener('input', update);
@@ -64,7 +64,7 @@
   function unansweredDate(el) {
     const at = [...el.querySelectorAll('.hint.ask')].find(x => x.offsetParent);
     if (!at) return false;
-    FT.UI.toast('Choose which date is meant first', true);
+    FT.UI.toast('Choose the correct date before saving', true);
     at.querySelector('button').focus();
     return true;
   }
@@ -100,7 +100,7 @@
       const tb = h('tbody');
       rows.forEach((r, i) => {
         const sel = h('select.f', {}, types.concat(types.includes(r.type) ? [] : [r.type]).map(tp => h('option', { value: tp, selected: tp === r.type }, FT.EVENT_LABELS[tp] || tp)));
-        const kind = h('input.f', { type: 'text', value: r.kind || '', placeholder: 'What kind of event?', style: { marginTop: '3px', display: r.type === 'EVEN' || r.type === 'FACT' ? '' : 'none' } });
+        const kind = h('input.f', { type: 'text', value: r.kind || '', placeholder: 'Event type', style: { marginTop: '3px', display: r.type === 'EVEN' || r.type === 'FACT' ? '' : 'none' } });
         sel.addEventListener('change', () => { r.type = sel.value; kind.style.display = r.type === 'EVEN' || r.type === 'FACT' ? '' : 'none'; });
         kind.addEventListener('input', () => { r.kind = kind.value; });
         const d = dateInput(r.date, r.dateAsks);
@@ -125,16 +125,16 @@
         const priv = h('input', { type: 'checkbox', checked: !!r.private, onchange: () => { r.private = priv.checked; } });
         const moreRow = h('tr.note-row.more-row', { style: { display: r.sortDate || r.private ? '' : 'none' } }, h('td', { colspan: '5' },
           h('div', { style: { display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' } },
-            h('label.lab', { title: 'Only decides where this event goes in the order. It is not shown as the date.' }, 'Sort as'), sort.el,
-            h('label', { style: { marginLeft: '12px' }, title: 'Can be left out when you export' }, priv, ' Private'))));
+            h('label.lab', { title: 'Only used to sort events. It isn\'t shown as the event\'s date.' }, 'Sort as'), sort.el,
+            h('label', { style: { marginLeft: '12px' }, title: 'Can be excluded when you export' }, priv, ' Private'))));
         tb.append(h('tr.ev-row',
           h('td', sel, kind),
-          h('td', d.el, r.datePhrase ? h('div.hint', { title: 'How the date was written originally. It is kept unless you change the date.' }, '“' + r.datePhrase + '”') : null),
+          h('td', d.el, r.datePhrase ? h('div.hint', { title: 'Original date text. It is kept unless you change the date.' }, '“' + r.datePhrase + '”') : null),
           h('td', place),
           h('td', cause, value),
           h('td', { style: { whiteSpace: 'nowrap' } },
             h('button.iconbtn', { type: 'button', title: 'Add a note', onclick: () => { noteRow.style.display = ''; note.focus(); } }, '📝'),
-            h('button.iconbtn', { type: 'button', title: 'Sort date and private', onclick: () => { moreRow.style.display = ''; sort.inp.focus(); } }, '⋯'),
+            h('button.iconbtn', { type: 'button', title: 'More options', onclick: () => { moreRow.style.display = ''; sort.inp.focus(); } }, '⋯'),
             h('button.iconbtn', { type: 'button', title: 'Move up', disabled: i === 0, onclick: () => { rows.splice(i - 1, 0, rows.splice(i, 1)[0]); draw(); } }, '▲'),
             h('button.iconbtn', { type: 'button', title: 'Move down', disabled: i === rows.length - 1, onclick: () => { rows.splice(i + 1, 0, rows.splice(i, 1)[0]); draw(); } }, '▼'),
             h('button.iconbtn.del', { type: 'button', title: 'Remove this event', onclick: () => { rows.splice(i, 1); draw(); } }, '✕'))), noteRow, moreRow);
@@ -225,11 +225,11 @@
       const p = as(said), status = t.livingStatus(p), birth = t.birth(p);
       yes.checked = status === 'living';
       no.checked = status === 'dead';
-      why.textContent = t.hasDied(p) ? (t.death(p).date ? '' : 'Add a date or place to the death under Events, if you know one')
-        : status === 'unknown' ? 'Not known: there are no dates to go by'
+      why.textContent = t.hasDied(p) ? (t.death(p).date ? '' : 'Add the date or place of death under Events, if known')
+        : status === 'unknown' ? 'Unknown: no dates recorded'
         : status === 'living' && said ? ''
         : (status === 'dead' ? `Assumed: born more than ${FT.MAX_AGE} years ago` : `Assumed: no death recorded, and born in the last ${FT.MAX_AGE} years`)
-          + (birth && Dates.year(birth.date) ? '' : ', going by other dates');
+          + (birth && Dates.year(birth.date) ? '' : ', based on other dates');
     };
     no.addEventListener('change', () => { said = false; evs.setDied(true); show(); });
     yes.addEventListener('change', () => {
@@ -250,7 +250,7 @@
 
   /** Before Cancel, Escape or × closes a form: ask, if anything was changed. */
   async function okToDiscard(form) {
-    return !form.changed() || FT.UI.confirm('Discard changes?', 'You have changed ' + form.what + '. Close without keeping the changes?', 'Discard', true);
+    return !form.changed() || FT.UI.confirm('Discard changes?', 'Your changes to ' + form.what + ' will be lost.', 'Discard', true);
   }
 
   // ---------------- person ----------------
@@ -276,7 +276,7 @@
         const given = cell('given', 'Given names'), surname = cell('surname', 'Surname');
         // The ⇄ button swaps the order the name is written in, e.g. "Mei-ling Lam" <-> "Lam Mei-ling"
         const flip = h('td', { style: { width: '1%', verticalAlign: 'bottom' } }, h('button.iconbtn.flip', { type: 'button',
-          title: n.surnameFirst ? 'Written surname first. Click to put the given names first.' : 'Click to write this name surname first (e.g. Chinese, Japanese, Korean, Hungarian names)',
+          title: n.surnameFirst ? 'Shown surname first. Click to show given names first.' : 'Click to show the surname first (e.g. Chinese, Japanese, Korean, Hungarian names)',
           onclick: () => { n.surnameFirst = !n.surnameFirst; drawNames(); } }, '⇄'));
         tb.appendChild(h('tr',
           h('td', { style: { width: '19%', verticalAlign: 'bottom' } }, type),
@@ -311,7 +311,7 @@
         h('div.form-row', { style: { marginTop: '8px' } },
           h('label.lab', 'Sex'), sexSel,
           h('label.lab', { style: { marginLeft: '12px' }, title: 'Separate nicknames with commas' }, 'Nicknames'), nick,
-          h('label', { style: { marginLeft: '12px' }, title: 'Private people can be left out when exporting' }, priv, ' Private')),
+          h('label', { style: { marginLeft: '12px' }, title: 'Private people can be excluded when you export' }, priv, ' Private')),
         living.el,
         h('div.form-row',
           h('label.lab', { title: 'Your own reference number for this person (GEDCOM REFN)' }, 'ID #'), refn,
@@ -440,7 +440,7 @@
           onClose: (r) => { app.removeForm(entry); resolve(r || null); }, onEnter: finish, cancel,
           buttons: [
             { label: 'Delete family…', danger: true, left: true, action: async (close) => {
-              if (await FT.UI.confirm('Delete family', 'Delete this family group? The people stay in the tree; only the links between them (marriage and children) are removed.\n\nYou can undo this with Ctrl+Z.', 'Delete family', true)) {
+              if (await FT.UI.confirm('Delete family', 'Delete this family? The people will stay in the tree. Only the marriage and the links between parents and children will be removed.\n\nYou can undo this with Ctrl+Z.', 'Delete family', true)) {
                 close(null); t.deleteFamily(fid);
               }
             } },
@@ -451,7 +451,7 @@
         d.body.append(
           h('div.form-sec', h('h4', 'Couple'), spouseWrap,
             h('label', { title: 'They had children together but did not marry' }, notMarried, ' Not married (they had children together but did not marry)'),
-            h('div', h('label', { title: 'The people themselves stay, but not how they are connected' }, priv, ' Private (can be left out of an export)'))),
+            h('div', h('label', { title: 'The people are still exported, but not their family links' }, priv, ' Private (can be excluded from exports)'))),
           h('div.form-sec', h('h4', 'Marriage and other events'), evs.el),
           h('div.form-sec', h('h4', 'Children'), kidsWrap),
           h('div.form-sec', h('h4', 'Notes'), notes.el));

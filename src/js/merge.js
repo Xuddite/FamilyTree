@@ -116,7 +116,7 @@
   }
 
   function eventText(e) {
-    return [e.value && e.value !== 'Y' ? e.value : '', Dates.display(e.date), e.datePhrase && '“' + e.datePhrase + '”', e.place, e.cause && 'Cause: ' + e.cause, e.sortDate && 'Sort as ' + Dates.display(e.sortDate)].filter(Boolean).join(' · ') || 'yes, no details';
+    return [e.value && e.value !== 'Y' ? e.value : '', Dates.display(e.date), e.datePhrase && '“' + e.datePhrase + '”', e.place, e.cause && 'Cause: ' + e.cause, e.sortDate && 'Sort as ' + Dates.display(e.sortDate)].filter(Boolean).join(' · ') || 'no details';
   }
 
   /** The events of two records in one list. about: words for the question, when it isn't the person's own event. */
@@ -212,7 +212,7 @@
     M.relinkRaw(t.data, '@' + drop + '@', '@' + keep + '@');
     t.touch(a);
     for (const id of a.children) for (const p of [a.husband, a.wife]) {
-      if (p && M.Tree.isParentPedi(t.childPedi(id, keep)) && t.isAbove(id, p, keep)) throw Object.assign(new Error(`${t.displayName(id)} would become their own ancestor. Keep the two families apart instead.`), { forUser: true });
+      if (p && M.Tree.isParentPedi(t.childPedi(id, keep)) && t.isAbove(id, p, keep)) throw Object.assign(new Error(`${t.displayName(id)} would become their own ancestor. Keep the two families separate instead.`), { forUser: true });
     }
   }
   /** Lists of [{ [key]: whose, extra }] together */
@@ -385,7 +385,7 @@
     for (const x of families) {
       const f = t.family(x.a), g = t.family(x.b), sp = t.person([f.husband, f.wife].find(id => id && id !== keep));
       const r = ask({ key: 'family:' + x.a + ':' + x.b, label: x.parents ? 'Parents' : 'Family with ' + (sp ? t.displayName(sp) : 'unknown spouse'), a: familyText(t, f, x.parents), b: familyText(t, g, x.parents), pick: x.pick,
-        options: [{ value: 'one', side: 'both', text: x.parents ? 'The same parents: make them one family' : 'The same family: make it one' }, { value: 'two', side: 'both', text: x.parents ? 'Keep two sets of parents' : 'Keep two families, as if they married twice' }] });
+        options: [{ value: 'one', side: 'both', text: x.parents ? 'Same parents: merge into one family' : 'Same family: merge into one' }, { value: 'two', side: 'both', text: x.parents ? 'Keep both sets of parents' : 'Keep as two separate families' }] });
       if (r !== 'one') continue;
       joinFamilies(t, x.a, x.b, ask);
       now.set(x.b, x.a);

@@ -42,7 +42,7 @@
     /** Attributes for anything that stands for a person */
     const pick = (x) => ({
       'data-pid': x.id, 'data-focus-key': 'fam-' + x.id, tabindex: '0', role: 'option',
-      title: x.id === pid ? 'Click to see details · double-click to edit' : 'Click to see details · double-click to show their family',
+      title: x.id === pid ? 'Click for details · double-click to edit' : 'Click for details · double-click to show their family',
       onclick: (e) => { if (!e.target.closest('button')) select(x.id); },
       ondblclick: (e) => { if (!e.target.closest('button')) show(x.id); },
       onkeydown: (e) => {
@@ -106,7 +106,7 @@
       }
       kids.appendChild(h('div.view-head', h('h2', 'Children ', h('span.muted', '(' + list.length + ')'), fams.length > 1 ? h('span.muted', ' with ' + (spouse ? nameText(t, spouse) : 'unknown')) : null),
         h('div.tools',
-          list.length > 1 ? h('button.btn.small', { onclick: () => t.sortChildrenByBirth(fid), title: 'Put the children in order of birth' }, 'Sort by birth') : null,
+          list.length > 1 ? h('button.btn.small', { onclick: () => t.sortChildrenByBirth(fid), title: 'Sort children by birth date' }, 'Sort by birth') : null,
           h('button.btn.small', { onclick: () => fam ? app.addChildToFamily(fid) : app.addChildTo(pid) }, '+ Add child'))));
       if (!list.length) kids.appendChild(h('div.muted.fam-none', 'No children recorded.'));
       else kids.appendChild(h('table.grid', h('thead', h('tr', h('th', ''), h('th', '#'), h('th', 'Name'), h('th', 'Birth'), h('th', 'Death'), h('th', 'Family'), h('th', ''))), h('tbody', list.map((c, i) => {
@@ -169,7 +169,7 @@
     const shortLabel = (e, word) => (e ? FT.eventLabel(e) : word);
     const nSources = FT.Sources.count(t, p.id);
     return h('div.card.sex-' + p.sex,
-      photo ? h('button.card-photo', { title: 'Main photo: click to see it', onclick: () => app.viewPhoto(p.id, photo.id) }, FT.V.photoImg(app, photo.rec, 'avatar-img')) : null,
+      photo ? h('button.card-photo', { title: 'Click to view the main photo', onclick: () => app.viewPhoto(p.id, photo.id) }, FT.V.photoImg(app, photo.rec, 'avatar-img')) : null,
       h('div.name', nameText(t, p), numberMark(p, true), h('span.years', '  ' + [t.lifespan(p), p.id].filter(Boolean).join(' · ')),
         p.private ? h('span.tagpill', 'private') : null),
       h('div.fam-facts',

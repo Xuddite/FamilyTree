@@ -8,7 +8,7 @@ const GIVEN = 'input[placeholder="Given names"]';
 const given = `FT.app.tree.person('I1').names[0].given`;
 const ready = (t) => t.until(`FT.app.tree && FT.app.current`);
 const editInline = async (t) => { await t.js(`FT.app.go('I1', 'individual'); 0`); await t.click('Edit'); };
-const KEEP = 'Keep what you typed?';
+const KEEP = 'Save changes?';
 
 module.exports = {
   async 'typing on the Individual page'(t) {
@@ -42,7 +42,7 @@ module.exports = {
     await editInline(t);
     await t.type(GIVEN, before);
     await t.js(`FT.app.setView('family'); 0`);
-    await t.click('Keep changes');
+    await t.click('Save changes');
     await t.until(`FT.app.view === 'family'`);
     assert.strictEqual(await t.js(given), before);
     await editInline(t);
@@ -103,7 +103,7 @@ module.exports = {
     await t.click('Keep editing');
     assert.strictEqual(await t.js(`document.querySelector('.overlay ${GIVEN}').value`), 'Typed');
     assert.strictEqual(await t.close(), false);
-    await t.click('Keep changes');
+    await t.click('Save changes');
     await t.until(`[...document.querySelectorAll('.overlay header span')].some(x => x.textContent === 'Unsaved changes')`);
     assert.strictEqual(fs.readFileSync(t.tree, 'utf8'), before);
     let gone = false;
@@ -166,7 +166,7 @@ module.exports = {
     t.answers.push({ filePaths: [file] });
     await t.js(`FT.app.command('open'); 0`);
     await t.until(`document.querySelector('.overlay')`);
-    assert.match(await t.js(`document.querySelector('.overlay').textContent`), /separate copy in each/);
+    assert.match(await t.js(`document.querySelector('.overlay').textContent`), /copied to each place/);
     await t.click('OK');
     await t.until(`!document.querySelector('.overlay')`);
     await t.js(`FT.app.go('I1', 'individual'); 0`);
@@ -193,7 +193,7 @@ module.exports = {
     await t.js(`{ const s = ${last('tr.ev-row select')}; s.value = 'OCCU'; s.dispatchEvent(new Event('change')); 0 }`);
     await t.click('Burial');
     assert.strictEqual(await t.js(`${last('tr.more-row')}.style.display`), 'none');
-    await t.js(`{ const r = ${last('tr.ev-row')}; r.querySelector('button[title="Sort date and private"]').click(); 0 }`);
+    await t.js(`{ const r = ${last('tr.ev-row')}; r.querySelector('button[title="More options"]').click(); 0 }`);
     await t.js(`{ const r = ${last('tr.more-row')}, d = r.querySelector('input[type=text]'), c = r.querySelector('input[type=checkbox]');
       d.value = '1 jan 1700'; d.dispatchEvent(new Event('input')); c.click(); 0 }`);
     assert.ok(await t.js(`{ const b = ${top}.querySelector('table.edit:not(.names)'); b.scrollWidth <= b.parentElement.clientWidth }`), 'the table fits');
@@ -571,14 +571,14 @@ module.exports = {
     await t.click('Undo');
     assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
 
-    // Two different people are not suggested again, until they are put back
-    await press('I401 I405', 'Different people');
+    // Two different people are not suggested again, until they are restored
+    await press('I401 I405', 'Not a duplicate');
     assert.ok(!(await t.js(pairs)).includes('I401 I405'));
     await t.click('Close');
     await t.js(`FT.app.command('duplicates'); 0`);
     assert.ok(!(await t.js(pairs)).includes('I401 I405'));
     await t.js(`document.querySelector('.dup-dialog input[type=checkbox]').click(); 0`);
-    await press('I401 I405', 'Put back');
+    await press('I401 I405', 'Restore');
     await t.js(`document.querySelector('.dup-dialog input[type=checkbox]').click(); 0`);
     assert.ok((await t.js(pairs)).includes('I401 I405'));
     await t.click('Close');
@@ -611,8 +611,8 @@ module.exports = {
 
     // Two misspelled ones take the right spelling together, and one undo brings them back
     await t.js(`document.querySelector('.places-dialog tr[data-place="${right}"]').click(); document.querySelectorAll('.tidy-alike input').forEach(x => x.click()); 0`);
-    assert.strictEqual(await t.js(`document.querySelector('.tidy-hint').textContent`), 'Changes 2 events.');
-    await t.click('Change everywhere');
+    assert.strictEqual(await t.js(`document.querySelector('.tidy-hint').textContent`), 'This will update 2 events.');
+    await t.click('Rename everywhere');
     assert.deepStrictEqual([await t.js(uses), await t.js(rows)], [was + 2, [undefined]]);
     await t.click('Undo');
     assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
@@ -620,7 +620,7 @@ module.exports = {
     // Typing another spelling changes every use of it
     await t.js(`document.querySelector('.places-dialog tr[data-place="${right}"]').click(); 0`);
     await t.type('.places-dialog .src-detail input[type=text]', 'Elmsworth, Northshire, Kingdom of Fictland');
-    await t.click('Change everywhere');
+    await t.click('Rename everywhere');
     assert.deepStrictEqual(await t.js(`[${uses}, FT.app.tree.placeUsage().get('Elmsworth, Northshire, Kingdom of Fictland')]`), [undefined, was]);
   },
 
@@ -688,7 +688,7 @@ module.exports = {
     const want = await t.js(`FT.Search.people(FT.app.tree, { all: true, conds: [{ field: 'birthDate', op: 'before', a: '1850' }, { field: 'deathDate', op: 'blank' }] }).map(p => p.id).sort()`);
     await t.js(`FT.app.command('advancedSearch'); 0`);
     await t.until(`document.querySelector('.adv-dialog')`);
-    assert.match(await t.js(count), /Fill in a condition/);
+    assert.match(await t.js(count), /Enter a condition/);
 
     // Born before 1850, and no death date
     await set(0, 0, 'birthDate');
@@ -697,13 +697,13 @@ module.exports = {
       await t.until(`/Check the date/.test(${count}) && ${why}.test(document.querySelector('.adv-problem').textContent)`);
     }
     await set(0, 2, '1850');
-    await t.click('+ Add a condition');
+    await t.click('+ Add condition');
     await set(1, 0, 'deathDate');
     await set(1, 1, 'blank');
     await t.until(`${count} === '${want.length} people found'`);
     assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.adv-result tbody tr')].map(x => x.dataset.pid).sort()`), want);
 
-    // The same people in the Name List, until it is taken off
+    // The same people in the Name List, until it is removed
     await t.click('Show in Name List');
     const listed = `[...document.querySelectorAll('#main .nl-wrap tbody tr')].length`;
     assert.deepStrictEqual(await t.js(`[FT.app.view, ${listed}, document.querySelector('.nl-adv span').textContent]`), ['namelist', want.length, 'Advanced search: Birth date is before 1850, and Death date is blank']);
@@ -719,8 +719,8 @@ module.exports = {
     // A kept search this version can't use doesn't stop it, and Start again empties it
     await t.js(`FT.app.viewState.search = { conds: [{ field: 'gone', op: 'is' }, { field: 'sex', op: 'is', a: 'X' }, null] }; FT.app.command('advancedSearch'); 0`);
     await t.until(`/2 people found/.test(${count})`);
-    await t.click('Start again');
-    assert.deepStrictEqual(await t.js(`[${rows}.length, /Fill in/.test(${count}), FT.app.tree.dirty]`), [1, true, false]);
+    await t.click('Clear all');
+    assert.deepStrictEqual(await t.js(`[${rows}.length, /Enter a condition/.test(${count}), FT.app.tree.dirty]`), [1, true, false]);
   },
 
   async 'the life summary under the list'(t) {
@@ -750,7 +750,7 @@ module.exports = {
     await t.js(`FT.app.setView('sources'); 0`);
     await t.click('+ New source');
     const tip = `document.querySelector('.src-help').textContent`, tall = `document.querySelector('.src-help').offsetHeight`;
-    assert.match(await t.js(tip), /list of sources is sorted by it/, 'the title, where the cursor starts');
+    assert.match(await t.js(tip), /Sources are sorted by title/, 'the title, where the cursor starts');
     const rows = await t.js(`[...document.querySelectorAll('.overlay [data-help]')].map(x => x.dataset.help)`);
     assert.strictEqual(rows.length, 11);
     const height = await t.js(tall);
@@ -886,7 +886,7 @@ module.exports = {
     const { Menu, shell } = require('electron');
     const opened = [];
     shell.openPath = async (p) => { opened.push(p); return ''; };
-    const show = () => Menu.getApplicationMenu().items[0].submenu.items.find(i => i.label === 'Show backups folder').click();
+    const show = () => Menu.getApplicationMenu().items[0].submenu.items.find(i => i.label === 'Open backups folder').click();
     show();
     assert.deepStrictEqual([opened, t.asked.map(a => a.options.message)], [[], ['There are no backups of this tree yet.']]);
     await t.js(`FT.app.command('save'); 0`);
@@ -950,7 +950,7 @@ module.exports = {
     await t.click('General');
     await t.js(`${box('capitals')}.click(); 0`);
     await choose('nicknames', 'John (Jack)');
-    await choose('number', 'Person number');
+    await choose('number', 'Person ID');
     await choose('dateFormat', 'January 10, 1959');
     await t.until(() => kept('dateFormat') === 'mdy-long');
     assert.strictEqual(await row('I91'), '♂SANDYWELL, Henry James (Harry) III, OBE [I91]');
@@ -980,9 +980,9 @@ module.exports = {
       g.dispatchEvent(ev('mousedown', 300)); document.dispatchEvent(ev('mousemove', 340)); document.dispatchEvent(ev('mouseup', 340)); 0 }`);
     assert.strictEqual((await at('#side'))[1], was + 40);
 
-    // Back to the standard settings, one tab at a time
-    await t.click('Put back the standard settings…');
-    await t.click('Put back');
+    // Back to the defaults, one tab at a time
+    await t.click('Restore defaults…');
+    await t.click('Restore defaults');
     await t.until(() => kept('sideList') === 'right');
     assert.ok((await at('#side'))[0] > (await at('#main'))[0]);
     assert.strictEqual(kept('capitals'), true);
@@ -1034,7 +1034,7 @@ module.exports = {
     const before = fs.readdirSync(own).length;
     await t.wait(1100); // backups are named by the second
     await t.js(`FT.app.tree.toggleBookmark('I2'); FT.app.command('save'); 0`);
-    await t.until(`[...document.querySelectorAll('.toast')].some(x => /there is no second copy/.test(x.textContent))`);
+    await t.until(`[...document.querySelectorAll('.toast')].some(x => /without a second backup/.test(x.textContent))`);
     const copies = fs.readdirSync(own).filter(f => f.endsWith('.ged')).sort();
     assert.strictEqual(fs.readdirSync(own).length, before + 1);
     assert.notStrictEqual(fs.readFileSync(path.join(own, copies.pop()), 'utf8'), fs.readFileSync(t.tree, 'utf8'), 'the backup is the version before');
@@ -1047,9 +1047,9 @@ module.exports = {
     await t.js(`FT.app.command('settings'); 0`);
     await t.until(`document.querySelector('[data-folder=exports] .set-gone')`);
 
-    // Putting back the standard settings forgets them all, and deletes nothing
-    await t.click('Put back the standard settings…');
-    await t.click('Put back');
+    // Restoring the defaults forgets them all, and deletes nothing
+    await t.click('Restore defaults…');
+    await t.click('Restore defaults');
     await t.until(`document.querySelectorAll('.set-path.muted').length === 5`);
     const s = JSON.parse(fs.readFileSync(path.join(t.dir, 'user', 'settings.json'), 'utf8'));
     assert.deepStrictEqual([s.folders, s.backupDir, fs.readdirSync(dirs.copies).length], [{}, undefined, 1]);
@@ -1090,11 +1090,11 @@ module.exports = {
     await t.js(`FT.Prefs.set('capitals', true)`);
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(user, 'settings.json'), 'utf8')).prefs.capitals, true);
     // Nor can a wrong value get in
-    assert.match(await t.js(`FT.Storage.setSetting('capitals', 'x')`), /can't be chosen/);
+    assert.match(await t.js(`FT.Storage.setSetting('capitals', 'x')`), /Invalid value/);
     // A change that can't be saved says so
     const real = fs.renameSync;
     fs.renameSync = () => { throw new Error('disk full'); };
-    try { assert.match(await t.js(`FT.Prefs.set('capitals', false)`), /could not be saved/); } finally { fs.renameSync = real; }
+    try { assert.match(await t.js(`FT.Prefs.set('capitals', false)`), /Couldn't save/); } finally { fs.renameSync = real; }
   },
 
   async 'dates typed in numbers'(t) {
@@ -1104,12 +1104,12 @@ module.exports = {
     await editInline(t);
     await t.type(box, '');
     await t.js(`{ const x = document.querySelector('${box}'); x.focus(); x.value = '5/10/1959'; x.dispatchEvent(new Event('input', { bubbles: true })); 0 }`);
-    assert.deepStrictEqual(await t.js(buttons), ['5 Oct 1959', '10 May 1959', 'As typed']);
+    assert.deepStrictEqual(await t.js(buttons), ['5 Oct 1959', '10 May 1959', 'Keep as text']);
 
     // It can't be saved, in any way, until that is answered
     for (const save of [() => t.click('Save changes'), () => t.js(`FT.app.command('save'); 0`)]) {
       await save();
-      assert.deepStrictEqual(await t.js(`[!!document.querySelector('${box}'), ${birth}, /Choose which date/.test(document.querySelector('.toast').textContent)]`), [true, '28 SEP 1962', true]);
+      assert.deepStrictEqual(await t.js(`[!!document.querySelector('${box}'), ${birth}, /Choose the correct date/.test(document.querySelector('.toast').textContent)]`), [true, '28 SEP 1962', true]);
       await t.js(`document.querySelector('.toast').remove()`);
     }
     await t.click('10 May 1959');
@@ -1120,7 +1120,7 @@ module.exports = {
     // Kept as it was typed. Afterwards it stays like that, whatever the settings say, as nobody has typed it again.
     await editInline(t);
     await t.js(`{ const x = document.querySelector('${box}'); x.focus(); x.value = '5/10/1959'; x.dispatchEvent(new Event('input', { bubbles: true })); 0 }`);
-    await t.click('As typed');
+    await t.click('Keep as text');
     await t.click('Save changes');
     await t.until(`${birth} === '5/10/1959'`);
     await t.js(`FT.Prefs.set('typedDates', 'mdy').then(() => FT.Prefs.set('dateFormat', 'dmy-long'))`);

@@ -54,8 +54,8 @@
     const need = least(n), narrow = room.w < need.w, low = room.h < need.h;
     if (n >= 7 && (narrow || low)) {
       const ok = await FT.UI.confirm('Show ' + n + ' generations?',
-        `This window is too small to show ${n} generations at once. You would have to scroll ${narrow && low ? 'up and down, and sideways,' : low ? 'up and down' : 'sideways'} to see everyone.\n\n` +
-        `The chart needs ${need.w} × ${need.h} pixels and has ${Math.round(room.w)} × ${Math.round(room.h)}. A bigger window helps${narrow && FT.Sidebar.shown() ? ', and so does hiding the list of names at the side' : ''}.`, 'Show ' + n + ' generations');
+        `This window is too small to fit ${n} generations, so you will need to scroll to see everyone.\n\n` +
+        `Size needed: ${need.w} × ${need.h} pixels. Available: ${Math.round(room.w)} × ${Math.round(room.h)}. Try enlarging the window${narrow && FT.Sidebar.shown() ? ' or hiding the names sidebar' : ''}.`, 'Show ' + n + ' generations');
       if (!ok) return;
     }
     st.gens = n;
@@ -180,7 +180,7 @@
       }, '⇄ ' + (t.parentFamilies(p.id).findIndex(pf => pf.fam === shownParents(p).fam) + 1) + '/' + npf) : null);
       box.appendChild(b);
       if (hasMore) {
-        box.appendChild(h('button.ped-more', { tabindex: '-1', 'data-more': n, title: 'There are more ancestors on this line. Click to move the chart one generation this way.',
+        box.appendChild(h('button.ped-more', { tabindex: '-1', 'data-more': n, title: 'More ancestors. Click to move the chart back one generation on this line.',
           style: { left: (x + BW + 3) + 'px', top: (y + BH / 2 - Math.min(24, BH) / 2) + 'px', height: Math.min(24, BH) + 'px' }, onclick: () => shift(n) }, '▸'));
       }
     }

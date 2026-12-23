@@ -124,8 +124,8 @@
     given: C('Names', 'Given names', 'text', (t, p) => t.primaryName(p).given),
     givenSdx: C('Names', 'Soundex (given)', 'text', (t, p) => soundex((t.primaryName(p).given || '').split(/\s+/)[0])),
     nick: C('Names', 'Nicknames', 'text', (t, p) => (p.nicks || []).join(', ')),
-    prefix: C('Names', 'Title (before name)', 'text', (t, p) => t.primaryName(p).prefix),
-    suffix: C('Names', 'Title (after name)', 'text', (t, p) => t.primaryName(p).suffix),
+    prefix: C('Names', 'Prefix', 'text', (t, p) => t.primaryName(p).prefix),
+    suffix: C('Names', 'Suffix', 'text', (t, p) => t.primaryName(p).suffix),
     title: C('Names', 'Title (nobility etc.)', 'text', (t, p) => p.title),
     phonetic: C('Names', 'Name (phonetic)', 'text', (t, p, say) => namesOfType(p, 'phonetic', say), { names: true }),
     romanized: C('Names', 'Name (romanized)', 'text', (t, p, say) => namesOfType(p, 'romanized', say), { names: true }),
@@ -171,7 +171,7 @@
     marrNotes: C('Marriage', 'Has marriage notes', 'text', (t, p) => yes(t.spouseFamilies(p.id).some(sf => hasNotes(sf.family)))),
     marrSources: C('Marriage', 'Has marriage sources', 'text', (t, p) => yes(t.spouseFamilies(p.id).some(sf => hasSources(sf.family)))),
 
-    living: C('Record', 'Living', 'text', (t, p) => ({ living: 'Yes', unknown: 'Not known' })[t.livingStatus(p)] || ''),
+    living: C('Record', 'Living', 'text', (t, p) => ({ living: 'Yes', unknown: 'Unknown' })[t.livingStatus(p)] || ''),
     private: C('Record', 'Private', 'text', (t, p) => yes(p.private)),
     refn: C('Record', 'ID number', 'text', (t, p) => p.refn),
     fsid: C('Record', 'FamilySearch ID', 'text', (t, p) => p.fsid),
@@ -192,7 +192,7 @@
     country: C('Contact', 'Country', 'text', (t, p) => contact(p).country),
     phone: C('Contact', 'Phone', 'text', (t, p) => contact(p).phone),
     email: C('Contact', 'Email', 'text', (t, p) => contact(p).email),
-    url: C('Contact', 'Web site', 'text', (t, p) => contact(p).url),
+    url: C('Contact', 'Website', 'text', (t, p) => contact(p).url),
   };
   // Birth, or the next best event: most people have something to show, and it all fits
   const DEFAULT_COLS = ['id', 'name', 'sex', 'bmdLabel', 'bmdDate', 'bmdPlace', 'age'];
@@ -329,11 +329,11 @@
       placeIn,
       h('select', { onchange: (e) => { f.sex = e.target.value; save(); } },
         [['', 'Any sex'], ['M', 'Male'], ['F', 'Female'], ['X', 'Intersex / other'], ['U', 'Unknown']].map(([v, l]) => h('option', { value: v, selected: f.sex === v }, l))),
-      h('button.btn.small', { title: 'Find people by several conditions at once', onclick: () => FT.Find.advancedDialog(app, f.adv) }, 'Advanced search…'),
+      h('button.btn.small', { title: 'Search using several conditions', onclick: () => FT.Find.advancedDialog(app, f.adv) }, 'Advanced search…'),
       (f.text || f.from || f.to || f.place || f.sex || f.letter || f.adv) ? h('button.btn.small', { onclick: () => { st.f = null; state(app); save(); } }, 'Clear filters') : null));
 
-    if (f.adv) el.appendChild(h('div.nl-adv', h('span', h('b', 'Advanced search: '), FT.Search.describe(f.adv) + (f.adv.maybe ? ' (with uncertain dates that might fit)' : '')),
-      h('button.btn.small', { title: 'Take the advanced search off the list', onclick: () => { delete f.adv; save(); } }, 'Remove')));
+    if (f.adv) el.appendChild(h('div.nl-adv', h('span', h('b', 'Advanced search: '), FT.Search.describe(f.adv) + (f.adv.maybe ? ' (including possible date matches)' : '')),
+      h('button.btn.small', { title: 'Remove the advanced search filter', onclick: () => { delete f.adv; save(); } }, 'Remove')));
 
     // ---- table
     const sortIdx = (col) => st.sort.findIndex(s => s.col === col);
@@ -358,7 +358,7 @@
         title: 'Click to sort by ' + COLS[col].label.toLowerCase() + '. Shift-click to add as a second sort.',
       }, COLS[col].label, i >= 0 ? h('span.arrow', st.sort[i].dir > 0 ? '▲' : '▼', st.sort.length > 1 ? h('sub', String(i + 1)) : null) : null,
         h('span.col-resize', {
-          title: 'Drag to change the column width · double-click to fit it to its contents',
+          title: 'Drag to resize · double-click to fit contents',
           onmousedown: (e) => startResize(e, col),
           ondblclick: (e) => { e.stopPropagation(); fitColumn(col); },
           onclick: (e) => e.stopPropagation(),
@@ -506,7 +506,7 @@
     const { _nlScroll: down, _nlScrollX: across } = app; // read both first: setting one reports a scroll
     if (down) wrap.scrollTop = down;
     if (across) wrap.scrollLeft = across;
-    if (!shown.length) el.appendChild(h('div.empty-state', 'Nobody matches these filters.'));
+    if (!shown.length) el.appendChild(h('div.empty-state', 'No matches. Try changing the filters.'));
   }
 
   /* The Columns… window: every available column on the left (tick to show it), and the shown
@@ -555,8 +555,8 @@
         h('button.mini.x', { title: k === 'name' ? 'The name column is always shown' : 'Remove this column', disabled: k === 'name',
           onclick: (e) => { e.stopPropagation(); hide(k); if (selected === k) selected = null; apply(); } }, '✕'))));
       d.body.appendChild(h('div.colpick2',
-        h('div.colpick-pane', h('div.colpick-title', 'Available columns ', h('span.muted', '— tick to show')), avail),
-        h('div.colpick-pane', h('div.colpick-title', 'Shown columns ', h('span.muted', '— first is leftmost')), shown)));
+        h('div.colpick-pane', h('div.colpick-title', 'Available columns ', h('span.muted', '— select to show')), avail),
+        h('div.colpick-pane', h('div.colpick-title', 'Shown columns ', h('span.muted', '— left to right')), shown)));
       avail.scrollTop = availScroll;
       shown.scrollTop = shownScroll;
       const sel = shown.querySelector('.colrow.sel');

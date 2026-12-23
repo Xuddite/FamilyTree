@@ -20,7 +20,7 @@
     }
     if (ev.value && ev.value !== 'Y') parts.push(h('span', (parts.length ? ' · ' : '') + ev.value));
     if (ev.place) parts.push(h('span.place', (parts.length ? ' · ' : '') + ev.place));
-    if (!parts.length) parts.push(h('span.muted', 'yes, no details'));
+    if (!parts.length) parts.push(h('span.muted', 'no details'));
     return parts;
   }
 
@@ -102,7 +102,7 @@
     const box = (why) => h('div.photo-missing.' + cls, { title: MF.toPath(rec.file) }, h('span', why), h('small', MF.name(rec.file)));
     const url = FT.Storage.photoUrl(rec.file);
     if (!url) return box(FT.Storage.isNative ? 'No file' : 'Photo');
-    if (rec.form && !MF.viewable(rec.form)) return box('Can\'t show this kind of file here');
+    if (rec.form && !MF.viewable(rec.form)) return box('No preview available');
     const img = h('img.' + cls, { src: url, alt: rec.title || MF.name(rec.file), title: rec.title || '' });
     img.addEventListener('error', () => img.replaceWith(box('File not found')));
     return img;
