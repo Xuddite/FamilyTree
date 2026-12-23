@@ -95,7 +95,7 @@
       s.appendChild(svg('line', { class: 'gridline', x1: X(yr), x2: X(yr), y1: TOP - 8, y2: H }));
       s.appendChild(svg('text', { class: 'axis', x: X(yr), y: 16, 'text-anchor': 'middle' }, Dates.yearText(yr)));
     }
-    if (NOW >= y0 && NOW <= y1) s.appendChild(svg('line', { x1: X(NOW), x2: X(NOW), y1: TOP - 8, y2: H, stroke: '#c39a2b', 'stroke-dasharray': '3 3' }));
+    if (NOW >= y0 && NOW <= y1) s.appendChild(svg('line', { x1: X(NOW), x2: X(NOW), y1: TOP - 8, y2: H, stroke: '#b08640', 'stroke-dasharray': '3 3' }));
 
     const warnings = [];
     const meSpan = span(t, me);

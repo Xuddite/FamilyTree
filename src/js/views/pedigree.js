@@ -148,7 +148,7 @@
         const c = pos[childN];
         const x1 = c.x + BW, y1 = c.y + c.h / 2, x2 = x, y2 = y + BH / 2, mx = x2 - GAPX / 2; // where the box reaches over this generation, the line comes out of its top or bottom
         const dashed = via[childN] && !FT.Tree.isParentPedi(via[childN].pedi) && linkLabel(child, p, via[childN]);
-        lines.appendChild(svg('path', Object.assign({ d: `M${Math.min(x1, mx)},${y1} H${mx} V${y2} H${x2}`, fill: 'none', stroke: '#b9b3a8', 'stroke-width': 1.3 }, dashed ? { 'stroke-dasharray': '4 3' } : {})));
+        lines.appendChild(svg('path', Object.assign({ d: `M${Math.min(x1, mx)},${y1} H${mx} V${y2} H${x2}`, fill: 'none', stroke: '#b9a78f', 'stroke-width': 1.3 }, dashed ? { 'stroke-dasharray': '4 3' } : {})));
       }
       const style = { left: x + 'px', top: y + 'px', width: BW + 'px', height: BH + 'px' };
       if (!p) {

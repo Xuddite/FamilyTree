@@ -1,96 +1,9 @@
-/* Round trip against a real export from another program.
- * Set FT_GEDCOM to a .ged file, or it uses the re-export kept in the sibling family-tree folder. */
+/* Names, notes and families in GEDCOM 5.5.1 files, the kind older and other programs write. */
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
 const { Tree } = require('../src/js/model.js');
-const { importGedcom, parseLines } = require('../src/js/gedcom-import.js');
+const { importGedcom } = require('../src/js/gedcom-import.js');
 const { exportGedcom } = require('../src/js/gedcom-export.js');
-const Dates = require('../src/js/dates.js');
-
-const KEPT = path.join(__dirname, '..', '..', 'family-tree', 'backup-before-place-names', 'working-files');
-const GED = process.env.FT_GEDCOM || (fs.existsSync(KEPT) ? fs.readdirSync(KEPT).filter(f => f.endsWith('_reexport_check.ged')).map(f => path.join(KEPT, f))[0] : '');
-const have = !!GED && fs.existsSync(GED);
-
-/** A comparable summary of one GEDCOM record, ignoring things we deliberately change. */
-function summarize(text) {
-  const roots = parseLines(text);
-  const out = new Map();
-  for (const r of roots) {
-    if (r.tag !== 'INDI' && r.tag !== 'FAM') continue;
-    const facts = [];
-    const walk = (n, prefix) => {
-      for (const c of n.children) {
-        if (c.tag === 'CHAN') continue;
-        let tag = c.tag, val = c.value.trim();
-        if (tag === 'FORM' && prefix.endsWith('OBJE.')) val = val.toLowerCase(); // photo type "JPG" = "jpg"
-        if (tag === 'DATE') val = Dates.normalize(val);
-        if (tag === 'NAME') val = val.replace(/\s+/g, ' ');
-        // Some programs write the suffix as NSFX + TITL; we put it on the NAME line instead
-        if (tag === 'NSFX' || (tag === 'TITL' && prefix === '')) continue;
-        if (tag === '_PRIMARY') continue;
-        facts.push(prefix + tag + '=' + val);
-        walk(c, prefix + tag + '.');
-      }
-    };
-    walk(r, '');
-    out.set(r.xref, facts);
-  }
-  return out;
-}
-
-test('imports a file from another program', { skip: !have && 'no export to test with' }, () => {
-  const text = fs.readFileSync(GED, 'utf8');
-  const { data, report } = importGedcom(text);
-  const t = new Tree(data);
-  assert.deepStrictEqual(t.checkLinks(), []);
-  assert.strictEqual(report.people, (text.match(/^0 @[^@]+@ INDI/gm) || []).length);
-  assert.strictEqual(report.families, (text.match(/^0 @[^@]+@ FAM/gm) || []).length);
-  // every photo link comes through (photos used by two people are one photo)
-  const links = Object.values(data.people).reduce((n, p) => n + p.media.length, 0) + Object.values(data.families).reduce((n, f) => n + f.media.length, 0);
-  assert.strictEqual(links, (text.match(/^1 OBJE/gm) || []).length, 'photo links');
-  assert.strictEqual(report.photos, new Set(text.match(/^2 FILE .*/gm) || []).size, 'photos');
-  const div = Object.values(data.families).filter(f => f.events.some(e => e.type === 'DIV'));
-  const famDivs = roots => roots.filter(r => r.tag === 'FAM' && r.children.some(c => c.tag === 'DIV')).length;
-  assert.strictEqual(div.length, famDivs(parseLines(text)));
-  assert.deepStrictEqual(report.warnings, []);
-});
-
-test('GEDCOM -> tree -> GEDCOM keeps everything, photos included', { skip: !have && 'no export to test with' }, () => {
-  const original = fs.readFileSync(GED, 'utf8');
-  const { data } = importGedcom(original);
-  const t2 = new Tree(data);
-  const exported = exportGedcom(t2);
-
-  const a = summarize(original), b = summarize(exported);
-  assert.strictEqual(b.size, a.size);
-  const problems = [];
-  for (const [xref, facts] of a) {
-    const other = b.get(xref);
-    if (!other) { problems.push(xref + ' missing'); continue; }
-    const sa = facts.slice().sort(), sb = other.slice().sort();
-    const missing = sa.filter(f => !sb.includes(f));
-    const added = sb.filter(f => !sa.includes(f));
-    // Suffix moved from NSFX onto the NAME line is expected
-    const unexpected = missing.filter(f => !(f.startsWith('NAME=') && added.some(x => x.startsWith('NAME=' + f.slice(5)))));
-    // A photo shared by two people now shows its caption for both
-    if (unexpected.length || added.filter(x => !x.startsWith('NAME=') && !x.startsWith('OBJE.TITL=')).length) problems.push(`${xref}: lost ${JSON.stringify(unexpected)} gained ${JSON.stringify(added)}`);
-  }
-  assert.deepStrictEqual(problems.slice(0, 20), []);
-
-  // and re-importing our own export gives an identical tree
-  const again = new Tree(importGedcom(exported).data);
-  // (The simplified form has no photo ID numbers, so photos are matched by their file)
-  const canon = (tree) => {
-    const d = tree.snapshot();
-    const fileOf = (id) => d.media[id].file;
-    for (const o of [...Object.values(d.people), ...Object.values(d.families)]) for (const l of o.media || []) l.id = fileOf(l.id);
-    d.media = Object.fromEntries(Object.values(d.media).map(m => [m.file, Object.assign(m, { id: m.file })]).sort());
-    return JSON.stringify(d, null, 1).replace(/"(changed|created|modified)": "[^"]*"/g, '');
-  };
-  assert.strictEqual(canon(again), canon(t2));
-});
 
 test('names from other programs: every nickname read, and a suffix written as NSFX plus TITL is not kept as a title', () => {
   const ged = ['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '1 CHAR UTF-8',

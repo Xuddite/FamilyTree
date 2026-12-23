@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Layout
+- New colours, with the feel of an old library: burgundy and dark brown along the top, cream pages, leather brown buttons and touches of brass. The icons along the top are now plain, to match.
 - The views are now tabs along the top, in this order: Pedigree, Family, Name List, Descendants, Individual, Timeline, Relationship and Sources. Ctrl+1 to Ctrl+8 follow the new order, so some numbers have changed.
 - A list of names stays beside every view except the Name List. Search it, or switch it to recent people or bookmarks. Drag its edge to make it wider or narrower. The Names button or Ctrl+B hides it.
 - New: a life summary under the list of names, about whoever is highlighted: their events, parents, spouses, children, and how many notes, sources and photos they have. Click its heading to hide it.

@@ -354,7 +354,7 @@ function createWindow() {
   const b = windowPlace(settings.bounds, [screen.getPrimaryDisplay(), ...screen.getAllDisplays()].map(d => d.workArea));
   win = new BrowserWindow({
     width: b.width, height: b.height, x: b.x, y: b.y, minWidth: 900, minHeight: 600,
-    title: 'FamilyTree', icon: path.join(__dirname, 'assets', 'icon.ico'), backgroundColor: '#f4f2ee', show: false,
+    title: 'FamilyTree', icon: path.join(__dirname, 'assets', 'icon.ico'), backgroundColor: '#f6efe2', show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
   });
   if (settings.maximized) win.maximize();

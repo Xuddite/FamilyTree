@@ -307,10 +307,9 @@
         h('button.btn.small', { onclick: () => exportCsv(app, st, shown) }, 'Export list (CSV)…'))));
 
     el.appendChild(h('div.letters',
-      h('button', { onclick: () => { f.letter = ''; save(); }, style: f.letter ? null : { background: 'var(--accent)', color: '#fff' } }, 'All'),
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(L => h('button', {
+      h('button' + (f.letter ? '' : '.on'), { onclick: () => { f.letter = ''; save(); } }, 'All'),
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(L => h('button' + (f.letter === L ? '.on' : ''), {
         disabled: !letters.has(L), onclick: () => { f.letter = f.letter === L ? '' : L; save(); },
-        style: f.letter === L ? { background: 'var(--accent)', color: '#fff' } : null,
       }, L))));
 
     el.appendChild(h('div.nl-filters',
