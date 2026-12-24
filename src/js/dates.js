@@ -239,6 +239,12 @@
     return p.d1 && p.d2 ? [Math.min(a[0], b[0]), Math.max(a[1], b[1])] : [a[0], b[1]];
   }
 
+  /** The day of the year of an exact date, as { month, day, year }; null for any other date. year: null if it has none */
+  function monthDay(input) {
+    const p = parse(input);
+    return p.kind === 'simple' && !p.qual && p.valid && p.d1.day && p.d1.month ? { month: p.d1.month, day: p.d1.day, year: effectiveYear(p.d1) } : null;
+  }
+
   const ABOUT = 5 * 365; // days
   /** Every day a date might be: as span(), but an "about", estimated or calculated date may be 5 years out either way */
   function possible(input) {
@@ -489,7 +495,7 @@
     return phrase && s ? 'INT ' + s + ' (' + phrase + ')' : s;
   }
 
-  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, read, setFormat, setTyped, normalize, display, compare, sortKey, span, possible, wholeYears, year, ageBetween, daysBetween, today, dayNumber, toGed7, fromGed7, isGed7Date };
+  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, read, setFormat, setTyped, normalize, display, compare, sortKey, span, monthDay, possible, wholeYears, year, ageBetween, daysBetween, today, dayNumber, toGed7, fromGed7, isGed7Date };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Dates = api; }
 })(typeof window !== 'undefined' ? window : globalThis);

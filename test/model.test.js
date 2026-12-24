@@ -470,3 +470,15 @@ test('surnames in capitals, and nicknames, for showing on the screen', () => {
   assert.strictEqual(formatName(n, { capitals: true, nick: '(Jack)' }), 'Dr John Paul (Jack) EXAMPLE Jr');
   assert.strictEqual(formatName({ given: 'Mei-ling', surname: 'Lam', surnameFirst: true }, { capitals: true, nick: '“May”' }), 'LAM Mei-ling “May”');
 });
+
+test('on this day: births, marriages and deaths on the same date in any year', () => {
+  const t = new Tree(), person = (given, events) => t.addPerson({ names: [{ type: 'birth', given, surname: 'Example' }], events: Object.entries(events).map(([type, date]) => ({ type, date })) });
+  const a = person('Ann', { BIRT: '24 DEC 1900', DEAT: '24 DEC 1980' }), b = person('Bob', { BIRT: 'ABT 24 DEC 1890', DEAT: 'DEC 1950' });
+  person('Cid', { BIRT: '29 FEB 1804', DEAT: '24 DEC' });
+  person('Dee', { BIRT: '28 FEB 1700', BURI: '24 DEC 1750', DEAT: '24 DEC 2030' });
+  t.updateFamily(t.addFamily(b, a), { events: [{ type: 'MARR', date: '24 DEC 1920' }] });
+  const on = (...day) => t.onThisDay(new Date(...day)).map(x => [x.type, x.year, x.people.map(p => p.names[0].given).join('+')].join(' '));
+  assert.deepStrictEqual(on(2026, 11, 24), ['BIRT 1900 Ann', 'MARR 1920 Bob+Ann', 'DEAT 1980 Ann', 'DEAT  Cid'], 'exact dates up to now, the oldest first and no year last');
+  assert.deepStrictEqual(on(2026, 11, 23), []);
+  assert.deepStrictEqual([on(2027, 1, 28), on(2028, 1, 28), on(2028, 1, 29)], [['BIRT 1700 Dee', 'BIRT 1804 Cid'], ['BIRT 1700 Dee'], ['BIRT 1804 Cid']]);
+});

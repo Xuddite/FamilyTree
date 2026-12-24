@@ -745,6 +745,40 @@ module.exports = {
     assert.strictEqual(await t.js(`FT.app.view`), 'individual');
   },
 
+  async 'on this day, under the list'(t) {
+    await ready(t);
+    const text = `document.querySelector('.sb-day').textContent`, on = (y, m, d) => t.js(`FT.Sidebar.now = () => new Date(${y}, ${m - 1}, ${d}); window.dispatchEvent(new Event('focus')); ${text}`);
+    assert.match(await on(2026, 12, 25), /^On this day, 25 Dec \(4\)▾1824.* · (born|married|died) 202 years ago1896.*130 years ago1931.*95 years ago1976.*50 years ago$/);
+    assert.match(await on(2027, 2, 28), /1804.*223 years ago/, 'born on 29 February');
+    assert.match(await on(2026, 12, 23), /\(0\)▾No births, marriages or deaths on this day\.$/);
+    // A name goes to that person, and from the list of sources to their own page
+    await on(2026, 12, 25);
+    await t.js(`FT.app.setView('sources'); document.querySelector('.sb-day .plink').click()`);
+    assert.deepStrictEqual(await t.js(`[FT.app.view, FT.app.tree.onThisDay(FT.Sidebar.now())[0].people[0].id === FT.app.current]`), ['individual', true]);
+    // It follows changes to the tree, and hiding it is remembered
+    await t.js(`FT.app.tree.updatePerson('I1', { events: [{ type: 'BIRT', date: '25 DEC 1950' }] }); 0`);
+    assert.match(await t.js(text), /\(5\)/);
+    await t.js(`document.querySelector('.sb-day .sb-sum-head').click()`);
+    assert.deepStrictEqual(await t.js(`[document.querySelector('.sb-day .sb-sum-body').offsetHeight, JSON.parse(localStorage.getItem('ft.sidebar')).day]`), [0, false]);
+  },
+
+  async 'the back and forward buttons of a mouse'(t) {
+    await ready(t);
+    await t.js(`FT.app.go('I2', 'family'); FT.app.go('I3'); 0`);
+    const press = (button) => t.js(`{ const e = new MouseEvent('mouseup', { button: ${button}, bubbles: true, cancelable: true }); document.querySelector('#main').dispatchEvent(e); [FT.app.current, e.defaultPrevented] }`);
+    assert.deepStrictEqual([await press(3), await press(3), await press(4), await press(1)], [['I2', true], ['I1', true], ['I2', true], ['I2', false]]);
+    await t.key('BrowserForward');
+    assert.strictEqual(await t.js(`FT.app.current`), 'I3');
+    // Not while a window is open, and typing isn't lost
+    await t.js(`FT.app.command('settings'); 0`);
+    assert.deepStrictEqual(await press(3), ['I3', true]);
+    await t.click('Done');
+    await t.js(`FT.app.go('I3', 'individual'); 0`);
+    await t.click('Edit');
+    await t.type(GIVEN, 'Typed');
+    assert.deepStrictEqual([await press(3), await t.dialogs()], [['I3', true], [KEEP]]);
+  },
+
   async 'the source form says what each box is for'(t) {
     await ready(t);
     await t.js(`FT.app.setView('sources'); 0`);

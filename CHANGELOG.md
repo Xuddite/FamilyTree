@@ -7,6 +7,8 @@
 - Views are now tabs along the top: Pedigree, Family, Name List, Descendants, Individual, Timeline, Relationship and Sources. Ctrl+1 to Ctrl+8 follow the new order, so some shortcuts have changed.
 - New names sidebar in every view except the Name List. Search it, or switch to recent people or bookmarks. Drag its edge to resize it, and use the Names button or Ctrl+B to show or hide it.
 - New life summary under the names sidebar, showing the selected person's events, parents, spouses, children, and number of notes, sources and photos. Click its heading to collapse it.
+- New "On this day" section at the bottom of the names sidebar, listing births, marriages and deaths in your tree on today's date. Click a name to go to that person, or click the heading to collapse it.
+- The back and forward buttons on a mouse now go to the previous and next person, like the Back and Forward buttons in the toolbar.
 - Buttons, messages and settings throughout the app have been reworded to be shorter and clearer.
 
 ### Reports and charts

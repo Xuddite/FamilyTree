@@ -1312,6 +1312,24 @@
       const b = this.estimatedBirthYear(p);
       return b == null ? 'unknown' : b < oldest ? 'dead' : 'living';
     }
+
+    /** Births, marriages and deaths on this day (a Date) in any year, oldest first: [{ type, year, people }].
+     * Those on 29 February are included on the 28th if there is no 29th this year. */
+    onThisDay(now) {
+      const year = now.getFullYear(), month = now.getMonth() + 1, day = now.getDate(), leap = new Date(year, 1, 29).getMonth() === 1, out = [];
+      const add = (owner, type, people) => {
+        const e = this.event(owner, type), d = e && Dates.monthDay(e.date);
+        if (!d || d.month !== month || (d.day !== day && !(month === 2 && day === 28 && d.day === 29 && !leap)) || d.year > year) return;
+        out.push({ type, year: d.year, people });
+      };
+      for (const p of this.people()) { add(p, 'BIRT', [p]); add(p, 'DEAT', [p]); }
+      for (const id of this.familyIds()) {
+        const f = this.family(id), people = [f.husband, f.wife].map(x => this.person(x)).filter(Boolean);
+        if (people.length) add(f, 'MARR', people);
+      }
+      return out.sort((a, b) => (a.year === null) - (b.year === null) || a.year - b.year);
+    }
+
     /** Might this person still be alive? Someone with no dates to go by counts as living, to be safe. */
     isLiving(p, nowYear) { return this.livingStatus(p, nowYear) !== 'dead'; }
 

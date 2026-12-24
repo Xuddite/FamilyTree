@@ -1,5 +1,5 @@
 /* sidebar.js — the list of people beside every view: everyone, those looked at recently, or bookmarks,
- * with a short summary of the highlighted person's life under it.
+ * with a short summary of the highlighted person's life under it, and the births, marriages and deaths on today's date.
  * Drag its edge to make it wider or narrower; the "Names" button hides it. */
 (function (root) {
   'use strict';
@@ -12,7 +12,7 @@
   const EMPTY = { all: 'No matches.', recent: 'Recently viewed people appear here.', bookmarks: 'No bookmarks yet. Right-click a name to add one.' };
 
   const sb = {
-    st: { w: START_W, hidden: false, list: 'all', summary: true },
+    st: { w: START_W, hidden: false, list: 'all', summary: true, day: true },
     drawn: null, // what the list was last drawn from
 
     build(app) {
@@ -41,7 +41,7 @@
         title: 'Drag to resize · double-click to reset',
         onmousedown: (e) => this.drag(e), ondblclick: () => this.setWidth(START_W, true),
         onkeydown: (e) => { const by = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (by) { e.preventDefault(); this.setWidth(this.width() + by * this.side(), true); } } });
-      this.el.append(grip, h('div.sb-lists', this.tabs), this.search, h('div.sb-head', h('span', 'Name'), h('span', 'Born'), h('span', 'Died')), this.list, this.buildSummary());
+      this.el.append(grip, h('div.sb-lists', this.tabs), this.search, h('div.sb-head', h('span', 'Name'), h('span', 'Born'), h('span', 'Died')), this.list, this.buildSummary(), this.buildDay());
       this.setWidth(this.st.w);
     },
 
@@ -79,7 +79,7 @@
     render() {
       document.body.classList.toggle('no-side', !this.shown());
       this.fit();
-      if (this.shown()) { this.draw(); this.drawSummary(); }
+      if (this.shown()) { this.draw(); this.drawSummary(); this.drawDay(); }
     },
 
     // ---------- life summary ----------
@@ -127,6 +127,36 @@
         h('div.muted', more || 'No notes or sources.'),
         events.length ? h('table.facts', events) : h('div.muted', 'No events recorded.'),
         family.length ? h('table.facts', family) : h('div.muted', 'No family recorded.')];
+    },
+
+    // ---------- on this day ----------
+    now: () => new Date(),
+    buildDay() {
+      this.dayBody = h('div.sb-sum-body', { id: 'sb-day' });
+      this.dayTitle = h('span');
+      this.dayMark = h('span', { 'aria-hidden': 'true' });
+      this.dayHead = h('button.sb-sum-head', { 'aria-controls': 'sb-day', title: 'Show or hide births, marriages and deaths on this day',
+        onclick: () => { this.st.day = !this.st.day; this.save(); this.drawDay(); } }, this.dayTitle, this.dayMark);
+      return this.day = h('div.sb-sum.sb-day', this.dayHead, this.dayBody);
+    },
+
+    drawDay() {
+      if (!this.shown()) return;
+      const app = this.app, t = app.tree, open = this.st.day, now = this.now(), view = app.view === 'sources' ? 'individual' : undefined;
+      this.day.classList.toggle('open', open);
+      this.dayHead.setAttribute('aria-expanded', String(open));
+      this.dayMark.textContent = open ? '▾' : '▴';
+      const key = [t.edits, FT.Prefs.edits, now.toDateString(), view].join('|');
+      if (this.dayFor && this.dayFor.tree === t && this.dayFor.key === key) return;
+      this.dayFor = { tree: t, key };
+      const list = t.onThisDay(now), DID = { BIRT: 'born', MARR: 'married', DEAT: 'died' };
+      const ago = (y) => { const n = now.getFullYear() - y; return n === 0 ? ' this year' : ` ${n} ${n === 1 ? 'year' : 'years'} ago`; };
+      this.dayTitle.textContent = `On this day, ${Dates.display(now.getDate() + ' ' + Dates.MONTHS[now.getMonth()])} (${list.length})`;
+      clear(this.dayBody).append(list.length ? h('table.facts', list.map(x => h('tr', h('th', x.year === null ? '' : Dates.yearText(x.year)),
+        h('td', x.people.map((p, i) => [i ? ' & ' : '', FT.UI.personLink(app, p, { view, sex: false, star: false, years: false })]),
+          h('span.muted', ' · ' + DID[x.type] + (x.year === null ? '' : ago(x.year)))))))
+        : h('div.muted', 'No births, marriages or deaths on this day.'));
+      this.dayBody.scrollTop = 0;
     },
 
     draw() {

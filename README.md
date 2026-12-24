@@ -24,7 +24,7 @@ The installer lets you choose the install folder, adds a desktop shortcut, and l
 ## Features
 
 - **Views:** Pedigree (up to 7 generations), Family, Name List, Descendants, Individual, Timeline and Relationship
-- **A list of names** beside every view, with search, recent people, bookmarks and a short life summary
+- **A list of names** beside every view, with search, recent people, bookmarks, a short life summary, and births, marriages and deaths on this day
 - **Searching:** find words anywhere in the tree, or people who fit several conditions at once
 - **Sources:** record where each fact came from, once, and use it for as many people and events as you need
 - **Tidying up:** find people who are in the tree twice and merge them side by side, and correct a place name everywhere at once

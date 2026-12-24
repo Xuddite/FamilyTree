@@ -33,6 +33,7 @@
       root.addEventListener('beforeunload', (e) => { if (!Storage.isNative && ((this.tree && this.tree.dirty) || this.forms.some(f => f.changed()))) { e.preventDefault(); e.returnValue = ''; } });
       this.bindDrop();
       let rz;
+      root.addEventListener('focus', () => FT.Sidebar.drawDay()); // it may be another day by now
       root.addEventListener('resize', () => { FT.Sidebar.fit(); clearTimeout(rz); rz = setTimeout(() => this.relayout(), 200); });
       try { this.viewState = JSON.parse(localStorage.getItem('ft.viewState') || '{}'); } catch (e) { this.viewState = {}; }
       const { startView } = FT.Prefs.values, first = startView === 'last' ? localStorage.getItem('ft.view') : startView;
@@ -145,8 +146,8 @@
       const tb = (ico, label, title, cmd, id) => h('button.tb', { id, title, onclick: () => this.command(cmd) }, h('span.ico', ico), label);
       this.el = {};
       this.el.title = h('span.title', 'FamilyTree');
-      this.el.back = tb('◀', '', 'Back (Alt+Left)', 'back');
-      this.el.fwd = tb('▶', '', 'Forward (Alt+Right)', 'forward');
+      this.el.back = tb('◀', '', 'Back (Alt+Left or mouse back button)', 'back');
+      this.el.fwd = tb('▶', '', 'Forward (Alt+Right or mouse forward button)', 'forward');
       this.el.home = tb('⌂', 'Home', 'Go to the primary individual (Ctrl+H)', 'home');
       this.el.find = h('input#quickfind', { type: 'search', placeholder: 'Find a person…  (Ctrl+F)', autocomplete: 'off' });
       this.el.findWrap = h('div#quickfind-wrap', this.el.find);
@@ -244,9 +245,16 @@
         else if (ctrl && !inField && e.key.toLowerCase() === 'z') { e.preventDefault(); this.command(e.shiftKey ? 'redo' : 'undo'); }
         else if (ctrl && !inField && e.key.toLowerCase() === 'y') { e.preventDefault(); this.command('redo'); }
         else if (ctrl && /^[1-8]$/.test(e.key)) { e.preventDefault(); this.setView(VIEW_ORDER[+e.key - 1]); }
+        else if (e.key === 'BrowserBack' || e.key === 'BrowserForward') { e.preventDefault(); this.command(e.key === 'BrowserBack' ? 'back' : 'forward'); }
         else if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); this.command('back'); }
         else if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); this.command('forward'); }
         else if (e.key === 'F2' && this.current) { e.preventDefault(); this.editPerson(this.selected); }
+      });
+      // The back and forward buttons on the side of a mouse
+      document.addEventListener('mouseup', (e) => {
+        if (e.button !== 3 && e.button !== 4) return;
+        e.preventDefault();
+        this.command(e.button === 3 ? 'back' : 'forward');
       });
     },
 

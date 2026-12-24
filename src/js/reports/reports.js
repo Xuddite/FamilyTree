@@ -199,7 +199,7 @@
   /** Birthdays and wedding anniversaries: [{ month, day, year, what: 'birth' or 'marriage', people }] */
   function calendarDates(rep, pid, o) {
     const t = rep.t, out = [], who = o.who === 'all' ? null : kin(t, pid, o.who === 'descendants');
-    const day = (e) => { const x = e && Dates.parse(e.date); return x && x.kind === 'simple' && !x.qual && x.valid && x.d1.day && x.d1.month ? { month: x.d1.month, day: x.d1.day, year: x.d1.dual || x.d1.year } : null; };
+    const day = (e) => e && Dates.monthDay(e.date);
     const wanted = (id) => !who || who.has(id) || t.spouseFamilies(id).some(sf => sf.spouse && who.has(sf.spouse.id));
     const alive = new Map(), living = (p) => { if (!alive.has(p.id)) alive.set(p.id, t.isLiving(p, thisYear(rep))); return alive.get(p.id); };
     if (o.birthdays) for (const p of t.people()) {

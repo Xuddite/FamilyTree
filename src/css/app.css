@@ -173,6 +173,7 @@ body.side-left .sb-grip { left: auto; right: 0; }
 .sb-empty { color: var(--muted); padding: 12px 10px; font-size: .92em; }
 .sb-sum { flex: none; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
 .sb-sum.open { flex: 0 0 36%; }
+.sb-day.open { flex: 0 0 auto; max-height: 24%; } /* only as tall as it needs */
 .sb-sum-head { flex: none; display: flex; justify-content: space-between; width: 100%; border: 0; background: none; padding: 5px 12px 5px 8px; font-size: .92em; font-weight: 600; color: var(--head-ink); cursor: pointer; }
 .sb-sum-head:hover { color: var(--accent); }
 .sb-sum-head:focus-visible { outline-offset: -2px; }
