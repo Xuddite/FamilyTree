@@ -35,6 +35,7 @@
   'use strict';
   const Dates = (typeof module !== 'undefined' && module.exports) ? require('./dates.js') : root.FT.Dates;
   const RichText = (typeof module !== 'undefined' && module.exports) ? require('./richtext.js') : root.FT.RichText;
+  const Position = (typeof module !== 'undefined' && module.exports) ? require('./position.js') : root.FT.Position;
 
   const EVENT_LABELS = {
     BIRT: 'Birth', CHR: 'Christening', BAPM: 'Baptism', DEAT: 'Death', BURI: 'Burial', CREM: 'Cremation',
@@ -553,8 +554,47 @@
     placeEvents(place) {
       return [...this.personIds(), ...this.familyIds()].flatMap(id => this.owner(id).events.filter(e => e.place === place).map(event => ({ owner: id, event })));
     }
+    /** The positions saved for each place: place => { at: [{ lat, lon, uses }], the most used first; without: how many events there have none } */
+    placePositions() {
+      const out = new Map();
+      for (const o of [...Object.values(this.data.people), ...Object.values(this.data.families)]) for (const e of o.events) {
+        if (!e.place) continue;
+        if (!out.has(e.place)) out.set(e.place, { at: [], without: 0 });
+        const x = out.get(e.place), p = Position.read(e.placeExtra), was = p && x.at.find(y => Position.same(y, p));
+        if (!p) x.without++; else if (was) was.uses++; else x.at.push({ ...p, uses: 1 });
+      }
+      for (const x of out.values()) x.at.sort((a, b) => b.uses - a.uses);
+      return out;
+    }
+    /** The one position saved for a place. null if there is none, or several that differ. */
+    placePosition(place) {
+      const x = this.placePositions().get(place);
+      return x && x.at.length === 1 ? { lat: x.at[0].lat, lon: x.at[0].lon } : null;
+    }
+    /** Save where places are, on every event there. list: [[place, { lat, lon }]], with null to remove a position. missing: only for events that have none.
+     * Returns how many events that changed. */
+    setPlacePositions(list, missing) {
+      const to = new Map(list);
+      return this.change(list.length > 1 ? 'Save place positions' : list.length && !list[0][1] ? 'Remove place position' : 'Save place position', () => {
+        let n = 0;
+        for (const o of [...Object.values(this.data.people), ...Object.values(this.data.families)]) {
+          let any = false;
+          for (const e of o.events) {
+            if (!to.has(e.place)) continue;
+            if (missing && Position.has(e.placeExtra)) continue;
+            if (Position.same(Position.read(e.placeExtra), to.get(e.place))) continue; // there already, however it is written
+            const now = Position.write(e.placeExtra, to.get(e.place)), was = e.placeExtra && e.placeExtra.length ? e.placeExtra : undefined;
+            if (JSON.stringify(now) === JSON.stringify(was)) continue;
+            if (now) e.placeExtra = now; else delete e.placeExtra;
+            any = true; n++;
+          }
+          if (any) this.touch(o);
+        }
+        return n;
+      });
+    }
     /** Write one or more places another way, everywhere they are used. Returns how many events that changed.
-     * What else is known about a place there (its position on the map, say) is kept. */
+     * What else is known about a place there (its position on the map, say) is kept. If only one position is known, the events without one get it. */
     renamePlaces(from, to) {
       to = (to || '').trim();
       const old = new Set([].concat(from).filter(x => x && x !== to));
@@ -566,6 +606,8 @@
           for (const e of at) e.place = to;
           if (at.length) { n += at.length; this.touch(o); }
         }
+        const known = this.placePosition(to);
+        if (known) this.setPlacePositions([[to, known]], true);
         return n;
       });
     }

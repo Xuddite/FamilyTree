@@ -9,7 +9,7 @@
   const TABS = [['program', 'Program'], ['folders', 'Folders'], ['general', 'General'], ['display', 'Display']];
   // The settings on each tab, for "Restore defaults"
   const ON_TAB = {
-    program: ['openLast', 'keepBackups', 'namesAtStart', 'typedDates', 'spellCheck', 'units'],
+    program: ['openLast', 'keepBackups', 'namesAtStart', 'typedDates', 'spellCheck', 'countyCheck', 'units'],
     general: ['startWith', 'startView', 'sideStart', 'capitals', 'nicknames', 'number', 'dateFormat', 'problemAlerts'],
     display: ['theme', 'contrast', 'chartColor', 'sideList', 'textSize'],
   };
@@ -91,6 +91,7 @@
           choice('typedDates', 'Interpret 5/10/1959 as', { ask: 'Ask each time', dmy: as.dmy, mdy: as.mdy, windows: 'Windows default: ' + as[Prefs.windowsDates] },
             'Applies to dates you type. Existing dates in your tree aren\'t changed.'),
           choice('spellCheck', 'Spell check notes in', (v) => ({ windows: 'Windows languages', off: 'Off' })[v] || languageName(v), 'Uses the languages installed in Windows. Right-click an underlined word for suggestions.', null, spellLanguages),
+          tick('countyCheck', 'Check counties', 'Shows a message when a place doesn\'t match the county, province or country typed after it. Your tree isn\'t changed.'),
           choice('units', 'Measurement units', { cm: 'Centimetres', in: 'Inches' }, 'Used for the size of wall charts.'),
         ];
       },

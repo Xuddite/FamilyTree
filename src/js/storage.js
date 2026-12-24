@@ -160,6 +160,20 @@
     },
     async openFolder(kind) { return native ? native.openFolder(kind) : ''; },
 
+    // ---------- places and the map (see places.js and mapfile.js): only in the Windows program ----------
+    /** Where places are, in the same order: { sure, at, others, part } for each, as described at find in places.js */
+    async findPlaces(names) { return native ? native.findPlaces(names) : names.map(() => null); },
+    /** The largest settlements in part of the map: [name, lat, lon]. codes: the countries it shows, or none for only the larger towns */
+    async placesInside(box, codes, most) { return native ? native.placesInside(box, codes, most) : []; },
+    /** How a tree writes places, for the next two. list: [[place, how often it is used]] */
+    async placeStyle(list) { return native ? native.placeStyle(list) : null; },
+    /** Suggestions for what is typed so far: [{ text, note }] */
+    async suggestPlaces(typed, style, most) { return native ? native.suggestPlaces(typed, style, most) : []; },
+    /** The county check, for [[place, year or 0]]: what it says about each, or null */
+    async checkPlaces(list, style) { return native ? native.checkPlaces(list, style) : list.map(() => null); },
+    /** The outline map, as bytes for FT.MapFile.read, or null */
+    async mapData() { return native ? native.mapData() : null; },
+
     // ---------- recovery of unsaved changes (see main.js) ----------
     saveRecovery(text, info) { if (native) native.saveRecovery(text, info); },
     clearRecovery() { if (native) native.clearRecovery(); },

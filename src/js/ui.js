@@ -159,6 +159,7 @@
       { label: 'Individual', action: () => app.go(pid, 'individual') },
       { label: 'Timeline', action: () => app.go(pid, 'timeline') },
       { label: 'Relationship', action: () => app.go(pid, 'relationship') },
+      { label: 'Map', action: () => FT.Views.map.showLife(app, pid) },
       { label: 'Reports…', action: () => app.command('report', { pid }) },
       '-',
       { label: 'Add spouse…', action: () => app.addSpouse(pid) },

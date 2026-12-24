@@ -1,0 +1,244 @@
+/* views/map.js — the Map view: where everyone was, or one person's life in order, with a list of who was at each place.
+ * The map itself is in placemap.js, and who was where in whereabouts.js. Looking at it never changes the tree. */
+(function (root) {
+  'use strict';
+  const FT = root.FT;
+  const { h, clear, act, nameText, personLink } = FT.UI;
+  const { Whereabouts, PlaceMap, Dates } = FT;
+  const plural = (n, one, many) => n.toLocaleString() + ' ' + (n === 1 ? one : many || one + 's');
+  const people = (n) => plural(n, 'person', 'people');
+
+  let S = null; // the view of the open tree: kept, so that it looks the same when coming back to it
+
+  function build(app) {
+    const el = (S = { t: app.tree, app, key: '', place: null, group: null, spots: [], missing: [], shown: [], fitted: '' });
+    el.map = PlaceMap.create({
+      label: 'Map. Use the arrow keys to move, plus and minus to zoom, and 0 to show everything. The places are also in the list beside it.',
+      over: paint, onFit: fit, boxes: () => group().map(g => [g.x - g.r, g.y - g.r, g.x + g.r, g.y + g.r]),
+      onClick: (x, y) => { const g = at(x, y); if (g) open(g); },
+      onHover: (x, y) => { const g = x === null ? null : at(x, y); el.map.el.classList.toggle('over', !!g); tip(g); },
+    });
+    el.tip = h('div.tree-tip');
+    el.map.el.append(el.tip);
+    el.head = h('div.view-head.tree-head');
+    el.side = h('div.map-side');
+    el.legend = h('div.tree-key');
+    el.says = h('div.map-says');
+    el.host = h('div.tree', el.head, h('div.map-cols', h('div.tree-area', el.map.el, el.says), el.side), el.legend);
+    el.map.ready.then((map) => { if (!map) el.says.textContent = 'The map is not available here.'; }, (e) => { console.error(e); el.says.textContent = 'The map could not be opened.'; });
+  }
+
+  function render(app, el) {
+    const t = app.tree, st = app.viewState.map || (app.viewState.map = {});
+    if (st.show !== 'one') st.show = 'all';
+    if (typeof st.unsure !== 'boolean') st.unsure = true;
+    if (!S || S.t !== t) build(app);
+    S.st = st;
+    const who = st.show + '|' + (st.show === 'one' ? app.current : ''), key = [who, t.edits, FT.Prefs.edits].join('|');
+    if (S.key !== key) {
+      if (S.who !== who) { S.place = S.group = null; S.fitted = ''; }
+      else if (!S.map.touched()) S.fitted = ''; // after a change to the tree too
+      S.key = key; S.who = who;
+      S.saved = t.placePositions();
+      S.all = Whereabouts.everyone(t);
+      S.visits = st.show === 'one' ? Whereabouts.life(t, app.current) : S.all;
+      if (S.place && !S.saved.has(S.place)) S.place = null;
+    }
+    el.appendChild(S.host);
+    refresh();
+    lookUp();
+  }
+
+  /** Ask the place list about the places without a saved position. What is found is shown as it comes. */
+  async function lookUp() {
+    const mine = S, todo = () => [...new Set(mine.visits.filter(v => !v.own).map(v => v.place))].filter(p => !mine.saved.get(p).at.length && PlaceMap.found(p) === undefined);
+    if (mine.looking || !todo().length) return;
+    mine.looking = true;
+    let ended = false;
+    try {
+      while (!ended && todo().length) await PlaceMap.lookUp(todo(), () => { ended = S !== mine || !mine.host.isConnected; if (!ended) refresh(); return !ended; });
+    } catch (e) { console.error(e); mine.says.textContent = 'The place list could not be opened.'; } finally { mine.looking = false; }
+    if (!ended) refresh();
+  }
+
+  /** Work out the spots again, and draw everything */
+  function refresh() {
+    const { st } = S, r = Whereabouts.spots(S.visits, S.saved, PlaceMap.found, st.unsure);
+    S.spots = r.spots; S.missing = r.missing;
+    S.waiting = new Set(r.missing.filter(v => PlaceMap.found(v.place) === undefined && !S.saved.get(v.place).at.length).map(v => v.place)).size;
+    if (S.group) { S.group = S.group.filter(k => S.spots.some(s => s.key === k)); if (!S.group.length) S.group = null; }
+    if (S.fitted !== S.who && S.spots.length && !S.map.touched()) fit(); // until it is moved, everything found so far stays in view
+    if (!S.waiting && S.spots.length) S.fitted = S.who;
+    drawHead(); drawSide(); drawKey();
+    S.map.draw();
+  }
+
+  // ---------- on the map ----------
+  function fit() {
+    const sure = S.spots.filter(s => s.certain);
+    S.map.look(sure.length && S.st.show === 'all' ? sure : S.spots, 60); // of everyone, those that may be wrong don't make it smaller
+  }
+  const radius = (n) => (S.st.show === 'one' ? 11 : 6 + Math.min(16, 2.4 * Math.log2(n)));
+  const spotsOf = (place) => S.spots.filter(s => s.places.has(place));
+
+  const group = () => S.shown = Whereabouts.groups(S.spots, S.map.at, radius);
+
+  function paint(pen, c) {
+    const one = S.st.show === 'one';
+    group();
+    const chosen = new Set(S.place ? spotsOf(S.place) : []);
+    if (one) { // from each place to the next
+      const way = S.visits.map(v => S.spots.find(s => s.visits.includes(v))).filter((s, i, a) => s && s !== a[i - 1]);
+      pen.strokeStyle = pen.fillStyle = c.accent; pen.lineWidth = 1.6;
+      for (let i = 1; i < way.length; i++) {
+        const [a, b] = [way[i - 1], way[i]].map(s => S.shown.find(g => g.spots.includes(s)));
+        if (a === b) continue;
+        const d = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / d, uy = (b.y - a.y) / d, ex = b.x - ux * (b.r + 2), ey = b.y - uy * (b.r + 2);
+        if (d < a.r + b.r + 4) continue;
+        pen.beginPath(); pen.moveTo(a.x + ux * a.r, a.y + uy * a.r); pen.lineTo(ex, ey); pen.stroke();
+        pen.beginPath(); pen.moveTo(ex, ey); pen.lineTo(ex - ux * 9 - uy * 4, ey - uy * 9 + ux * 4); pen.lineTo(ex - ux * 9 + uy * 4, ey - uy * 9 - ux * 4); pen.closePath(); pen.fill();
+      }
+    }
+    pen.textAlign = 'center'; pen.textBaseline = 'middle';
+    for (const g of S.shown.slice().reverse()) {
+      const sure = g.spots.some(s => s.certain), on = g.spots.some(s => chosen.has(s)), dark = on || sure;
+      pen.beginPath(); pen.arc(g.x, g.y, g.r, 0, 2 * Math.PI);
+      pen.fillStyle = on ? c.warn : sure ? c.accent : c.panel;
+      pen.fill();
+      pen.lineWidth = 2; pen.strokeStyle = dark ? c.panel : c.accent;
+      pen.setLineDash(dark ? [] : [3, 2]); pen.stroke(); pen.setLineDash([]);
+      const text = one ? numbers(g.spots.flatMap(s => s.visits.map(v => v.n))) : g.people.size > 1 ? String(g.people.size) : '';
+      if (!text) continue;
+      pen.font = `600 ${text.length > 3 ? 9.5 : 11}px "Segoe UI", sans-serif`;
+      pen.fillStyle = dark ? c.panel : c.ink;
+      pen.fillText(text, g.x, g.y + 0.5);
+    }
+  }
+  /** "3", "1, 4" or "2–9" */
+  function numbers(list) {
+    list = [...list].sort((a, b) => a - b);
+    return list.length < 3 ? list.join(',') : list[0] + '–' + list[list.length - 1];
+  }
+  const at = (x, y) => S.shown.slice().reverse().find(g => Math.hypot(g.x - x, g.y - y) <= g.r + 3) || null;
+
+  function tip(g) {
+    S.tip.style.display = g ? 'block' : 'none';
+    if (!g) return;
+    const names = [...new Set(g.spots.flatMap(s => [...s.places]))];
+    clear(S.tip).append(...names.slice(0, 5).map(n => h('p', n)), names.length > 5 ? h('p', `and ${names.length - 5} more`) : '', h('div', people(g.people.size)));
+    const box = S.map.el, x = g.x + g.r + 8, y = g.y - 10;
+    S.tip.style.left = Math.max(4, x + S.tip.offsetWidth > box.clientWidth ? g.x - g.r - 8 - S.tip.offsetWidth : x) + 'px';
+    S.tip.style.top = Math.max(4, Math.min(y, box.clientHeight - S.tip.offsetHeight - 4)) + 'px';
+  }
+
+  /** A click on a circle: who was there, or closer if it is several places */
+  function open(g) {
+    const places = [...new Set(g.spots.flatMap(s => [...s.places]))];
+    tip(null);
+    S.group = places.length > 1 ? g.spots.map(s => s.key) : null;
+    S.place = places.length > 1 ? null : places[0];
+    if (g.spots.length > 1) S.map.look(g.spots, 5);
+    drawSide(); S.map.draw();
+    S.side.scrollTop = 0;
+  }
+  function choose(place) {
+    S.place = place;
+    const s = spotsOf(place)[0];
+    if (s) S.map.reveal(s);
+    drawSide(); S.map.draw();
+    S.side.scrollTop = 0;
+    const back = S.side.querySelector('button');
+    if (back) back.focus({ preventScroll: true });
+  }
+
+  // ---------- around it ----------
+  function set(name, value) { S.st[name] = value; S.app.saveViewState(); S.app.render(); }
+
+  function drawHead() {
+    const { app, t, st } = S, me = app.current, one = st.show === 'one';
+    const on = new Set(S.visits.map(v => v.place)).size - new Set(S.missing.map(v => v.place)).size;
+    const title = one ? ['Life of ', nameText(t, me)] : ['Map of everyone'];
+    const button = (key, label, title) => h('button.btn.small' + (st.show === key ? '.primary' : ''), { 'data-key': 'show-' + key, 'aria-pressed': String(st.show === key), title, onclick: () => set('show', key) }, label);
+    keeping(S.head, () => clear(S.head).append(
+      h('h1', { title: title.join('') }, title),
+      h('span.muted', S.waiting ? `Looking up places… ${S.waiting} left` : `${plural(on, 'place')} on the map`),
+      h('div.tools',
+        h('label.map-unsure', { title: 'Positions that need checking, or where only the town or area was found' }, h('input', { type: 'checkbox', 'data-key': 'unsure', checked: st.unsure, onchange: (e) => set('unsure', e.target.checked) }), ' Show uncertain positions'),
+        h('span.muted', 'Show'), button('all', 'Everyone'), button('one', nameText(t, me), 'The life of the selected person'))));
+  }
+
+  /** Draw a part again, and keep the keyboard where it was */
+  function keeping(el, fn) {
+    const was = document.activeElement, key = el.contains(was) && was.dataset.key, top = el.scrollTop;
+    fn();
+    el.scrollTop = top;
+    const again = key && [...el.querySelectorAll('[data-key]')].find(x => x.dataset.key === key);
+    if (again) again.focus({ preventScroll: true });
+  }
+
+  const statusOf = (place) => { const s = PlaceMap.status(place, S.saved.get(place)); return s.done || s.text === 'Partly saved' || s.text === 'Exact match' ? '' : s.text; };
+  const row = (key, attrs, ...inside) => h('div.item', { 'data-key': key, ...attrs, ...act(() => choose(key.slice(key.indexOf(':') + 1))) }, inside);
+
+  function drawSide() {
+    const { st, app, t } = S, one = st.show === 'one';
+    const link = (id) => personLink(app, id, { years: false });
+    /** Places with how many people were there, the most first */
+    const list = (visits) => {
+      const by = new Map();
+      for (const v of visits) { if (!by.has(v.place)) by.set(v.place, new Set()); for (const id of v.ids) by.get(v.place).add(id); }
+      return [...by].sort((a, b) => b[1].size - a[1].size || a[0].localeCompare(b[0]))
+        .map(([p, ids]) => row('place:' + p, {}, h('span', p, statusOf(p) ? h('span.tagpill', statusOf(p)) : null), h('span.sub', people(ids.size))));
+    };
+    const back = (label, fn) => h('button.btn.small', { 'data-key': 'back', onclick: () => { fn(); drawSide(); S.map.draw(); } }, '‹ ' + label);
+    const gone = S.missing.filter(v => !S.waiting || PlaceMap.found(v.place) !== undefined), places = new Set(gone.map(v => v.place)).size;
+    const fix = h('button.btn.small', { 'data-key': 'places', onclick: () => FT.Tidy.placesDialog(app) }, 'Places…');
+    let out;
+    if (S.place) {
+      const there = S.all.filter(v => v.place === S.place).sort((a, b) => Dates.compare(FT.sortDate(a.event), FT.sortDate(b.event))), ids = new Set(there.flatMap(v => v.ids));
+      const f = PlaceMap.found(S.place), status = statusOf(S.place), saved = S.saved.get(S.place).at.length;
+      out = [back(S.group ? 'Places here' : one ? 'Life of ' + nameText(t, app.current) : 'All places', () => { S.place = null; }),
+        h('h3', S.place),
+        h('div.muted', saved > 1 ? 'Events here have different saved positions.' : saved ? 'Saved position' : !f ? 'Not on the map' : f.sure === 'none' ? 'Not found in the place list'
+          : { exact: 'Exact match in the place list, not saved', choose: 'Several places have this name', check: 'This position needs checking', in: 'Only the town was found: ', near: 'Only the area was found: ', area: 'The centre of the area' }[f.sure] + (['in', 'near'].includes(f.sure) ? f.at.name : '')),
+        h('div', { style: { margin: '6px 0 10px' } }, h('button.btn.small', { 'data-key': 'edit', onclick: () => FT.Tidy.placesDialog(app, S.place) }, status || !saved ? 'Set position…' : 'Edit position…')),
+        h('h4', `Who was here (${people(ids.size)})`),
+        h('div.map-who', there.map(v => { const d = FT.V.dateText(v.event); return h('div.rel' + (one && v.ids.includes(app.current) ? '.me' : ''), v.ids.length ? v.ids.map((id, i) => [i ? ' & ' : '', link(id)]) : 'A family', h('div.muted', FT.eventLabel(v.event) + (d ? ', ' + d : ''))); }))];
+    } else if (S.group) {
+      const inside = S.spots.filter(s => S.group.includes(s.key)), visits = inside.flatMap(s => s.visits);
+      out = [back(one ? 'Life of ' + nameText(t, app.current) : 'All places', () => { S.group = null; }), h('h4', `Places here (${new Set(visits.map(v => v.place)).size})`), h('div.find-list', list(visits))];
+    } else if (one) {
+      const off = new Set(S.missing);
+      out = [h('h4', 'Places in order'), S.visits.length ? h('div.find-list', S.visits.map(v => {
+        const d = FT.V.dateText(v.event), other = v.ids.find(id => id !== app.current);
+        return row(v.n + ':' + v.place, { title: 'Who was here' }, h('span.map-n' + (off.has(v) ? '.off' : statusOf(v.place) ? '.unsure' : ''), String(v.n)), h('span.map-ev', h('b', FT.eventLabel(v.event)), other ? ' with ' + nameText(t, other) : '', d ? h('span.muted', ' · ' + d) : null,
+          h('div', v.place, statusOf(v.place) ? h('span.tagpill', statusOf(v.place)) : null)));
+      })) : h('p.muted', `No places are recorded for ${nameText(t, app.current)}.`),
+      places && S.visits.length ? h('p.muted', 'Grey numbers are not on the map. ', fix) : null];
+    } else {
+      const on = S.spots.flatMap(s => s.visits);
+      out = [h('h4', 'Places'), on.length ? h('div.find-list', list(on)) : h('p.muted', S.waiting ? 'Looking up places…' : S.visits.length ? 'None of the places are on the map.' : 'No places in this tree yet.'),
+        places ? [h('h4', `Not on the map (${places})`), h('p.muted', 'Set where they are in ', fix), h('div.find-list', list(gone))] : null];
+    }
+    keeping(S.side, () => clear(S.side).append(...out.flat().filter(Boolean)));
+  }
+
+  function drawKey() {
+    const one = S.st.show === 'one', sign = (cls, text) => h('span.map-sign' + cls, { 'aria-hidden': 'true' }, text);
+    clear(S.legend).append(...[
+      h('span', sign('', one ? '1' : ''), 'Saved position or exact match'),
+      S.st.unsure ? h('span', sign('.unsure', one ? '1' : ''), 'Uncertain: check it, or only the town or area was found') : null,
+      h('span', one ? 'The numbers are the order of events' : 'The number is how many people were there'),
+      h('span', 'Place names: GeoNames'),
+    ].filter(Boolean));
+  }
+
+  /** The map of one person's life, from their menu */
+  function showLife(app, pid) {
+    (app.viewState.map || (app.viewState.map = {})).show = 'one';
+    app.saveViewState();
+    if (S) S.who = S.key = ''; // from the beginning, also if it was left at one of the places
+    app.go(pid, 'map');
+  }
+
+  FT.Views.map = { label: 'Map', icon: '⌖', render, showLife };
+})(window);

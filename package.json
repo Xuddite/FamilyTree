@@ -14,7 +14,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test",
-    "dist": "electron-builder --win"
+    "dist": "electron-builder --win",
+    "map-data": "node --max-old-space-size=8000 tools/make-map-data.js"
   },
   "build": {
     "appId": "local.familytree",

@@ -20,6 +20,7 @@ const { decodeText, writeDurably, keepCopy, stamp, photoPath, copyMedia, fileRes
 const Settings = require('./src/js/settings.js');
 const { MediaFiles } = require('./src/js/model.js');
 const { spellLanguages, textMenu } = require('./src/spelling.js');
+const { Worker } = require('worker_threads');
 
 // ---------- photos and other files ----------
 let treeFile = null; // the tree being edited: photo paths like "media/x.jpg" are relative to its folder
@@ -152,6 +153,38 @@ async function checkSpelling() {
   return spellReady.get(list[0]) === false || !list.length
     ? 'This language isn\'t installed in Windows. Add it in Windows Settings > Time & language > Language & region, then restart FamilyTree.' : '';
 }
+
+// ---------- places and the map ----------
+// Looked up in the lists that come with the program (src/data), in a thread of its own (placeworker.js)
+let placeWorker = null, placeEnd = null, placeAsked = 0;
+const placeWaiting = new Map(); // number of the question: { resolve, reject }
+function askPlaces(what, ...args) {
+  if (!placeWorker) {
+    const w = placeWorker = new Worker(path.join(__dirname, 'src', 'placeworker.js'));
+    const over = (why) => {
+      if (placeWorker !== w) return;
+      placeWorker = null;
+      for (const x of placeWaiting.values()) x.reject(new Error(why));
+      placeWaiting.clear();
+    };
+    w.on('message', ({ id, result, error }) => {
+      const x = placeWaiting.get(id);
+      placeWaiting.delete(id);
+      if (x) { if (error) x.reject(new Error(error)); else x.resolve(result); }
+      clearTimeout(placeEnd); // not used for five minutes: give the memory back
+      placeEnd = setTimeout(() => { if (!placeWaiting.size && placeWorker === w) { placeWorker = null; w.terminate(); } }, 5 * 60000);
+    });
+    w.on('error', (e) => { logError('places', e.stack || e.message); over(e.message); });
+    w.on('exit', () => over('The place finder stopped'));
+  }
+  return new Promise((resolve, reject) => { const id = ++placeAsked; placeWaiting.set(id, { resolve, reject }); placeWorker.postMessage({ id, what, args }); });
+}
+ipcMain.handle('findPlaces', (e, names) => askPlaces('find', names.map(n => String(n).slice(0, 1000))));
+ipcMain.handle('placesInside', (e, box, codes, most) => askPlaces('inside', box.map(Number), codes.map(String), Number(most)));
+ipcMain.handle('placeStyle', (e, list) => askPlaces('style', list));
+ipcMain.handle('suggestPlaces', (e, typed, style, most) => askPlaces('suggest', String(typed).slice(0, 300), style, Number(most)));
+ipcMain.handle('checkPlaces', (e, list, style) => askPlaces('check', list, style));
+ipcMain.handle('mapData', () => askPlaces('map'));
 
 // ---------- the colour of the open tree ----------
 const treeColor = (file) => { const c = file && settings.treeColors[fileKey(file)]; return Settings.isColor(c) ? c : ''; };
@@ -471,6 +504,7 @@ function buildMenu() {
       { label: 'Timeline', accelerator: 'CmdOrCtrl+7', click: () => send('view', 'timeline') },
       { label: 'Relationship', accelerator: 'CmdOrCtrl+8', click: () => send('view', 'relationship') },
       { label: 'Sources', accelerator: 'CmdOrCtrl+9', click: () => send('view', 'sources') },
+      { label: 'Map', click: () => send('view', 'map') },
       { type: 'separator' },
       { label: 'Names sidebar', accelerator: 'CmdOrCtrl+B', click: () => send('names') },
       { type: 'separator' },
@@ -533,6 +567,7 @@ function createWindow() {
   // Stay offline and inside the program: no navigation or pop-up windows
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp'); // calls between browsers don't go through the block on requests
   win.webContents.on('render-process-gone', (e, d) => {
     logError('window', 'The window stopped: ' + d.reason + ' (exit code ' + d.exitCode + ')');
     // It can't answer "save first?" any more: let it be closed, and keep the recovery copy for next time

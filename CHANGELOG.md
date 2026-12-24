@@ -18,6 +18,17 @@
 - Show everyone, only blood relatives and spouses, or only ancestors and descendants.
 - Also works from the keyboard: arrow keys to move between people, Enter to select, and +, - and 0 to zoom.
 
+### Map
+- New: the Map view shows where everyone in your tree was. Each circle shows how many people were there. Click one, or a place in the list, to see who was there and when.
+- Show one person's life instead: numbered in order, with lines from place to place. Use the button above the map, or "Map" in a person's right-click menu.
+- Uncertain positions are drawn with a dashed outline, and you can hide them. Places that aren't on the map are listed, with a link to Tools > "Places…" to set them.
+- Everything works without an internet connection. Set positions, or save the suggested ones, in Tools > "Places…".
+
+### Typing places
+- New: places are suggested while you type, from your tree and from a list of places around the world. Use the mouse or the arrow keys to choose one, or keep what you typed.
+- Suggestions are written the way your tree writes places. British places get their county from before 1974, with a note of where they are now.
+- New setting: "Check counties" (File > Settings… > Program) shows a message when a place doesn't match the county, province or country typed after it. Tools > "Places…" can list those already in your tree. It is off by default, and never changes your tree.
+
 ### Reports and charts
 - New: the Reports menu has seven reports, each with a preview and its own options. You can also right-click a person and choose "Reports…". Nothing in your tree is changed.
 - Family group sheet: a couple and their children on the classic form, with gaps to fill in by hand.
@@ -87,6 +98,10 @@
 - Problem options: choose which checks to make and set their limits, such as the highest age at death. Approximate dates are only reported if no possible date fits.
 - "Show problem alerts" in Settings shows ⚠ next to people with a possible problem. It is off by default.
 - New: Tools > "Places…" lists every place and where it is used. Rename a place once to update it everywhere. Similar places are flagged so you can combine different spellings.
+- New: "Places…" also shows each place on a map and saves its position. FamilyTree suggests a position from a list of 7 million places around the world, including many old counties and countries, and says whether it is an exact match, one of several, or only the town or area. Choose the right one, click the map, or enter coordinates.
+- "Save all exact matches" saves every certain position in one step. You can undo it.
+- Positions are saved as standard GEDCOM, so other programs can use them. Nothing is saved until you choose to.
+- The map and the place list come with FamilyTree, so no internet connection is needed. The installer is larger because of them (about 170 MB).
 
 ### Files from other programs
 - More data from other programs' GEDCOM 7 files is kept when saving: partners and children recorded by name only, notes on family links, the "locked" mark, surname parts, and the language, translations and sources of notes.
@@ -119,6 +134,9 @@
 
 ### Family
 - Clicking a person now selects them and shows their details at the top without changing the view. Double-click to go to their family.
+
+### Privacy
+- FamilyTree has always blocked internet connections. It now also blocks WebRTC (used for video calls in browsers), which the block didn't cover. FamilyTree never used it.
 
 ## 1.2.1 (2026-12-22)
 

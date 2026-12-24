@@ -5,15 +5,6 @@
   const { h, clear, dialog, nameText } = FT.UI;
   const Dates = FT.Dates;
 
-  function placesList(app) {
-    let dl = document.getElementById('ft-places');
-    if (!dl) { dl = h('datalist#ft-places'); document.body.appendChild(dl); }
-    clear(dl);
-    const places = [...app.tree.placeUsage().keys()].sort((a, b) => a.localeCompare(b));
-    for (const p of places) dl.appendChild(h('option', { value: p }));
-    return dl;
-  }
-
   /** A date box that tidies what you type and shows how it was understood. value: the date as it is stored.
    * One like 5/10/1959 could be two dates: it asks which (see typedDates in settings.js), and the form can't be saved until that
    * is answered. asking: value is one of those, typed before the box was drawn again. */
@@ -87,7 +78,6 @@
 
   /** Editable list of events. types: list of GEDCOM tags offered. */
   function eventTable(app, events, types) {
-    placesList(app);
     const same = (a, b) => Dates.normalize(a || '') === Dates.normalize(b || '');
     let rows = events.map(e => Object.assign({ was: e }, e));
     const wrap = h('div');
@@ -105,8 +95,13 @@
         kind.addEventListener('input', () => { r.kind = kind.value; });
         const d = dateInput(r.date, r.dateAsks);
         for (const ev of ['input', 'change', 'blur']) d.inp.addEventListener(ev, () => { r.date = d.get(); r.dateAsks = d.asks(); });
-        const place = h('input.f', { type: 'text', value: r.place || '', list: 'ft-places', placeholder: 'Town, County, Country' });
+        const place = h('input.f', { type: 'text', value: r.place || '', placeholder: 'Town, County, Country' });
         place.addEventListener('input', () => { r.place = place.value; });
+        FT.PlaceBox.suggest(place, app);
+        const county = FT.PlaceBox.checker(place, app, () => r.date);
+        d.inp.addEventListener('change', county.update);
+        place.addEventListener('change', () => { r.placeTyped = true; });
+        if (r.placeTyped) county.update(); // the rows were drawn again
         const value = h('input.f', { type: 'text', value: r.value || '', placeholder: { OCCU: 'Occupation', RESI: 'Address', EDUC: 'School', RELI: 'Religion', TITL: 'Title' }[r.type] || 'Details' });
         value.addEventListener('input', () => { r.value = value.value; });
         // Death: the details box is for the cause of death (the rarely used event value stays if it has one)
@@ -129,7 +124,7 @@
         tb.append(h('tr.ev-row',
           h('td', sel, kind),
           h('td', d.el, r.datePhrase ? h('div.hint', { title: 'Original date text. It is kept unless you change the date.' }, '“' + r.datePhrase + '”') : null),
-          h('td', place),
+          h('td', place, county.el),
           h('td', cause, value),
           h('td', { style: { whiteSpace: 'nowrap' } },
             h('button.iconbtn', { type: 'button', title: 'Add a note', onclick: () => { noteRow.style.display = ''; note.focus(); } }, '📝'),
@@ -160,7 +155,11 @@
       if (r.private) e.private = true;
       if (r.resn) e.resn = r.resn;
       if ((r.place || '').trim()) e.place = r.place.trim();
-      if (r.was && r.was.placeExtra && (r.was.place || '') === (e.place || '')) e.placeExtra = r.was.placeExtra;
+      if (r.was && (r.was.place || '') === (e.place || '')) { if (r.was.placeExtra) e.placeExtra = r.was.placeExtra; }
+      else if (e.place) { // another place: it has the position saved for it elsewhere in the tree, if any
+        const known = app.tree.placePosition(e.place);
+        if (known) e.placeExtra = FT.Position.write(null, known);
+      }
       if ((r.value || '').trim()) e.value = r.value.trim();
       if ((r.cause || '').trim()) e.cause = r.cause.trim();
       const said = r.noteNow === undefined ? r.note : r.noteNow;

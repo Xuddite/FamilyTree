@@ -437,6 +437,31 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .tree-sign { display: inline-flex; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
+/* ---------- map ---------- */
+.map-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 32%); border-top: 1px solid var(--line); }
+.map-cols .tree-area { border-top: 0; }
+.tree-area .place-map { position: absolute; inset: 0; height: auto; border: 0; border-radius: 0; }
+.tree-area .place-map .tree-zoom .btn { width: 34px; height: 34px; }
+.tree-area .place-map canvas { cursor: grab; }
+.tree-area .place-map.over canvas { cursor: pointer; }
+.tree-area .place-map canvas.drag { cursor: grabbing; }
+.place-map .tree-tip p { margin: 0; }
+.map-says { position: absolute; left: 60px; top: 12px; color: var(--warn); }
+.map-side { overflow: auto; padding: 10px 12px; border-left: 1px solid var(--line); background: var(--bg); }
+.map-side h3 { margin: 8px 0 2px; font-size: 1.1em; overflow-wrap: anywhere; }
+.map-side h4 { margin: 8px 0 6px; }
+.map-side .find-list { background: var(--panel); }
+.map-side .find-list .item .sub { flex: none; }
+.map-side .find-list .item:has(.map-n) { justify-content: flex-start; gap: 9px; }
+.map-ev { min-width: 0; }
+.map-unsure { margin-right: 10px; }
+.map-n, .map-sign { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: var(--panel); font-size: .8em; font-weight: 600; }
+.map-n.off { background: var(--unk-soft); color: var(--muted); }
+.map-sign { min-width: 14px; height: 14px; }
+.map-sign.unsure, .map-n.unsure { background: var(--panel); color: var(--ink); border: 1.5px dashed var(--accent); }
+.map-who .rel { padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
+.map-who .rel.me { background: var(--gold-soft); box-shadow: 0 0 0 4px var(--gold-soft); }
+
 /* ---------- pedigree ---------- */
 .ped-wrap { position: relative; }
 .ped { position: relative; }
@@ -556,12 +581,42 @@ table.grid.merge .src-option { padding: 0 0 3px; cursor: pointer; }
 .dup-who { flex: 1; min-width: 0; }
 .dup-do { display: flex; gap: 6px; flex: none; }
 .tidy-done { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; margin-bottom: 10px; border-radius: 6px; background: var(--ok-soft); }
-.tidy-hint { min-height: 2.7em; font-size: .92em; margin-bottom: 6px; }
+.tidy-hint { min-height: 1.4em; font-size: .92em; margin-bottom: 6px; }
 .tidy-alike { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 3px 0; }
 .tidy-alike .btn { flex: none; }
 .tidy-head { margin: 14px 0 4px; }
-.dialog.places-dialog { width: min(1020px, 100%); height: 82vh; }
+.dialog.places-dialog { width: min(1120px, 100%); height: 88vh; }
 .places-dialog .body { flex: 1; min-height: 0; display: flex; }
+.places-dialog tbody td:nth-child(2) { white-space: nowrap; }
+.place-all { display: flex; align-items: center; gap: 10px; flex: none; }
+.place-says:not(:empty) { margin-bottom: 6px; }
+.place-rename { display: flex; gap: 8px; }
+.place-rename .f { flex: 1; min-width: 0; }
+.place-rename .btn { flex: none; }
+.place-map { position: relative; height: 250px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.place-map[hidden] { display: none; }
+.place-map .tree-zoom { left: 8px; top: 8px; }
+.place-map .tree-zoom .btn { width: 28px; height: 28px; }
+.place-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.place-map canvas.drag { cursor: grabbing; }
+.place-map canvas:focus-visible { outline-offset: -2px; }
+.place-options { max-height: 9.5em; overflow: auto; margin-top: 8px; }
+.place-options label { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; }
+.place-options label span { overflow-wrap: anywhere; min-width: 0; }
+.place-hand { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.place-hand label { flex: none; }
+.place-hand .f { flex: 1; min-width: 0; }
+.place-wrong { color: var(--warn); font-size: .9em; }
+.place-do { display: flex; gap: 8px; margin: 10px 0; }
+
+.place-county:not(:empty) { margin-bottom: 8px; color: var(--warn); }
+.place-county .tidy-alike { color: var(--ink); }
+.dropdown.place-pop { z-index: 150; min-width: 0; }
+.place-pop .item { white-space: normal; gap: 10px; }
+.place-pop .item .sub { flex: none; max-width: 45%; }
+.place-head { padding: 5px 10px 2px; color: var(--muted); font-size: .82em; font-weight: 600; }
+.place-hint:not(:empty) { color: var(--warn); }
+.place-hint .btn { margin: 2px 4px 2px 0; color: var(--ink); white-space: normal; text-align: left; }
 
 /* ---------- searching ---------- */
 .dialog.find-dialog { width: min(760px, 100%); height: 82vh; }
@@ -715,6 +770,8 @@ table.edit tr.note-row td { padding: 0 4px 8px; }
   .tree, .tree-area { display: block; height: auto; overflow: visible; border: 0; }
   .tree-area canvas { position: static; height: auto; }
   .tree-zoom, .tree-who, .tree-tip { display: none !important; }
+  .map-cols, .tree-area .place-map { display: block; position: static; }
+  .map-side { overflow: visible; border: 0; padding: 8px 0; }
 }
 
 /* person editor: name table captions, the flip-order button, and the quieter "More details" section */

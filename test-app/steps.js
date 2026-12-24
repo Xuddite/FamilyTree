@@ -808,9 +808,173 @@ module.exports = {
 
     // Typing another spelling changes every use of it
     await t.js(`document.querySelector('.places-dialog tr[data-place="${right}"]').click(); 0`);
-    await t.type('.places-dialog .src-detail input[type=text]', 'Elmsworth, Northshire, Kingdom of Fictland');
+    await t.type('.places-dialog input[aria-label="Rename to"]', 'Elmsworth, Northshire, Kingdom of Fictland');
     await t.click('Rename everywhere');
     assert.deepStrictEqual(await t.js(`[${uses}, FT.app.tree.placeUsage().get('Elmsworth, Northshire, Kingdom of Fictland')]`), [undefined, was]);
+  },
+
+  async 'positions of places'(t) {
+    await ready(t);
+    const place = 'Elmsworth, Northshire, Fictland', other = 'Fort William, Ontario, Canada', at = (p) => t.js(`JSON.stringify(FT.app.tree.placePositions().get(${JSON.stringify(p)}))`).then(JSON.parse);
+    const cell = (p) => `document.querySelector('.places-dialog tr[data-place="${p}"]').children[1].textContent`, open = (p) => t.js(`document.querySelector('.places-dialog tr[data-place="${p}"]').click(); 0`);
+    await t.js(`FT.app.tree.change('Test', () => { FT.app.tree.person('I1').events.push({ type: 'RESI', place: '${other}' }, { type: 'RESI', place: 'Portmeirion, Merionethshire, Wales' }, { type: 'RESI', place: 'Hallstatt, Austria' }); }); 0`);
+    const before = await t.js(`JSON.stringify(FT.app.tree.data)`), was = await at(place);
+    assert.deepStrictEqual(was.at, [{ lat: 50.5, lon: -1.25, uses: 1 }]);
+
+    // Looking changes nothing. The finder runs in the background and says how sure it is
+    await t.js(`FT.app.command('places'); 0`);
+    await t.until(`document.querySelector('.place-all .muted').textContent === '' && !document.querySelector('.place-map').hidden`);
+    assert.deepStrictEqual(await t.js(`[${cell(place)}, ${cell(other)}, ${cell('Hallstatt, Austria')}]`), ['Partly saved', 'Check', 'Exact match']);
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
+    await t.until(`(() => { const c = document.querySelector('.place-map canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, s = new Set(); for (let i = 0; i < d.length; i += 4) s.add(d[i] * 65536 + d[i + 1] * 256 + d[i + 2]); return s.size > 10; })()`); // the map is drawn
+
+    // One that is only saved for one event: for all of them, and back
+    await open(place);
+    await t.click('Save position');
+    assert.deepStrictEqual([await at(place), await t.js(cell(place))], [{ at: [{ lat: 50.5, lon: -1.25, uses: was.without + 1 }], without: 0 }, 'Saved']);
+    await t.click('Undo');
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
+
+    // Set by hand: typed, or by clicking the map
+    const hand = '.place-hand input[type=text]', disabled = `[...document.querySelectorAll('.place-do button')][0].disabled`;
+    await open(other);
+    await t.type(hand, 'somewhere');
+    assert.deepStrictEqual([await t.js(disabled), await t.js(`document.querySelector('.place-wrong').textContent !== ''`)], [true, true]);
+    await t.type(hand, '48°22\'48"N 89°15\'W');
+    await t.click('Save position');
+    assert.deepStrictEqual((await at(other)).at, [{ lat: 48.38, lon: -89.25, uses: 1 }]);
+    await t.js(`{ const c = document.querySelector('.place-map canvas'), r = c.getBoundingClientRect(); for (const type of ['pointerdown', 'pointerup']) c.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: r.left + r.width / 2 + 60, clientY: r.top + r.height / 2, bubbles: true })); 0 }`).catch(e => { if (!/setPointerCapture/.test(e.message)) throw e; });
+    const typed = (await t.js(`document.querySelector('${hand}').value`)).split(', ').map(Number);
+    assert.ok(Math.abs(typed[0] - 48.38) < 0.1 && typed[1] > -89.25 && typed[1] < -88.5, 'where the map was clicked: ' + typed);
+    await t.click('Save position');
+    assert.deepStrictEqual((await at(other)).at, [{ lat: typed[0], lon: typed[1], uses: 1 }]);
+    await t.click('Remove position');
+    assert.deepStrictEqual(await at(other), { at: [], without: 1 });
+
+    // All that are certain together; then they are saved in the file the standard way, and are there when it is opened again
+    assert.strictEqual(await t.js(`document.querySelector('.place-all button').textContent`), 'Save all exact matches (2)');
+    await t.click('Save all exact matches (2)');
+    assert.deepStrictEqual([await t.js(cell('Hallstatt, Austria')), await t.js(cell(other))], ['Saved', 'Check']);
+    await t.js(`[...document.querySelectorAll('.src-listing input[type=checkbox]')][1].click(); 0`);
+    assert.ok(!(await t.js(`!!document.querySelector('.places-dialog tr[data-place="Hallstatt, Austria"]')`)), 'only those without one');
+    await t.click('Close');
+    await t.key('s', true);
+    await t.until(`!FT.app.tree.dirty`);
+    assert.match(fs.readFileSync(t.tree, 'utf8'), /\n2 PLAC Hallstatt, Austria\r?\n3 MAP\r?\n4 LATI N47\.\d+\r?\n4 LONG E13\.\d+/);
+  },
+
+  async 'suggesting places and checking counties'(t) {
+    await ready(t);
+    const fs2 = () => (JSON.parse(fs.readFileSync(path.join(t.dir, 'user', 'settings.json'), 'utf8')).prefs || {}).countyCheck;
+    const box = 'input[placeholder="Town, County, Country"]', items = `[...document.querySelectorAll('.place-pop .item')].map(x => x.dataset.text)`, value = `[...document.querySelectorAll('${box}')].pop().value`, hint = `[...document.querySelectorAll('.place-hint')].pop().textContent`;
+    const change = () => t.js(`[...document.querySelectorAll('${box}')].pop().dispatchEvent(new Event('change', { bubbles: true })); 0`);
+    // (the program's window is hidden: it must think that it has the focus)
+    await t.js(`FT.app.tree.change('Test', () => { FT.app.tree.person('I1').events.push({ type: 'RESI', place: 'Leeds, Yorkshire, England' }); }); FT.app.go('I1', 'individual'); 0`);
+    await t.click('Edit');
+    await t.click('Other…');
+
+    // The tree's own places come first, then the place list. Escape closes only the list, and what was typed stays
+    await t.type(box, 'Elms');
+    await t.until(`${items}.includes('Elmsworth, Northshire, Fictland')`);
+    await t.type(box, 'Ripo');
+    await t.until(`${items}.includes('Ripon, Yorkshire, England')`);
+    assert.strictEqual(await t.js(`document.querySelector('.place-head').textContent`), 'Place list');
+    await t.key('Escape');
+    assert.deepStrictEqual(await t.js(`[${items}.length, ${value}, !!document.querySelector('${box}')]`), [0, 'Ripo', true]);
+
+    // Chosen with the keyboard
+    await t.type(box, 'Ripon, Y');
+    await t.until(`${items}.includes('Ripon, Yorkshire, England')`);
+    await t.key('ArrowDown');
+    assert.strictEqual(await t.js(`document.querySelector('.place-pop .active').dataset.text`), 'Ripon, Yorkshire, England');
+    await t.key('Enter');
+    assert.deepStrictEqual(await t.js(`[${items}.length, ${value}]`), [0, 'Ripon, Yorkshire, England']);
+
+    // The county check is off until it is turned on
+    await t.type(box, 'Ripon, Lancashire, England');
+    await change();
+    await t.wait(300);
+    assert.strictEqual(await t.js(hint), '');
+    await t.js(`FT.Prefs.set('countyCheck', true); 0`);
+    await t.until(() => fs2() === true);
+    await change();
+    await t.until(`${hint}.startsWith('Ripon was not found in Lancashire.')`);
+    await t.click('Ripon, Yorkshire, England');
+    await t.until(`${hint} === ''`);
+    assert.strictEqual(await t.js(value), 'Ripon, Yorkshire, England');
+    await t.click('Save changes');
+    assert.strictEqual(await t.js(`FT.app.tree.placeUsage().get('Ripon, Yorkshire, England')`), 1);
+
+    // In Tools > Places: found, corrected by hand, and gone from the list. Looking changes nothing
+    await t.js(`FT.app.tree.change('Test', () => { FT.app.tree.person('I2').events.push({ type: 'RESI', date: '1850', place: 'Wigan, Greater Manchester, England' }); }); 0`);
+    const before = await t.js(`JSON.stringify(FT.app.tree.data)`), rows = `[...document.querySelectorAll('.places-dialog tbody tr')].map(x => x.dataset.place)`;
+    await t.js(`FT.app.command('places'); 0`);
+    await t.until(`/county to check \\(1\\)/.test(document.querySelector('.src-listing').textContent)`);
+    await t.js(`[...document.querySelectorAll('.src-listing label')].find(x => x.textContent.includes('county to check')).querySelector('input').click(); 0`);
+    assert.deepStrictEqual(await t.js(rows), ['Wigan, Greater Manchester, England']);
+    assert.ok((await t.js(`document.querySelector('.place-county').textContent`)).startsWith('Greater Manchester was created in 1974.'));
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
+    await t.js(`document.querySelector('.place-county button').click(); 0`);
+    await t.click('Rename everywhere');
+    await t.until(`document.querySelector('.places-dialog tbody').textContent === 'No matches.'`);
+    assert.strictEqual(await t.js(`FT.app.tree.placeUsage().get('Wigan, Lancashire, England')`), 1);
+  },
+
+  async 'the map of everyone and of one life'(t) {
+    await ready(t);
+    const place = 'Elmsworth, Northshire, Fictland', item = (p) => `[...document.querySelectorAll('.map-side .item')].find(x => x.dataset.key.endsWith(':${p}'))`, side = `document.querySelector('.map-side').textContent`;
+    await t.js(`FT.app.tree.setPlacePositions([['${place}', { lat: 53.8, lon: -1.6 }], ['Crowhaven, Westmark, Fictland', { lat: 44.6, lon: -63.6 }]]);
+      FT.app.tree.change('Test', () => { FT.app.tree.person('I1').events.push({ type: 'RESI', date: '1990', place: 'Hallstatt, Austria' }, { type: 'RESI', date: '1995', place: 'New York, USA' }); }); 0`);
+    const before = await t.js(`JSON.stringify(FT.app.tree.data)`);
+    await t.click('⌖Map');
+    await t.until(`FT.app.view === 'map' && /on the map/.test(document.querySelector('.tree-head').textContent)`);
+    const all = await t.js(side), used = await t.js(`new Set(FT.Whereabouts.everyone(FT.app.tree).filter(v => v.place === '${place}').flatMap(v => v.ids)).size`);
+    assert.ok(all.includes('Not on the map (') && all.includes('New York, USAChoose'), all);
+    assert.strictEqual(await t.js(`${item(place)}.querySelector('.sub').textContent`), used + ' people');
+
+    // Who was there, from the list. A name goes to that person, and the map stays
+    await t.js(`${item(place)}.click(); 0`);
+    assert.ok((await t.js(side)).includes(`Who was here (${used} people)`));
+    assert.strictEqual(await t.js(`document.querySelectorAll('.map-who .rel').length`), await t.js(`FT.Whereabouts.everyone(FT.app.tree).filter(v => v.place === '${place}').length`));
+    const other = await t.js(`{ const a = [...document.querySelectorAll('.map-who .plink')].pop(); a.click(); FT.app.current }`);
+    assert.deepStrictEqual(await t.js(`[FT.app.view, document.querySelector('.map-side h3').textContent, '${other}' !== 'I1']`), ['map', place, true]);
+    await t.click('‹ All places');
+
+    // Uncertain positions can be hidden
+    await t.js(`document.querySelector('.tree-head input[type=checkbox]').click(); 0`);
+    assert.ok((await t.js(side)).split('Not on the map (')[1].includes('New York, USA'));
+    await t.js(`document.querySelector('.tree-head input[type=checkbox]').click(); 0`);
+
+    // One life, from the person's menu: in order, and a click on the map says who was there
+    await t.js(`FT.UI.personMenu(FT.app, 'I1', 10, 10); [...document.querySelectorAll('.dropdown .item')].find(x => x.textContent === 'Map').click(); 0`);
+    const life = await t.js(`FT.Whereabouts.life(FT.app.tree, 'I1').map(v => v.n + ':' + v.place)`);
+    assert.ok(life.length > 2);
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.map-side .item')].map(x => x.dataset.key)`), life);
+    // An event added later is in view too, as long as the map wasn't moved
+    const middle = () => t.js(`(() => { const i = document.querySelector('.place-map canvas').getContext('2d').getImageData(0, 0, 9999, 1).data; let n = 0; for (let k = 0; k < 4000; k++) n = (n * 31 + i[k]) | 0; return n; })()`), was = await middle();
+    await t.js(`FT.app.tree.change('Test', () => { FT.app.tree.person('I1').events.push({ type: 'RESI', date: '1999', place: 'Ushuaia, Argentina' }); }); 0`);
+    for (let i = 0; i < 60 && await middle() === was; i++) await t.wait(50);
+    assert.notStrictEqual(await middle(), was, 'the map shows the new place too');
+    await t.js(`FT.app.tree.undo(); 0`);
+    // (the first circle found: a point with the accent colour 8 pixels to every side)
+    await t.until(`(() => { const c = document.querySelector('.place-map canvas'), i = document.createElement('i'); i.style.color = 'var(--accent)'; document.body.append(i);
+      const ink = getComputedStyle(i).color.match(/\\d+/g).map(Number), px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, is = (x, y) => [0, 1, 2].every(k => px[(y * c.width + x) * 4 + k] === ink[k]); i.remove();
+      for (let y = 20; y < c.height - 20; y++) for (let x = 60; x < c.width - 20; x++) if (is(x - 8, y) && is(x + 8, y) && is(x, y - 8) && is(x, y + 8)) return window.circle = [x / devicePixelRatio, y / devicePixelRatio];
+    })()`);
+    await t.js(`{ const c = document.querySelector('.place-map canvas'), r = c.getBoundingClientRect(); c.setPointerCapture = () => {};
+      for (const type of ['pointerdown', 'pointerup']) c.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: r.left + circle[0], clientY: r.top + circle[1], bubbles: true })); 0 }`);
+    assert.match(await t.js(side), /Who was here|Places here/);
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before); // looking changes nothing
+
+    // A place without a position leads to the Places window, and what is saved there is on the map at once
+    await t.js(`FT.app.go('I1'); FT.app.viewState.map.show = 'all'; FT.app.render(); 0`);
+    await t.js(`${item('New York, USA')}.click(); 0`);
+    await t.click('Set position…');
+    assert.strictEqual(await t.js(`document.querySelector('.places-dialog tr.sel').dataset.place`), 'New York, USA');
+    await t.type('.place-hand input[type=text]', '40.7, -74');
+    await t.click('Save position');
+    await t.js(`[...document.querySelectorAll('.places-dialog footer button')].pop().click(); 0`);
+    assert.ok((await t.js(side)).includes('Saved position'));
   },
 
   async 'finding words everywhere'(t) {
@@ -918,11 +1082,12 @@ module.exports = {
     await t.js(`FT.app.go('I19', 'family'); 0`);
     assert.match(await t.js(text), /Beatrice Nora Underhay 1871–19541 sourceBirth24 Jul 1871.*Baptism1871.*Marriage.*with .*Death18 Sep 1954.*Burial.*Father.*Mother.*Husband.*child.*Siblings\d+$/s);
     // It follows whoever is highlighted, and the list above keeps its height
-    const tall = `document.querySelector('.sb-list').offsetHeight`, height = await t.js(tall);
+    // (measured in one go: just after the window opens, Windows adds the menu bar and everything gets lower)
+    const tall = `document.querySelector('.sb-list').offsetHeight`;
     const father = await t.js(`FT.app.tree.primaryParents('I19').father.id`);
-    await t.js(`document.querySelector('#main [data-pid="${father}"]').click()`);
+    const [height, after] = await t.js(`{ const before = ${tall}; document.querySelector('#main [data-pid="${father}"]').click(); [before, ${tall}] }`);
     assert.strictEqual(await t.js(`${text}.startsWith(FT.app.tree.displayName('${father}'))`), true);
-    assert.deepStrictEqual([await t.js(tall), await t.js(`FT.app.current`)], [height, 'I19']);
+    assert.deepStrictEqual([after, await t.js(`FT.app.current`)], [height, 'I19']);
     // Every kind of person in the tree can be shown
     await t.js(`FT.app.go('I1', 'individual'); for (const p of FT.app.tree.people()) FT.Sidebar.summary(p); 0`);
     // Hiding it is remembered, and gives the list the room
@@ -1717,6 +1882,49 @@ module.exports = {
     assert.deepStrictEqual(await t.js(`[${buttons}, document.querySelector('${box}').parentNode.querySelector('.hint').textContent]`), [[], '= 10 June 1959']);
     await t.click('Save changes');
     await t.until(`${birth} === '10 JUN 1959'`);
+  },
+
+  // Everything here is tried against a listener on this computer, which notes whatever reaches it
+  async 'the program never goes online'(t) {
+    const { net, session, BrowserWindow } = require('electron');
+    const reached = [], server = require('node:http').createServer((q, r) => { reached.push(q.url); r.end('x'); });
+    server.on('upgrade', (q, socket) => { reached.push(q.url); socket.destroy(); });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const at = '127.0.0.1:' + server.address().port, web = 'http://' + at;
+    try {
+      await new Promise((done, no) => require('node:http').get(web + '/works', r => r.resume().on('end', done)).on('error', no));
+      assert.deepStrictEqual(reached.splice(0), ['/works']); // the listener does notice
+
+      // From the window
+      await t.js(`(async () => {
+        const img = new Image(); img.src = '${web}/img'; document.body.append(img);
+        const frame = document.createElement('iframe'); frame.src = '${web}/frame'; document.body.append(frame);
+        const css = document.createElement('style'); css.textContent = '@import "${web}/css"; body { background: url(${web}/background) }'; document.head.append(css);
+        const link = document.createElement('link'); link.rel = 'prefetch'; link.href = '${web}/prefetch'; document.head.append(link);
+        try { new WebSocket('ws://${at}/socket'); } catch (e) {}
+        try { navigator.sendBeacon('${web}/beacon', 'x'); } catch (e) {}
+        await fetch('${web}/fetch').catch(() => {});
+        window.open('${web}/open');
+        location.href = '${web}/go';
+      })().then(() => 0)`);
+      // Calls between browsers don't go through the block on requests: they must find no way out of this computer
+      assert.deepStrictEqual(await t.js(`(async () => {
+        const pc = new RTCPeerConnection(), ways = [];
+        pc.onicecandidate = (e) => { if (e.candidate && e.candidate.candidate) ways.push(e.candidate.candidate); };
+        pc.createDataChannel('x'); await pc.setLocalDescription(await pc.createOffer());
+        for (let i = 0; i < 100 && pc.iceGatheringState !== 'complete'; i++) await new Promise(r => setTimeout(r, 50));
+        const state = pc.iceGatheringState; pc.close();
+        return [state, ways.length];
+      })()`), ['complete', 0]);
+      // From main.js, and from a page without the rules of index.html
+      await net.fetch(web + '/net').catch(() => {});
+      await session.defaultSession.fetch(web + '/session').catch(() => {});
+      const other = new BrowserWindow({ show: false });
+      await other.loadURL('data:text/html,<img src="' + web + '/other"><script>new WebSocket("ws://' + at + '/othersocket")</script>');
+      await t.wait(2000);
+      other.destroy();
+      assert.deepStrictEqual(reached, []);
+    } finally { server.close(); }
   },
 };
 

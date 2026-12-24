@@ -16,10 +16,11 @@
     namesAtStart: { std: 'last', values: ['last', 'open', 'closed'] },
     typedDates: { std: 'ask', values: ['ask', 'dmy', 'mdy', 'windows'] }, // how to read 5/10/1959 when it is typed
     spellCheck: { std: 'windows', values: ['windows', 'off'], language: true }, // 'windows' (its languages), 'off', or a language such as 'en-GB'
+    countyCheck: { std: false, values: YES_NO }, // when a place is typed, and in Tools > Places (see placebox.js)
     units: { std: 'cm', values: ['cm', 'in'] }, // for the size of printed charts
     // General
     startWith: { std: 'home', values: ['home', 'last'] },
-    startView: { std: 'last', values: ['last', 'pedigree', 'family', 'tree', 'namelist', 'descendants', 'individual', 'timeline', 'relationship', 'sources'] },
+    startView: { std: 'last', values: ['last', 'pedigree', 'family', 'tree', 'namelist', 'descendants', 'individual', 'timeline', 'relationship', 'sources', 'map'] },
     sideStart: { std: 'last', values: ['last', 'all', 'recent', 'bookmarks'] },
     capitals: { std: false, values: YES_NO },
     nicknames: { std: 'none', values: ['none', 'brackets', 'quotes'] },

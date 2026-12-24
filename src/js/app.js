@@ -7,7 +7,7 @@
   const Storage = FT.Storage;
   const Dates = FT.Dates;
 
-  const VIEW_ORDER = ['pedigree', 'family', 'tree', 'namelist', 'descendants', 'individual', 'timeline', 'relationship', 'sources'];
+  const VIEW_ORDER = ['pedigree', 'family', 'tree', 'namelist', 'descendants', 'individual', 'timeline', 'relationship', 'sources', 'map'];
 
   const app = {
     tree: null,
@@ -166,7 +166,7 @@
       this.el.nav = {};
       VIEW_ORDER.forEach((v, i) => {
         const V = FT.Views[v];
-        const b = h('button.tab', { onclick: () => this.setView(v), title: V.label + ' (Ctrl+' + (i + 1) + ')' },
+        const b = h('button.tab', { onclick: () => this.setView(v), title: V.label + (i < 9 ? ' (Ctrl+' + (i + 1) + ')' : '') },
           h('span.ico', V.icon), V.label);
         this.el.nav[v] = b;
         tabs.appendChild(b);
@@ -659,7 +659,7 @@
         case 'view': this.setView(arg); break;
         case 'print': this.el.main.classList.add('printing'); await Storage.printToPDF((t && t.meta.title) || 'Family Tree'); this.el.main.classList.remove('printing'); break;
         case 'printPage': Storage.printPage(); break;
-        case 'about': FT.UI.confirm('About FamilyTree', 'FamilyTree ' + (await Storage.version()) + '\nA family tree editor that keeps your tree in a standard GEDCOM 7 (.ged) file, readable by other family tree programs.\nEverything stays on this computer.', 'OK'); break;
+        case 'about': FT.UI.confirm('About FamilyTree', 'FamilyTree ' + (await Storage.version()) + '\nA family tree editor that keeps your tree in a standard GEDCOM 7 (.ged) file, readable by other family tree programs.\nEverything stays on this computer.\n\nPlace names: GeoNames (geonames.org), CC BY 4.0. Map: Natural Earth.', 'OK'); break;
       }
     },
 
@@ -892,7 +892,7 @@
       const showing = (...views) => !!t && !!this.current && views.includes(this.view);
       main.classList.toggle('fill', showing('namelist', 'sources')); // the list fills the window and scrolls by itself
       main.classList.toggle('snug', showing('pedigree'));
-      main.classList.toggle('whole', showing('tree')); // the chart is moved about inside it
+      main.classList.toggle('whole', showing('tree', 'map')); // the chart is moved about inside it
       main.classList.toggle('charted', showing('pedigree', 'family', 'tree') && !!FT.Prefs.values.chartColor);
       if (!t) return this.renderWelcome(main);
       if (!this.current) {
