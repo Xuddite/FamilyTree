@@ -29,6 +29,8 @@ The installer lets you choose the install folder, adds a desktop shortcut, and l
 - **Sources:** record where each fact came from, once, and use it for as many people and events as you need
 - **Tidying up:** find people who are in the tree twice and merge them side by side, and correct a place name everywhere at once
 - **Finding problems:** list dates in an impossible order, unlikely ages and missing details
+- **Reports:** family group sheet, pedigree chart, descendant list, narrative report, timeline and birthday calendar, to print or save as PDF, Word, Excel, HTML, EPUB or Markdown
+- **Wall charts:** box, hourglass, bow tie and fan charts, on one page, several sheets or one large PDF
 - **"How are they related?"** Works out blood, half, step and in-law relationships between any two people
 - **Open any GEDCOM file**, including files exported from other genealogy programs
 - **Saves as GEDCOM 7**, and can export to other GEDCOM versions for older software

@@ -946,6 +946,9 @@ module.exports = {
     await t.click('Keep 25');
     await t.until(() => kept('keepBackups') === 25);
 
+    await choose('units', 'Inches');
+    await t.until(() => kept('units') === 'in');
+
     // Names and dates on the screen
     await t.click('General');
     await t.js(`${box('capitals')}.click(); 0`);
@@ -991,6 +994,109 @@ module.exports = {
     await t.click('Done');
     assert.strictEqual(await t.js(csv), list);
     assert.ok(await t.js(text) === file, 'the file is the same');
+  },
+
+  async 'the Reports window'(t) {
+    await ready(t);
+    const { app, Menu, shell, BrowserWindow } = require('electron');
+    const opened = [], printed = [], out = path.join(t.dir, 'reports'), user = path.join(t.dir, 'user');
+    fs.mkdirSync(out);
+    shell.openPath = async (file) => { opened.push(path.basename(file)); return ''; };
+    app.on('browser-window-created', (e, w) => { w.webContents.print = (o, done) => { printed.push(o); done(true); }; });
+    const item = (label) => Menu.getApplicationMenu().items.find(i => i.label === '&Reports').submenu.items.find(i => i.label === label).click();
+    const page = `document.querySelector('.rep-page').contentDocument`, box = (key) => `document.querySelector('.rep-dialog [data-key="${key}"]')`;
+    const pick = (what, label) => t.js(`{ const x = ${what}; x.selectedIndex = [...x.options].findIndex(o => o.textContent === ${JSON.stringify(label)}); if (x.selectedIndex < 0) throw new Error('No choice: ' + ${JSON.stringify(label)}); x.dispatchEvent(new Event('change', { bubbles: true })); 0 }`);
+    const report = (label) => pick(`document.querySelector('#rep-kind')`, label), format = (label) => pick(`document.querySelector('.rep-format select')`, label);
+    const shows = (text) => t.until(`${page} && ${page}.body && ${page}.body.textContent.includes(${JSON.stringify(text)})`);
+    const info = () => t.js(`document.querySelector('.rep-dialog footer .left').textContent`);
+    const toast = (text) => t.until(`[...document.querySelectorAll('.toast')].some(x => x.textContent.includes(${JSON.stringify(text)}))`);
+    const save = async (name, label) => { await format(label); t.answers.push({ filePath: path.join(out, name) }); await t.click('Save…'); };
+    const tree = fs.readFileSync(t.tree, 'utf8'), data = await t.js(`JSON.stringify(FT.app.tree.data)`);
+
+    // Each report in the menu opens the window on that report, about the selected person
+    for (const [label, name, text] of [['Family group sheet…', 'Family group sheet', 'Husband: Silas Whitmore'], ['Pedigree chart…', 'Pedigree chart', 'Pedigree Chart of Edith Hartley'], ['Descendant list…', 'Descendant list', 'Descendants of Edith Hartley'],
+      ['Narrative report…', 'Narrative report', 'Edith Hartley was born on 28 Sep 1962'], ['Timeline…', 'Timeline', 'Marriage to Silas Whitmore'], ['Calendar…', 'Calendar', 'January 20'], ['Box, fan and wall charts…', 'Box, fan and wall charts', 'Ancestors of Edith Hartley']]) {
+      item(label);
+      await t.until(`document.querySelector('.rep-dialog')`);
+      assert.strictEqual(await t.js(`document.querySelector('#rep-kind').selectedOptions[0].textContent`), name);
+      await shows(text);
+      await t.key('Escape');
+      assert.deepStrictEqual(await t.dialogs(), []);
+    }
+
+    // The options change the preview, and are remembered
+    item('Narrative report…');
+    await shows('Generation 1');
+    await pick(box('who'), 'Ancestors');
+    await shows('Grandparents');
+    assert.ok(!/Silas Whitmore was born/.test(await t.js(`${page}.querySelector('h2:last-of-type').textContent`)));
+    await t.js(`${box('hideLiving')}.click(); 0`);
+    await t.until(`!${page}.body.textContent.includes('1962')`);
+    await t.js(`${box('hideLiving')}.click(); 0`);
+    await shows('1962');
+    // A link goes to another part of the report, and leaves the preview as it is
+    assert.deepStrictEqual(await t.js(`{ const a = [...${page}.querySelectorAll('a[href]')].pop(); a.click(); [!!${page}.querySelector('h1'), ${page}.defaultView.scrollY > 0] }`), [true, true]);
+
+    // Someone else: a person the tree has no family for has no family group sheet
+    await t.click('Change…');
+    await t.type('.dialog.narrow input.f', 'Hangul');
+    await t.key('Escape');
+    assert.deepStrictEqual(await t.dialogs(), ['Reports']);
+
+    // Saved in every format, opened afterwards or not
+    await save('story.pdf', 'PDF');
+    await toast('Saved story.pdf');
+    await t.js(`{ const x = [...document.querySelectorAll('.rep-dialog footer input')].pop(); x.click(); 0 }`);
+    for (const [name, label, start] of [['story.docx', 'Word', 'PK'], ['story.xlsx', 'Excel', 'PK'], ['story.epub', 'E-book (EPUB)', 'PK'], ['story.html', 'Web page (HTML)', '<!DOCTYPE html>'], ['story.md', 'Markdown', '# Ancestors of Edith Hartley']]) {
+      await save(name, label);
+      await toast('Saved ' + name);
+      assert.strictEqual(fs.readFileSync(path.join(out, name), 'latin1').slice(0, start.length), start);
+    }
+    assert.strictEqual(fs.readFileSync(path.join(out, 'story.pdf'), 'latin1').slice(0, 5), '%PDF-');
+    assert.deepStrictEqual(opened, ['story.pdf']);
+    assert.strictEqual(t.asked[0].options.defaultPath, path.join(path.dirname(t.tree), 'Narrative - Edith Hartley.pdf'));
+
+    // It never takes the place of the tree, or of another file without asking
+    t.answers.push({ filePath: t.tree });
+    await t.click('Save…');
+    await toast('Saved test-tree.ged.md');
+    assert.strictEqual(fs.readFileSync(t.tree, 'utf8'), tree);
+    fs.writeFileSync(path.join(out, 'other.md'), 'mine');
+    t.answers.push({ filePath: path.join(out, 'other') }, { response: 1 }, { canceled: true });
+    await t.click('Save…');
+    await t.until(() => t.asked.filter(x => x.kind === 'showMessageBox').length === 1);
+    await t.wait(200);
+    assert.strictEqual(fs.readFileSync(path.join(out, 'other.md'), 'utf8'), 'mine');
+    // Something in the way: it says so
+    fs.mkdirSync(path.join(out, 'folder.md'));
+    await save('folder.md', 'Markdown');
+    await toast('Could not save: folder.md is open in another program');
+    assert.deepStrictEqual(fs.readdirSync(out).filter(x => /saving/.test(x)), []);
+
+    // A wall chart: its size, and one page as large as the chart
+    await report('Box, fan and wall charts');
+    await pick(box('up'), '8');
+    await pick(box('fit'), 'Multiple sheets');
+    await shows('Row 1 of 2');
+    assert.match(await info(), /^59 people\. \d+ sheets \(2 × \d\), [\d.]+ × [\d.]+ cm in all$/);
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.rep-format option')].map(o => o.textContent)`), ['PDF', 'Web page (HTML)']);
+    await t.click('Print…');
+    await t.until(() => printed.length === 1);
+    assert.deepStrictEqual([printed[0].pageSize, printed[0].landscape], ['A4', false]);
+    await pick(box('fit'), 'One large page');
+    await t.until(`[...document.querySelectorAll('.rep-dialog footer button')].find(b => b.textContent === 'Print…').disabled`);
+    await save('wall.pdf', 'PDF');
+    await toast('Saved wall.pdf');
+    const [, w, h] = /MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)/.exec(fs.readFileSync(path.join(out, 'wall.pdf'), 'latin1')).map(Number), size = /([\d.]+) × ([\d.]+) cm/.exec(await info()).slice(1).map(Number);
+    assert.ok(Math.abs(w / 72 * 2.54 - size[0]) < 0.1 && Math.abs(h / 72 * 2.54 - size[1]) < 0.1, `${w} × ${h} points for ${size} cm`);
+
+    // Nothing is left behind, and the tree is as it was
+    assert.deepStrictEqual([BrowserWindow.getAllWindows().length, fs.readdirSync(user).filter(x => /^report/.test(x))], [1, []]);
+    await t.click('Close');
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data) === ${JSON.stringify(data)} && !FT.app.tree.dirty`), true);
+    await t.js(`FT.app.command('report', { pid: 'I60' }); 0`);
+    await shows('Barnaby Larkspur');
+    assert.deepStrictEqual(await t.js(`[document.querySelector('#rep-kind').selectedIndex, ${box('fit')}.selectedOptions[0].textContent, ${box('up')}.value]`), [6, 'One large page', '8']);
   },
 
   async 'colours can be read in every theme'(t) {

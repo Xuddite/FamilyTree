@@ -187,6 +187,7 @@
         { label: 'Save as…', action: () => this.command('saveAs') },
         '-',
         { label: 'Export…', action: () => this.command('exportGedcom') },
+        { label: 'Reports…', action: () => this.command('report') },
         '-',
         { label: 'Search tree…', sub: 'Ctrl+Shift+F', action: () => this.command('findEverywhere') },
         { label: 'Advanced search…', action: () => this.command('advancedSearch') },
@@ -572,7 +573,9 @@
       if ((cmd === 'undo' || cmd === 'redo') && ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) { document.execCommand(cmd); return; }
       // While a dialog is open, ignore menu commands that would change the tree underneath it
       if (cmd === 'textSize') { FT.Prefs.values.textSize = arg; FT.SettingsWindow.refresh(); return; } // zoomed with the View menu
-      if (document.querySelector('.overlay') && !['about', 'print'].includes(cmd)) return;
+      const report = FT.ReportsWindow.showing; // with the Reports window open, printing is about the report
+      if (report && (cmd === 'print' || cmd === 'printPage')) return cmd === 'print' ? report.save('pdf') : report.print();
+      if (document.querySelector('.overlay') && !['about', 'print', 'printPage'].includes(cmd)) return;
       switch (cmd) {
         case 'new': {
           if (!(await this.confirmDiscard())) return;
@@ -642,9 +645,11 @@
         case 'duplicates': if (t && (await this.finishForms())) FT.Tidy.duplicatesDialog(this); break;
         case 'places': if (t && (await this.finishForms())) FT.Tidy.placesDialog(this); break;
         case 'problems': if (t && (await this.finishForms())) FT.ProblemList.open(this); break;
+        case 'report': if (t && (await this.finishForms())) FT.ReportsWindow.open(this, arg && arg.kind, arg && arg.pid); break;
         case 'deletePerson': if (this.current) this.deletePerson(this.selected); break;
         case 'view': this.setView(arg); break;
         case 'print': this.el.main.classList.add('printing'); await Storage.printToPDF((t && t.meta.title) || 'Family Tree'); this.el.main.classList.remove('printing'); break;
+        case 'printPage': Storage.printPage(); break;
         case 'about': FT.UI.confirm('About FamilyTree', 'FamilyTree ' + (await Storage.version()) + '\nA family tree editor that keeps your tree in a standard GEDCOM 7 (.ged) file, readable by other family tree programs.\nEverything stays on this computer.', 'OK'); break;
       }
     },

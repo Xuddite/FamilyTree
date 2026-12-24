@@ -115,6 +115,17 @@
     setTitle(t) { document.title = t; if (native) native.setTitle(t); },
     setDirty(d) { if (native) native.setDirty(d); },
     async printToPDF(name) { if (native) return native.printToPDF(name); root.print(); return null; },
+    printPage() { if (native) native.printPage(); else root.print(); },
+    /** Save a report (see js/reports/writers.js for the kinds). data: text, or bytes; for a PDF, the page to make it from.
+     * Returns { path, problem }, or null if cancelled */
+    async saveReport(name, kind, data, openIt) {
+      if (native) return native.saveReport(name, kind, data, !!openIt);
+      const ext = kind === 'pdf' ? 'html' : kind; // a browser can't make the PDF
+      download(name + '.' + ext, data);
+      return { path: name + '.' + ext };
+    },
+    /** Asks which printer to use. page: { paper: 'A4', landscape } */
+    async printReport(html, page) { if (native) await native.printReport(html, page); },
 
     /** The full path of a file dragged onto the window (null outside the Windows program). */
     pathForFile(file) { return native ? native.pathForFile(file) : null; },

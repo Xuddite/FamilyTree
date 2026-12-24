@@ -6,6 +6,7 @@
  * Photos added to a tree are copied into a "media" folder beside the tree file, and shown through the
  * ftmedia: address, which can only read picture files (never anything else on the computer).
  * Unsaved changes are copied to a recovery file every minute, so they can be restored after a crash or power cut.
+ * Reports are made by the window; a PDF is printed from a page of its own, in a hidden window that can't run scripts.
  * Problems are written to a log file (Help > Show log file).
  * The program never connects to the internet.
  */
@@ -321,6 +322,51 @@ ipcMain.handle('printToPDF', async (e, name) => {
   shell.openPath(r.filePath);
   return { path: r.filePath };
 });
+ipcMain.on('printPage', () => { if (win) win.webContents.print({ printBackground: true }); });
+
+// ---------- reports ----------
+const REPORTS = { pdf: ['PDF', 'pdf'], docx: ['Word document', 'docx'], xlsx: ['Excel workbook', 'xlsx'], html: ['Web page', 'html'], epub: ['E-book', 'epub'], md: ['Markdown', 'md'] };
+/** Shows a report in a hidden window, with nothing in it but the page, and does something with that */
+async function withReport(html, fn) {
+  const file = path.join(app.getPath('userData'), `report-${process.pid}-${Date.now()}.html`);
+  const page = new BrowserWindow({ show: false, parent: win, webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  page.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  try {
+    fs.writeFileSync(file, html);
+    await page.loadFile(file);
+    return await fn(page.webContents);
+  } finally {
+    if (!page.isDestroyed()) page.destroy();
+    try { fs.unlinkSync(file); } catch (e) { /* it was never written */ }
+  }
+}
+ipcMain.handle('saveReport', async (e, name, kind, data, openIt) => {
+  if (!Object.prototype.hasOwnProperty.call(REPORTS, kind)) throw new Error('Unknown file format.');
+  const [label, ext] = REPORTS[kind], dir = await startIn('reports', defaultDir());
+  let file;
+  for (;;) {
+    const r = await dialog.showSaveDialog(win, { title: 'Save report', defaultPath: path.join(dir, path.basename(String(name)) + '.' + ext), filters: [{ name: label, extensions: [ext] }] });
+    if (r.canceled) return null;
+    file = r.filePath;
+    if (path.extname(file).toLowerCase() === '.' + ext) break;
+    file += '.' + ext; // never over a file of another kind, such as the tree
+    if (!fs.existsSync(file)) break;
+    const again = await dialog.showMessageBox(win, { title: 'Save report', type: 'warning', message: path.basename(file) + ' already exists.', detail: 'Do you want to replace it?', buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1 });
+    if (again.response === 0) break;
+  }
+  const bytes = kind === 'pdf' ? await withReport(data, (page) => page.printToPDF({ printBackground: true, preferCSSPageSize: true, generateTaggedPDF: true, generateDocumentOutline: true })) : typeof data === 'string' ? data : Buffer.from(data);
+  try { writeDurably(file, bytes); } catch (err) {
+    logError('report', err.message);
+    try { fs.unlinkSync(file + '.saving'); } catch (x) { /* not there */ }
+    if (['EBUSY', 'EPERM', 'EACCES'].includes(err.code)) throw new Error(path.basename(file) + ' is open in another program or can\'t be changed. Close it and try again, or choose another name.');
+    throw err;
+  }
+  return { path: file, problem: openIt ? await shell.openPath(file) : '' };
+});
+ipcMain.handle('printReport', (e, html, page) => withReport(html, (contents) => new Promise((resolve, reject) => {
+  const paper = ['A0', 'A1', 'A2', 'A3', 'A4', 'Letter', 'Legal', 'Tabloid'].includes(page.paper) ? page.paper : 'A4';
+  contents.print({ printBackground: true, pageSize: paper, landscape: !!page.landscape }, (ok, why) => (ok || /cancel/i.test(why) ? resolve() : reject(new Error(why || 'the printer did not answer'))));
+})));
 ipcMain.on('setTreePath', (e, p) => { treeFile = isAllowed(p) ? p : null; });
 ipcMain.handle('addPhotos', async (e, base, many) => {
   if (!base) return { error: 'Save the tree first.' };
@@ -383,7 +429,7 @@ function buildMenu() {
       { type: 'separator' },
       { label: 'Export GEDCOM…', click: () => send('exportGedcom') },
       { type: 'separator' },
-      { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => win && win.webContents.print({ printBackground: true }) },
+      { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => send('printPage') },
       { label: 'Save page as PDF…', click: () => send('print') },
       { type: 'separator' },
       { label: 'Rename tree…', click: () => send('rename') },
@@ -429,6 +475,11 @@ function buildMenu() {
       { type: 'separator' },
       { role: 'togglefullscreen' },
       ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }, { role: 'reload' }]),
+    ] },
+    { label: '&Reports', submenu: [
+      ...[['family', 'Family group sheet…'], ['pedigree', 'Pedigree chart…'], ['descendants', 'Descendant list…'], ['narrative', 'Narrative report…'], ['timeline', 'Timeline…'], ['calendar', 'Calendar…']].map(([kind, label]) => ({ label, click: () => send('report', { kind }) })),
+      { type: 'separator' },
+      { label: 'Box, fan and wall charts…', click: () => send('report', { kind: 'wall' }) },
     ] },
     { label: '&Tools', submenu: [
       { label: 'Search tree…', accelerator: 'CmdOrCtrl+Shift+F', click: () => send('findEverywhere') },
@@ -483,7 +534,7 @@ function createWindow() {
       win.webContents.send('close-request');
     } else if (!recoveryUndecided) clearRecovery(); // closing with nothing unsaved
   });
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; for (const other of BrowserWindow.getAllWindows()) other.destroy(); }); // a report still being made
 }
 
 if (!app.requestSingleInstanceLock()) {

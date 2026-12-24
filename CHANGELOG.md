@@ -9,14 +9,28 @@
 - New life summary under the names sidebar, showing the selected person's events, parents, spouses, children, and number of notes, sources and photos. Click its heading to collapse it.
 - Buttons, messages and settings throughout the app have been reworded to be shorter and clearer.
 
+### Reports and charts
+- New: the Reports menu has seven reports, each with a preview and its own options. You can also right-click a person and choose "Reports…". Nothing in your tree is changed.
+- Family group sheet: a couple and their children on the classic form, with gaps to fill in by hand.
+- Pedigree chart: 4 or 5 generations per page. Further pages are numbered and follow on from the first.
+- Descendant list: every descendant, numbered and indented by generation, with spouses.
+- Narrative report: a family history in full sentences, for a person's descendants, their ancestors or just that person, with numbered sources.
+- Timeline: a person's life with their family's events, ages and a chart of who lived when.
+- Calendar: birthdays and wedding anniversaries for any year, one month per page.
+- Box, fan and wall charts: ancestors, descendants, hourglass, bow tie and fan. Fit a chart on one page, print it on multiple sheets to join together, or save it as one large page for a print shop.
+- Print, or save as PDF, Word, Excel, web page (HTML), e-book (EPUB) or Markdown. Box, fan and wall charts can be saved as PDF or HTML. In Word, Excel and Markdown, a pedigree chart is saved as a table.
+- Choose the paper size (A4 to A0, Letter, Legal or Tabloid) and orientation, whether to include notes and sources, and whether to hide living people or exclude everything marked private.
+- Reports use your name and date settings. Options are remembered on this computer.
+- New setting: Measurement units, in centimetres or inches, for the size of wall charts.
+
 ### Settings
 - New: File > Settings… (Ctrl+comma) puts all your preferences in one window. Changes apply immediately, and "Restore defaults" resets a tab.
 - Startup: choose whether to open the last tree, which person and view to open to, and whether the names sidebar is open.
-- Folders: set default locations for trees, pictures, exports and PDFs. The second backup folder has moved here from the File menu, and your existing choice is kept.
+- Folders: set default locations for trees, pictures, exports, reports and PDFs. The second backup folder has moved here from the File menu, and your existing choice is kept.
 - Backups: choose how many to keep per tree, from 10 to 500. The default is 100.
 - Names: show surnames in capitals, include nicknames, and show an ID after each name.
 - Dates: choose from eight date formats, such as 10 Jan 1959 or January 10, 1959.
-- Name and date settings only affect how they are displayed, not what is saved or exported.
+- Name and date settings affect how they are displayed and in reports, not what is saved in your tree or exported to GEDCOM.
 - Display: move the names sidebar to the left or right, and set the UI scale.
 - Themes: choose from nine colours. Burgundy is the default. Contrast can be set to Standard, High or Maximum.
 - Chart background: choose a background colour for Pedigree and Family. It isn't printed.

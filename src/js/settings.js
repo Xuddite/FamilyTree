@@ -14,6 +14,7 @@
     keepBackups: { std: 100, values: [10, 25, 50, 100, 250, 500] }, // for each tree file
     namesAtStart: { std: 'last', values: ['last', 'open', 'closed'] },
     typedDates: { std: 'ask', values: ['ask', 'dmy', 'mdy', 'windows'] }, // how to read 5/10/1959 when it is typed
+    units: { std: 'cm', values: ['cm', 'in'] }, // for the size of printed charts
     // General
     startWith: { std: 'home', values: ['home', 'last'] },
     startView: { std: 'last', values: ['last', 'pedigree', 'family', 'namelist', 'descendants', 'individual', 'timeline', 'relationship', 'sources'] },

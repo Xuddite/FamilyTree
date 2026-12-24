@@ -1625,7 +1625,48 @@
     return true;
   }
 
-  const api = { program, MAX_AGE, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, capitals, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, clean, fold, soundex, rawBlocks, joinRaw, dropRaw, relinkRaw, sameContent };
+  // ---------- for the screens and the reports ----------
+  /** Everything that happened to someone, with their marriages and divorces, in order: [{ e, i, own, fam, ref }].
+   * fam: for a family's event, that spouseFamilies entry. An event with no date goes by what it is. */
+  function lifeEvents(t, pid) {
+    const p = t.person(pid), b = t.birth(p), dEv = t.event(p, 'DEAT');
+    const evs = p.events.map((e, i) => ({ e, i, own: true, ref: { owner: pid, part: 'event', index: i } }));
+    for (const sf of t.spouseFamilies(pid)) {
+      sf.family.events.forEach((e, i) => evs.push({ e, fam: sf, own: false, ref: { owner: sf.fam, part: 'event', index: i } }));
+    }
+    const bKey = b ? Dates.sortKey(sortDate(b)) : null, dKey = dEv ? Dates.sortKey(sortDate(dEv)) : null;
+    // "Buried 1954" with a death on 18 Sep 1954: the less exact date fits after it, though it sorts to the start of the year
+    const fitsAfter = (e, main) => {
+      const x = Dates.parse(sortDate(e)), y = Dates.parse(sortDate(main)), a = x.kind === 'simple' && /^(ABT)?$/.test(x.qual) && x.d1, b2 = y.kind === 'simple' && y.d1;
+      return !!a && !!b2 && !a.day && a.year === b2.year && (!a.month || a.month === b2.month);
+    };
+    const keyOf = (e) => {
+      const k = Dates.sortKey(sortDate(e));
+      if (['CHR', 'BAPM'].includes(e.type) && bKey != null && (k == null || (k < bKey && fitsAfter(e, b)))) return bKey + 0.001;
+      if (['BURI', 'CREM'].includes(e.type) && dKey != null && (k == null || (k < dKey && fitsAfter(e, dEv)))) return dKey + 0.001;
+      if (k != null) return k;
+      if (e.type === 'BIRT' && bKey != null) return bKey + 0.001;
+      if (e.type === 'DEAT' && dKey != null) return dKey + 0.001;
+      if (e.type === 'BIRT') return -Infinity;
+      return Infinity;
+    };
+    evs.forEach(x => { x.k = keyOf(x.e); });
+    return evs.sort((a, b2) => (a.k === b2.k ? 0 : a.k < b2.k ? -1 : 1) || (a.own === b2.own ? (a.i || 0) - (b2.i || 0) : a.own ? -1 : 1));
+  }
+
+  function pediLabel(pedi) {
+    if (!pedi || pedi === 'birth') return '';
+    return { adopted: 'adopted', foster: 'foster', sealing: 'sealed', step: 'step' }[pedi] || pedi;
+  }
+
+  /** Age text like "aged 72" or "aged abt 72" */
+  function ageText(from, to) {
+    const a = Dates.ageBetween(from, to);
+    if (!a || a.years < 0) return '';
+    return 'aged ' + (a.approx ? 'abt ' : '') + a.years;
+  }
+
+  const api = { lifeEvents, pediLabel, ageText, program, MAX_AGE, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, capitals, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, clean, fold, soundex, rawBlocks, joinRaw, dropRaw, relinkRaw, sameContent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

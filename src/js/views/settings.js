@@ -9,7 +9,7 @@
   const TABS = [['program', 'Program'], ['folders', 'Folders'], ['general', 'General'], ['display', 'Display']];
   // The settings on each tab, for "Restore defaults"
   const ON_TAB = {
-    program: ['openLast', 'keepBackups', 'namesAtStart', 'typedDates'],
+    program: ['openLast', 'keepBackups', 'namesAtStart', 'typedDates', 'units'],
     general: ['startWith', 'startView', 'sideStart', 'capitals', 'nicknames', 'number', 'dateFormat', 'problemAlerts'],
     display: ['theme', 'contrast', 'chartColor', 'sideList', 'textSize'],
   };
@@ -18,7 +18,7 @@
     ['backup', 'Second backup folder', 'Not set', 'Saves an extra backup here each time you save. Use another drive, a USB stick or a cloud folder such as OneDrive to protect your tree if this computer\'s disk fails.'],
     ['pictures', 'Pictures', 'Default (Pictures)', 'Default location when adding photos. Photos are still copied to the tree\'s media folder.'],
     ['exports', 'Exports', 'Default (last tree\'s folder)', 'Default location for exported files.'],
-    ['reports', 'Reports and PDFs', 'Default (last tree\'s folder)', 'Default location for saved PDFs.'],
+    ['reports', 'Reports and PDFs', 'Default (last tree\'s folder)', 'Default location for saved reports and PDFs.'],
   ];
 
   const THEMES = { burgundy: 'Burgundy', blue: 'Blue', green: 'Green', red: 'Red', purple: 'Purple', silver: 'Silver', olive: 'Olive', indigo: 'Indigo', slate: 'Slate' };
@@ -88,6 +88,7 @@
           choice('namesAtStart', 'Names sidebar on startup', { last: 'Same as last time', open: 'Open', closed: 'Closed' }),
           choice('typedDates', 'Interpret 5/10/1959 as', { ask: 'Ask each time', dmy: as.dmy, mdy: as.mdy, windows: 'Windows default: ' + as[Prefs.windowsDates] },
             'Applies to dates you type. Existing dates in your tree aren\'t changed.'),
+          choice('units', 'Measurement units', { cm: 'Centimetres', in: 'Inches' }, 'Used for the size of wall charts.'),
         ];
       },
       folders: () => FOLDER_ROWS.map(([kind, label, usual, hint]) => {
@@ -127,7 +128,7 @@
           choice('nicknames', 'Nicknames', { none: 'Don\'t show', brackets: 'John (Jack) Example', quotes: 'John “Jack” Example' }),
           choice('number', 'Show ID after names', { none: 'None', id: 'Person ID (e.g. I12)', refn: 'ID #', fsid: 'FamilySearch ID' }),
           choice('dateFormat', 'Date format', (v) => Dates.display('10 JAN 1959', v)),
-          h('p.set-note', 'These settings only affect how names and dates are displayed, not what is saved or exported.'),
+          h('p.set-note', 'These settings affect how names and dates are displayed and in reports, not what is saved in your tree or exported to GEDCOM.'),
           color('treeColor', 'Tree colour', { now: (t && app.path && app.treeColor) || '', none: !t ? 'Open a tree to change this' : !app.path ? 'Save the tree to change this' : 'None', start: '#ffffff', save: saveTreeColor, disabled: !t || !app.path },
             'Shows a coloured strip at the top of the window to help you tell your trees apart. Saved on this computer for each tree file.'),
           tick('problemAlerts', 'Show problem alerts', 'Shows ⚠\uFE0E next to people with a possible problem, such as a death before a birth.'),
