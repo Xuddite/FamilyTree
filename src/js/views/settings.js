@@ -10,8 +10,8 @@
   // The settings on each tab, for "Restore defaults"
   const ON_TAB = {
     program: ['openLast', 'keepBackups', 'namesAtStart', 'typedDates'],
-    general: ['startWith', 'startView', 'sideStart', 'capitals', 'nicknames', 'number', 'dateFormat'],
-    display: ['sideList', 'textSize'],
+    general: ['startWith', 'startView', 'sideStart', 'capitals', 'nicknames', 'number', 'dateFormat', 'problemAlerts'],
+    display: ['theme', 'contrast', 'chartColor', 'sideList', 'textSize'],
   };
   const FOLDER_ROWS = [
     ['trees', 'Trees', 'Default (last tree\'s folder)', 'Default location for Open and Save as.'],
@@ -20,6 +20,10 @@
     ['exports', 'Exports', 'Default (last tree\'s folder)', 'Default location for exported files.'],
     ['reports', 'Reports and PDFs', 'Default (last tree\'s folder)', 'Default location for saved PDFs.'],
   ];
+
+  const THEMES = { burgundy: 'Burgundy', blue: 'Blue', green: 'Green', red: 'Red', purple: 'Purple', silver: 'Silver', olive: 'Olive', indigo: 'Indigo', slate: 'Slate' };
+  /** The colour of the page as '#rrggbb', to start from when choosing one */
+  function pageColor() { return '#' + (getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [255, 255, 255]).slice(0, 3).map(x => (+x).toString(16).padStart(2, '0')).join(''); }
 
   let tab = 'program', redraw = null; // redraw: set while the window is open
 
@@ -52,6 +56,25 @@
         await set(key, v);
       } }, all.map(v => h('option', { selected: v === now }, typeof say === 'function' ? say(v) : say[v])));
       return row(label, box, hint);
+    };
+
+    /** A colour, or none. now: '#rrggbb' or ''; none: words for that; start: where choosing starts; save(color): returns what went wrong */
+    const color = (key, label, { now, none, start, save, disabled }, hint) => {
+      const change = async (value) => {
+        const problem = await save(value);
+        again();
+        drawPanel();
+        const box = panel.querySelector(`[data-key="${key}"]`);
+        if (box) box.focus();
+        if (problem) toast(problem, true);
+      };
+      return row(label, h('div.set-color', h('input', { type: 'color', 'data-key': key, 'aria-label': label, value: now || start, disabled, onchange: (e) => change(e.target.value) }),
+        now ? h('button.btn.small', { type: 'button', 'aria-label': 'Clear: ' + label, onclick: () => change('') }, 'Clear') : h('span.muted', none)), hint);
+    };
+    const saveTreeColor = async (value) => {
+      const problem = await Storage.setTreeColor(app.path, value);
+      await app.showTreeColor();
+      return problem;
     };
 
     // ---------- the tabs ----------
@@ -105,9 +128,16 @@
           choice('number', 'Show ID after names', { none: 'None', id: 'Person ID (e.g. I12)', refn: 'ID #', fsid: 'FamilySearch ID' }),
           choice('dateFormat', 'Date format', (v) => Dates.display('10 JAN 1959', v)),
           h('p.set-note', 'These settings only affect how names and dates are displayed, not what is saved or exported.'),
+          color('treeColor', 'Tree colour', { now: (t && app.path && app.treeColor) || '', none: !t ? 'Open a tree to change this' : !app.path ? 'Save the tree to change this' : 'None', start: '#ffffff', save: saveTreeColor, disabled: !t || !app.path },
+            'Shows a coloured strip at the top of the window to help you tell your trees apart. Saved on this computer for each tree file.'),
+          tick('problemAlerts', 'Show problem alerts', 'Shows ⚠\uFE0E next to people with a possible problem, such as a death before a birth.'),
+          row('Problem checks', h('button.btn.small', { type: 'button', onclick: () => FT.ProblemList.options(app) }, 'Problem options…'), 'Choose what is checked by problem alerts and Tools > Find problems.'),
         ];
       },
       display: () => [
+        choice('theme', 'Theme', (v) => THEMES[v] + (v === Settings.LIST.theme.std ? ' (default)' : '')),
+        choice('contrast', 'Contrast', { standard: 'Standard', high: 'High', maximum: 'Maximum' }),
+        color('chartColor', 'Chart background', { now: Prefs.values.chartColor, none: 'Theme default', start: pageColor(), save: (v) => Prefs.set('chartColor', v) }, 'Background colour for Pedigree and Family. It isn\'t printed.'),
         choice('sideList', 'Names sidebar position', { right: 'Right', left: 'Left' }),
         choice('textSize', 'UI scale', (v) => v + '%', 'Also available as Zoom in the View menu.'),
       ],
@@ -128,10 +158,11 @@
     const standard = async () => {
       const name = TABS.find(([k]) => k === tab)[1];
       const extra = tab === 'folders' ? '\n\nThis also turns off your second backup folder, if you have one. No files will be deleted.'
-        : tab === 'general' ? '\n\nThe primary individual won\'t change.'
+        : tab === 'general' ? '\n\nThis includes the colour of the open tree. The primary individual and your problem options won\'t change.'
         : tab === 'program' && Prefs.values.keepBackups > Settings.LIST.keepBackups.std ? `\n\nThe next time you save a tree, all but its ${Settings.LIST.keepBackups.std} most recent backups will be permanently deleted.` : '';
       if (!(await confirm('Restore defaults?', `All settings on the ${name} tab will be reset to their defaults.${extra}`, 'Restore defaults'))) return;
       const problems = [];
+      if (tab === 'general' && app.path && app.treeColor) problems.push(await saveTreeColor(''));
       if (tab === 'folders') {
         for (const kind of Settings.FOLDERS) if (Prefs.folders[kind]) { const r = await Storage.clearFolder(kind); if (r) { Prefs.folders = r.folders; problems.push(r.problem); } }
       } else for (const key of ON_TAB[tab]) if (Prefs.values[key] !== Settings.LIST[key].std) problems.push(await Prefs.set(key, Settings.LIST[key].std));

@@ -54,7 +54,8 @@
         p.private ? h('span.tagpill', 'private') : null),
       h('div.muted', [{ M: 'Male', F: 'Female', X: 'Intersex / other' }[p.sex] || 'Sex unknown', t.lifespan(p), 'ID ' + pid].filter(Boolean).join(' · '),
         (p.nicks || []).length ? ' · known as ' + p.nicks.map(x => '“' + x + '”').join(', ') : ''),
-        relLine(app, pid)),
+        relLine(app, pid),
+        FT.Alerts.of(t, pid).map(x => h('div.rel-line.alert-line', '⚠\uFE0E ' + x.text))),
       h('div.tools', { style: { marginLeft: 'auto' } },
         editing ? null : h('button.btn.primary', { onclick: () => startEdit(null) }, 'Edit'),
         h('button.btn', { title: 'More actions', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); FT.UI.personMenu(app, pid, r.left, r.bottom + 4); } }, '⋯'))));

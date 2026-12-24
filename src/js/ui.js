@@ -96,6 +96,7 @@
       oncontextmenu: (e) => { e.preventDefault(); personMenu(app, p.id, e.clientX, e.clientY); },
     }, nameText(app.tree, p));
     const out = [a];
+    if (opts.alert !== false) out.unshift(FT.Alerts.mark(app.tree, p));
     if (opts.sex !== false && SEX_MARK[p.sex]) out.unshift(h('span.sexmark.' + p.sex, SEX_MARK[p.sex] + ' '));
     out.push(numberMark(p));
     if (isHome && opts.star !== false) out.push(h('span.home-star', { title: 'Primary individual' }, ' ★'));

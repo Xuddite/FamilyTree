@@ -474,7 +474,7 @@
       });
       for (const col of st.cols) {
         let v;
-        if (col === 'name') v = h('span', h('span.sexmark.' + r.p.sex, FT.UI.SEX_MARK[r.p.sex] || ' '), ' ', nameCell(r.p), FT.UI.numberMark(r.p, st.cols.includes('id')), t.meta.homePerson === r.p.id ? h('span.home-star', ' ★') : null);
+        if (col === 'name') v = h('span', h('span.sexmark.' + r.p.sex, FT.UI.SEX_MARK[r.p.sex] || ' '), ' ', FT.Alerts.mark(t, r.p), nameCell(r.p), FT.UI.numberMark(r.p, st.cols.includes('id')), t.meta.homePerson === r.p.id ? h('span.home-star', ' ★') : null);
         else if (COLS[col].kind === 'date') v = Dates.display(r[col]);
         else if (COLS[col].names) v = COLS[col].get(t, r.p, SCREEN) || '';
         else v = String(r[col]);

@@ -39,6 +39,19 @@
       - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;
   }
 
+  /** The other way round: a day number -> [year, month, day] */
+  function fromDayNumber(n) {
+    const a = n + 32044, b = Math.floor((4 * a + 3) / 146097), c = a - Math.floor(146097 * b / 4);
+    const d = Math.floor((4 * c + 3) / 1461), e = c - Math.floor(1461 * d / 4), m = Math.floor((5 * e + 2) / 153);
+    return [100 * b + d - 4800 + Math.floor(m / 10), m + 3 - 12 * Math.floor(m / 10), e - Math.floor((153 * m + 2) / 5) + 1];
+  }
+  /** Birthdays passed from one day number to another; Infinity or -Infinity if either has no limit */
+  function wholeYears(from, to) {
+    if (!isFinite(from) || !isFinite(to)) return to - from;
+    const a = fromDayNumber(from), b = fromDayNumber(to);
+    return b[0] - a[0] - (b[1] < a[1] || (b[1] === a[1] && b[2] < a[2]) ? 1 : 0);
+  }
+
   /** Parse one simple date "[day] [month] year[/yy]" (already upper-cased tokens). */
   function parseSimple(tokens) {
     let day = null, month = null, year = null, dual = null;
@@ -224,6 +237,13 @@
     if (p.kind === 'simple') return openEnded(p.qual, all(p.d1));
     const a = p.d1 ? all(p.d1) : [-Infinity], b = p.d2 ? all(p.d2) : [Infinity, Infinity];
     return p.d1 && p.d2 ? [Math.min(a[0], b[0]), Math.max(a[1], b[1])] : [a[0], b[1]];
+  }
+
+  const ABOUT = 5 * 365; // days
+  /** Every day a date might be: as span(), but an "about", estimated or calculated date may be 5 years out either way */
+  function possible(input) {
+    const d = span(input), slack = d && /^(ABT|EST|CAL)$/.test(parse(input).qual) ? ABOUT : 0;
+    return d && [d[0] - slack, d[1] + slack];
   }
 
   function finish(out) {
@@ -469,7 +489,7 @@
     return phrase && s ? 'INT ' + s + ' (' + phrase + ')' : s;
   }
 
-  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, read, setFormat, setTyped, normalize, display, compare, sortKey, span, year, ageBetween, daysBetween, today, dayNumber, toGed7, fromGed7, isGed7Date };
+  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, read, setFormat, setTyped, normalize, display, compare, sortKey, span, possible, wholeYears, year, ageBetween, daysBetween, today, dayNumber, toGed7, fromGed7, isGed7Date };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Dates = api; }
 })(typeof window !== 'undefined' ? window : globalThis);

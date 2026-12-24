@@ -7,6 +7,7 @@
   'use strict';
 
   const YES_NO = [true, false];
+  const COLOR = /^#[0-9a-f]{6}$/i;
   const LIST = {
     // Program
     openLast: { std: true, values: YES_NO },
@@ -21,19 +22,49 @@
     nicknames: { std: 'none', values: ['none', 'brackets', 'quotes'] },
     number: { std: 'none', values: ['none', 'id', 'refn', 'fsid'] },
     dateFormat: { std: 'dmy', values: ['dmy', 'mdy', 'dmy-long', 'mdy-long', 'dmy-caps', 'mdy-caps', 'dmy-long-caps', 'mdy-long-caps'] }, // see Dates.display
+    problemAlerts: { std: false, values: YES_NO },
+    // Problem options: which checks are made (see problems.js), and their limits
+    checkOrder: { std: true, values: YES_NO },
+    checkBeforeParent: { std: true, values: YES_NO },
+    checkAfterMother: { std: true, values: YES_NO },
+    checkAfterFather: { std: true, values: YES_NO },
+    afterFatherMonths: { std: 9, values: [], min: 0, max: 24 },
+    checkBeforeMarriage: { std: true, values: YES_NO },
+    checkMotherAge: { std: true, values: YES_NO },
+    motherAgeMin: { std: 14, values: [], min: 0, max: 120 },
+    motherAgeMax: { std: 50, values: [], min: 0, max: 120 },
+    checkFatherAge: { std: true, values: YES_NO },
+    fatherAgeMin: { std: 14, values: [], min: 0, max: 120 },
+    fatherAgeMax: { std: 70, values: [], min: 0, max: 120 },
+    checkMarriageAge: { std: true, values: YES_NO },
+    marriageAgeMin: { std: 14, values: [], min: 0, max: 120 },
+    marriageAgeMax: { std: 70, values: [], min: 0, max: 120 },
+    checkDeathAge: { std: true, values: YES_NO },
+    deathAge: { std: 100, values: [], min: 1, max: 150 },
+    checkBurial: { std: true, values: YES_NO },
+    burialDays: { std: 30, values: [], min: 0, max: 3650 },
+    checkSex: { std: true, values: YES_NO },
+    checkGiven: { std: true, values: YES_NO },
+    checkSurname: { std: true, values: YES_NO },
+    checkOtherGiven: { std: false, values: YES_NO },
+    checkOtherSurname: { std: false, values: YES_NO },
     // Display
+    theme: { std: 'burgundy', values: ['burgundy', 'blue', 'green', 'red', 'purple', 'silver', 'olive', 'indigo', 'slate'] }, // see app.css
+    contrast: { std: 'standard', values: ['standard', 'high', 'maximum'] },
+    chartColor: { std: '', values: [''], color: true }, // '#rrggbb', or '' for the theme's own
     sideList: { std: 'right', values: ['right', 'left'] },
     textSize: { std: 100, values: [80, 90, 100, 110, 125, 150, 175, 200], min: 50, max: 300 }, // per cent; anything between is kept, such as a zoom from before there were settings
   };
 
   const FOLDERS = ['trees', 'backup', 'pictures', 'exports', 'reports'];
 
+  const isColor = (value) => typeof value === 'string' && COLOR.test(value);
   const known = (key) => Object.prototype.hasOwnProperty.call(LIST, key);
   /** Is this a value the setting can have? */
   function valid(key, value) {
     if (!known(key)) return false;
     const s = LIST[key];
-    return s.values.includes(value) || (s.min !== undefined && Number.isInteger(value) && value >= s.min && value <= s.max);
+    return s.values.includes(value) || (!!s.color && isColor(value)) || (s.min !== undefined && Number.isInteger(value) && value >= s.min && value <= s.max);
   }
   /** Every setting, from what was saved: the standard value for any that is missing or not allowed */
   function tidy(saved) {
@@ -41,7 +72,7 @@
     return Object.fromEntries(Object.keys(LIST).map(k => [k, Object.prototype.hasOwnProperty.call(from, k) && valid(k, from[k]) ? from[k] : LIST[k].std]));
   }
 
-  const api = { LIST, FOLDERS, valid, tidy };
+  const api = { LIST, FOLDERS, isColor, valid, tidy };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Settings = api; }
 })(typeof window !== 'undefined' ? window : globalThis);

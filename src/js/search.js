@@ -93,7 +93,6 @@
     changed: F('Record', 'Last changed', 'date', (t, p) => [(p.changed || '').slice(0, 10)]),
   };
 
-  const ABOUT = 5 * 365.25; // days: how far off an "about" date may be, when dates that might fit are wanted
   /** What to look for between, as [first, last] day; { problem } if what was typed isn't a date */
   function wantedDays(op, a, b) {
     const either = [a, op === 'between' ? b : a].map(s => Dates.read(s).ask).find(Boolean);
@@ -128,11 +127,9 @@
       const want = wantedDays(op, a, b);
       if (want.problem) return want;
       return some(v => {
-        const d = Dates.span(v);
+        const d = maybe ? Dates.possible(v) : Dates.span(v);
         if (!d) return false;
-        if (!maybe) return d[0] >= want[0] && d[1] <= want[1];
-        const slack = /^(ABT|EST|CAL)$/.test(Dates.parse(v).qual) ? ABOUT : 0;
-        return d[0] - slack <= want[1] && d[1] + slack >= want[0];
+        return maybe ? d[0] <= want[1] && d[1] >= want[0] : d[0] >= want[0] && d[1] <= want[1];
       });
     }
     const words = wordsOf(a), text = words.join(' '), plain = (v) => wordsOf(v).join(' ');

@@ -148,7 +148,7 @@
         const c = pos[childN];
         const x1 = c.x + BW, y1 = c.y + c.h / 2, x2 = x, y2 = y + BH / 2, mx = x2 - GAPX / 2; // where the box reaches over this generation, the line comes out of its top or bottom
         const dashed = via[childN] && !FT.Tree.isParentPedi(via[childN].pedi) && linkLabel(child, p, via[childN]);
-        lines.appendChild(svg('path', Object.assign({ d: `M${Math.min(x1, mx)},${y1} H${mx} V${y2} H${x2}`, fill: 'none', stroke: '#b9a78f', 'stroke-width': 1.3 }, dashed ? { 'stroke-dasharray': '4 3' } : {})));
+        lines.appendChild(svg('path', Object.assign({ d: `M${Math.min(x1, mx)},${y1} H${mx} V${y2} H${x2}` }, dashed ? { 'stroke-dasharray': '4 3' } : {})));
       }
       const style = { left: x + 'px', top: y + 'px', width: BW + 'px', height: BH + 'px' };
       if (!p) {
@@ -172,7 +172,7 @@
         oncontextmenu: (e) => { e.preventDefault(); FT.UI.personMenu(app, p.id, e.clientX, e.clientY); },
       },
       h('div.n', lbl ? h('span.tagpill.ped-tag', { title: FT.V.pediLabel(via[childN].pedi) + ' parent of ' + nameText(t, slots[childN]) }, lbl) : null,
-        nameText(t, p), numberMark(p), t.meta.homePerson === p.id ? h('span.home-star', ' ★') : null),
+        FT.Alerts.mark(t, p), nameText(t, p), numberMark(p), t.meta.homePerson === p.id ? h('span.home-star', ' ★') : null),
       boxDetail(t, p, BH),
       npf > 1 && !last ? h('button.ped-switch', {
         title: 'Has ' + npf + ' sets of parents. Showing: ' + parentsName(t, shownParents(p)) + '. Click to switch.',

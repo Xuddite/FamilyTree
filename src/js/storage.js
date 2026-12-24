@@ -136,6 +136,17 @@
     // Folders are chosen by the Windows program, which hands back { problem, folders }, or null if none was chosen
     async chooseFolder(kind) { return native ? native.chooseFolder(kind) : null; },
     async clearFolder(kind) { return native ? native.clearFolder(kind) : null; },
+    // The open tree's own colour: '#rrggbb', or '' for none. Kept on this computer, by where the tree file is
+    async treeColor(path) {
+      if (native) return native.getTreeColor();
+      try { return JSON.parse(localStorage.getItem('ft.treeColors') || '{}')[path] || ''; } catch (e) { return ''; }
+    },
+    /** Returns what went wrong, or '' */
+    async setTreeColor(path, color) {
+      if (native) return native.setTreeColor(color);
+      localStorage.setItem('ft.treeColors', JSON.stringify({ [path]: color })); // (testing only: one tree is enough)
+      return '';
+    },
     async openFolder(kind) { return native ? native.openFolder(kind) : ''; },
 
     // ---------- recovery of unsaved changes (see main.js) ----------

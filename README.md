@@ -28,12 +28,13 @@ The installer lets you choose the install folder, adds a desktop shortcut, and l
 - **Searching:** find words anywhere in the tree, or people who fit several conditions at once
 - **Sources:** record where each fact came from, once, and use it for as many people and events as you need
 - **Tidying up:** find people who are in the tree twice and merge them side by side, and correct a place name everywhere at once
+- **Finding problems:** list dates in an impossible order, unlikely ages and missing details
 - **"How are they related?"** Works out blood, half, step and in-law relationships between any two people
 - **Open any GEDCOM file**, including files exported from other genealogy programs
 - **Saves as GEDCOM 7**, and can export to other GEDCOM versions for older software
 - **Private export:** share a copy that hides people who are still living
 - **Automatic backups:** every save keeps a dated copy in a `FamilyTree backups` folder next to your tree
-- **Settings** for names, dates, UI scale, folders, backups and how the program starts
+- **Settings** for colours, names, dates, UI scale, folders, backups and how the program starts
 - Undo and redo, recent files, print and save pages as PDF
 
 ## Your data

@@ -144,7 +144,7 @@
   }
 
   function nameOf(app, p) {
-    return h('span.fam-name', SEX_MARK[p.sex] ? h('span.sexmark.' + p.sex, SEX_MARK[p.sex] + ' ') : null, nameText(app.tree, p), numberMark(p),
+    return h('span.fam-name', SEX_MARK[p.sex] ? h('span.sexmark.' + p.sex, SEX_MARK[p.sex] + ' ') : null, FT.Alerts.mark(app.tree, p), nameText(app.tree, p), numberMark(p),
       app.tree.meta.homePerson === p.id ? h('span.home-star', { title: 'Primary individual' }, ' ★') : null);
   }
   function ageAt(t, pid, e) {

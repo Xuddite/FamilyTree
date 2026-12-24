@@ -70,12 +70,12 @@ test('the window opens where it was, unless that screen is gone', () => {
 
 test('settings: none yet, as saved, and damaged', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-settings-')), file = path.join(dir, 'settings.json');
-  const fresh = { recent: [], prefs: {}, folders: {} };
+  const fresh = { recent: [], prefs: {}, folders: {}, treeColors: {} };
   try {
     assert.deepStrictEqual(readSettings(file), { settings: fresh, problem: '' });
     // From before there were settings, and with parts that make no sense
     fs.writeFileSync(file, JSON.stringify({ recent: ['a.ged', 5], lastFile: 'a.ged', backupDir: 'E:\\Copies', prefs: [], folders: { trees: 'D:\\Trees', exports: 7 }, later: 1 }));
-    assert.deepStrictEqual(readSettings(file), { settings: { recent: ['a.ged'], lastFile: 'a.ged', backupDir: 'E:\\Copies', prefs: {}, folders: { trees: 'D:\\Trees' }, later: 1 }, problem: '' });
+    assert.deepStrictEqual(readSettings(file), { settings: { recent: ['a.ged'], lastFile: 'a.ged', backupDir: 'E:\\Copies', prefs: {}, folders: { trees: 'D:\\Trees' }, treeColors: {}, later: 1 }, problem: '' });
     // Damaged: put aside, not lost
     for (const text of ['{"recent": [', '', 'null', '[]']) {
       fs.writeFileSync(file, text);
@@ -96,5 +96,7 @@ test('settings: only values that are allowed are used', () => {
     assert.ok(Settings.valid(key, s.std), key);
     for (const v of s.values) assert.strictEqual(Settings.tidy({ [key]: v })[key], v);
   }
+  assert.ok(Settings.valid('chartColor', '#1B3a2a') && ['red', '#fff', '#1b3a2a;', 5].every(x => !Settings.valid('chartColor', x)));
+  assert.ok(Settings.valid('burialDays', 45) && [-1, 1.5, '30', 9999].every(x => !Settings.valid('burialDays', x)));
   assert.ok(Settings.valid('textSize', 120) && !Settings.valid('textSize', 120.5) && !Settings.valid('toString', true));
 });

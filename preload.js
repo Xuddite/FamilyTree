@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('ftNative', {
   chooseFolder: (kind) => ipcRenderer.invoke('chooseFolder', kind),
   clearFolder: (kind) => ipcRenderer.invoke('clearFolder', kind),
   openFolder: (kind) => ipcRenderer.invoke('openFolder', kind),
+  getTreeColor: () => ipcRenderer.invoke('getTreeColor'),
+  setTreeColor: (color) => ipcRenderer.invoke('setTreeColor', color),
   version: () => ipcRenderer.invoke('version'),
   onMenu: (cb) => ipcRenderer.on('menu', (e, cmd, arg) => cb(cmd, arg)),
   onCloseRequest: (cb) => ipcRenderer.on('close-request', () => cb()),

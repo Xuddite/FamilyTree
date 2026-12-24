@@ -48,7 +48,7 @@ let pendingOpen = null; // file passed on the command line (a double-clicked .ge
 
 // ---------- settings ----------
 // Kept in one file: recent files and the window's place, what was chosen in File > Settings (`prefs`, see src/js/settings.js),
-// and the folders chosen there (`folders`, and `backupDir` for the second backup folder)
+// the folders chosen there (`folders`, and `backupDir` for the second backup folder), and each tree's colour by its path (`treeColors`)
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
 /** Returns what went wrong, or ''. That matters for something that was chosen; for recent files it can be ignored. */
 function saveSettings() {
@@ -61,7 +61,7 @@ function saveSettings() {
     return 'Couldn\'t save your settings. Changes will be lost when you close FamilyTree. ' + e.message;
   }
 }
-let settings = { recent: [], prefs: {}, folders: {} };
+let settings = { recent: [], prefs: {}, folders: {}, treeColors: {} };
 let settingsProblem = ''; // told once, when the window asks for the settings
 const prefs = () => Settings.tidy(settings.prefs);
 function rememberFile(file) {
@@ -142,6 +142,22 @@ ipcMain.handle('openFolder', async (e, kind) => {
   const dir = Settings.FOLDERS.includes(kind) && folderOf(kind);
   if (!dir || !isDir(dir)) return 'Folder not found. It may be on a drive that isn\'t connected.';
   return shell.openPath(dir);
+});
+
+// ---------- the colour of the open tree ----------
+const treeColor = (file) => { const c = file && settings.treeColors[fileKey(file)]; return Settings.isColor(c) ? c : ''; };
+function setTreeColor(file, color) {
+  const all = settings.treeColors, key = fileKey(file);
+  delete all[key];
+  if (color) all[key] = color; // the last one set goes last
+  for (const old of Object.keys(all).slice(0, -200)) delete all[old];
+  return saveSettings();
+}
+ipcMain.handle('getTreeColor', () => treeColor(treeFile));
+ipcMain.handle('setTreeColor', (e, color) => {
+  if (!treeFile) return 'Save the tree first.';
+  if (color !== '' && !Settings.isColor(color)) return 'Invalid value for this setting.';
+  return setTreeColor(treeFile, color);
 });
 
 // ---------- error log ----------
@@ -269,6 +285,7 @@ ipcMain.handle('saveAsDialog', async (e, name, text) => {
       for (const f of fs.readdirSync(from)) if (!fs.existsSync(path.join(to, f))) fs.copyFileSync(path.join(from, f), path.join(to, f));
     }
   } catch (err) { /* the tree is saved; photos can be found again with "Find file…" */ }
+  if (!treeFile || fileKey(treeFile) !== fileKey(r.filePath)) setTreeColor(r.filePath, treeColor(treeFile)); // a copy starts with the same colour
   treeFile = r.filePath;
   rememberFile(r.filePath);
   return { path: r.filePath, ...saved };
@@ -419,6 +436,7 @@ function buildMenu() {
       { type: 'separator' },
       { label: 'Find duplicate people…', click: () => send('duplicates') },
       { label: 'Places…', click: () => send('places') },
+      { label: 'Find problems…', click: () => send('problems') },
     ] },
     { label: '&Help', submenu: [{ label: 'Show log file', click: () => showLog() }, { type: 'separator' }, { label: 'About FamilyTree', click: () => send('about') }] },
   ];
@@ -434,7 +452,7 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
   });
   if (settings.maximized) win.maximize();
-  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  win.loadFile(path.join(__dirname, 'src', 'index.html'), { query: { theme: prefs().theme, contrast: prefs().contrast } }); // see look.js
   win.once('ready-to-show', () => win.show());
   win.webContents.on('did-finish-load', () => {
     if (settings.prefs.textSize === undefined) { // zoomed with the View menu before there was a setting for it: keep that

@@ -86,7 +86,7 @@ function keepCopy(file, dir, keep) {
 // ---------- settings ----------
 /** Read settings.json: { settings, problem }. A file that is damaged is put aside rather than written over, and `problem` says so. */
 function readSettings(file) {
-  const fresh = { recent: [], prefs: {}, folders: {} };
+  const fresh = { recent: [], prefs: {}, folders: {}, treeColors: {} };
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
     return { settings: fresh, problem: e.code === 'ENOENT' ? '' : 'Couldn\'t read your settings. Defaults will be used for now. ' + e.message };
@@ -96,7 +96,7 @@ function readSettings(file) {
     const s = JSON.parse(text);
     if (!isObject(s)) throw new Error('not a list of settings');
     s.recent = (Array.isArray(s.recent) ? s.recent : []).filter(isText);
-    for (const k of ['prefs', 'folders']) if (!isObject(s[k])) s[k] = {};
+    for (const k of ['prefs', 'folders', 'treeColors']) if (!isObject(s[k])) s[k] = {};
     for (const k of Object.keys(s.folders)) if (!isText(s.folders[k])) delete s.folders[k];
     for (const k of ['lastFile', 'backupDir']) if (!isText(s[k])) delete s[k];
     return { settings: s, problem: '' };

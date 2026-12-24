@@ -161,7 +161,7 @@
       const year = (e) => { const y = e && Dates.year(e.date); return y ? Dates.yearText(y) : ''; };
       return h('div.sb-row', { ...act(() => app.jumpTo(p.id)), role: 'option', tabindex: '-1', 'data-pid': p.id, title: [nameText(t, p), t.lifespan(p), p.id].filter(Boolean).join(' · '),
         oncontextmenu: (e) => { e.preventDefault(); FT.UI.personMenu(app, p.id, e.clientX, e.clientY); } },
-      h('span.nm', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || ' '), FT.UI.listName(t, p), FT.UI.numberMark(p), t.meta.homePerson === p.id ? h('span.home-star', ' ★') : null),
+      h('span.nm', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || ' '), FT.Alerts.mark(t, p), FT.UI.listName(t, p), FT.UI.numberMark(p), t.meta.homePerson === p.id ? h('span.home-star', ' ★') : null),
       h('span', year(t.birth(p))), h('span', year(t.death(p))));
     },
   };

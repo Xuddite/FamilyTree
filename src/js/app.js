@@ -193,6 +193,7 @@
         '-',
         { label: 'Find duplicate people…', action: () => this.command('duplicates') },
         { label: 'Places…', action: () => this.command('places') },
+        { label: 'Find problems…', action: () => this.command('problems') },
         '-',
         { label: 'Rename tree…', action: () => this.command('rename') },
         { label: 'Settings…', sub: 'Ctrl+,', action: () => this.command('settings') },
@@ -318,6 +319,7 @@
       this.path = path || null;
       this.syncDirty();
       Storage.setTreePath(this.path);
+      this.showTreeColor();
       this.unsub = tree.onChange((kind) => this.onTreeChange(kind));
       this._changeSeq = (this._changeSeq || 0) + 1;
       this.history = []; this.histPos = -1; this.famChoice = {}; this.parentChoice = {}; this.highlight = null;
@@ -327,6 +329,14 @@
       const start = last || (tree.meta.homePerson && tree.person(tree.meta.homePerson) ? tree.meta.homePerson : tree.personIds()[0]);
       this.current = null;
       if (start) this.go(start); else this.render();
+    },
+
+    /** The strip in the open tree's own colour (File > Settings > General) */
+    async showTreeColor() {
+      const path = this.path, color = path ? await Storage.treeColor(path) : '';
+      if (path !== this.path) return; // another tree was opened meanwhile
+      this.treeColor = color;
+      FT.Look.tree(color);
     },
 
     onTreeChange() {
@@ -354,6 +364,7 @@
         if (!r) return false;
         this.path = r.path;
         Storage.setTreePath(this.path);
+        this.showTreeColor(); // saved under another name, it may have changed
         this.newName = null;
         this.tree.markSaved();
         this.syncDirty();
@@ -630,6 +641,7 @@
         case 'advancedSearch': if (t && (await this.finishForms())) FT.Find.advancedDialog(this); break;
         case 'duplicates': if (t && (await this.finishForms())) FT.Tidy.duplicatesDialog(this); break;
         case 'places': if (t && (await this.finishForms())) FT.Tidy.placesDialog(this); break;
+        case 'problems': if (t && (await this.finishForms())) FT.ProblemList.open(this); break;
         case 'deletePerson': if (this.current) this.deletePerson(this.selected); break;
         case 'view': this.setView(arg); break;
         case 'print': this.el.main.classList.add('printing'); await Storage.printToPDF((t && t.meta.title) || 'Family Tree'); this.el.main.classList.remove('printing'); break;
@@ -866,6 +878,7 @@
       const showing = (...views) => !!t && !!this.current && views.includes(this.view);
       main.classList.toggle('fill', showing('namelist', 'sources')); // the list fills the window and scrolls by itself
       main.classList.toggle('snug', showing('pedigree'));
+      main.classList.toggle('charted', showing('pedigree', 'family') && !!FT.Prefs.values.chartColor);
       if (!t) return this.renderWelcome(main);
       if (!this.current) {
         main.appendChild(h('div.empty-state', h('div.big', 'This tree is empty'), h('button.btn.primary', { onclick: () => this.addPerson(true) }, 'Add the first person')));

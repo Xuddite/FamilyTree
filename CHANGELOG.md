@@ -18,6 +18,9 @@
 - Dates: choose from eight date formats, such as 10 Jan 1959 or January 10, 1959.
 - Name and date settings only affect how they are displayed, not what is saved or exported.
 - Display: move the names sidebar to the left or right, and set the UI scale.
+- Themes: choose from nine colours. Burgundy is the default. Contrast can be set to Standard, High or Maximum.
+- Chart background: choose a background colour for Pedigree and Family. It isn't printed.
+- Tree colour: show a coloured strip at the top of the window to help you tell your trees apart. It is saved on this computer for each tree file.
 
 ### Typing dates
 - Numeric dates such as 25/12/1959 are now recognised instead of being saved as text. If a date is ambiguous, like 5/10/1959, FamilyTree asks which you mean, or you can set a default in Settings. Existing dates in your tree aren't changed.
@@ -46,6 +49,9 @@
 - If both records have the same spouse, their families are combined, along with the children.
 - FamilyTree won't merge a couple, a parent and child, or a person and their ancestor, and explains why.
 - New: Tools > "Find duplicate people…" lists possible duplicates based on names, dates, places and family, with the reasons for each. Nothing is merged until you confirm it. Pairs marked "Not a duplicate" aren't suggested again on this computer.
+- New: Tools > "Find problems…" lists dates in an impossible order, unlikely ages, and missing names or sex. Click a name to go to that person, or edit the details from the list. It never changes your tree itself. Problems marked "Ignore" are hidden on this computer.
+- Problem options: choose which checks to make and set their limits, such as the highest age at death. Approximate dates are only reported if no possible date fits.
+- "Show problem alerts" in Settings shows ⚠ next to people with a possible problem. It is off by default.
 - New: Tools > "Places…" lists every place and where it is used. Rename a place once to update it everywhere. Similar places are flagged so you can combine different spellings.
 
 ### Files from other programs

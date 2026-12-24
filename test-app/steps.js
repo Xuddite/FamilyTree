@@ -993,6 +993,155 @@ module.exports = {
     assert.ok(await t.js(text) === file, 'the file is the same');
   },
 
+  async 'colours can be read in every theme'(t) {
+    await ready(t);
+    const { lightness, inkOn } = require('../src/js/look.js');
+    const ratio = (a, b) => { const [x, y] = [lightness(a), lightness(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    // The colours as the page works them out, on the page and (for .sel) on a selected row
+    const read = `(() => { const names = ['bg', 'panel', 'field', 'ink', 'head-ink', 'muted', 'bar', 'nav', 'nav-hover', 'nav-ink', 'beige', 'accent', 'accent-soft', 'hover', 'sel', 'gold', 'gold-soft', 'unk-soft', 'male', 'female', 'warn', 'warn-soft', 'ok', 'ok-soft'];
+      const all = (cls) => { const x = document.createElement('div'); x.className = cls; document.body.append(x);
+        const r = Object.fromEntries(names.map(n => { x.style.color = 'var(--' + n + ')'; return [n, '#' + getComputedStyle(x).color.match(/[\\d.]+/g).slice(0, 3).map(v => Math.round(+v).toString(16).padStart(2, '0')).join('')]; })); x.remove(); return r; };
+      return [all(''), all('sel')]; })()`;
+    const { LIST } = require('../src/js/settings.js'), looks = new Set(), bad = [];
+    for (const theme of LIST.theme.values) for (const contrast of LIST.contrast.values) {
+      await t.js(`FT.Look.theme('${theme}', '${contrast}')`);
+      const [c, sel] = await t.js(read), least = contrast === 'standard' ? 4.5 : 7;
+      looks.add(JSON.stringify(c));
+      const check = (on, text, min) => { if (ratio(on, text) < min) bad.push(`${theme} ${contrast}: ${text} on ${on} is ${ratio(on, text).toFixed(2)}, not ${min}`); };
+      for (const on of ['bg', 'panel', 'field', 'accent-soft', 'hover', 'unk-soft', 'gold-soft']) for (const text of ['ink', 'muted']) check(c[on], c[text], least);
+      for (const [on, text] of [['beige', 'ink'], ['beige', 'head-ink'], ['panel', 'accent'], ['field', 'accent'], ['accent-soft', 'accent'], ['nav', 'nav-ink'], ['gold', 'ink']]) check(c[on], c[text], least);
+      for (const on of ['bar', 'accent']) check(c[on], '#ffffff', least);
+      check(c['nav-hover'], c['nav-ink'], 4.5);
+      for (const [on, text] of [['panel', 'warn'], ['warn-soft', 'warn'], ['ok-soft', 'ok']]) check(c[on], c[text], 4.5);
+      for (const text of ['male', 'female']) check(c.panel, c[text], contrast === 'standard' ? 3 : 4.5); // signs and edges, not words
+      for (const text of ['ink', 'muted', 'warn']) check(sel.sel, sel[text], contrast === 'standard' ? 4.5 : text === 'warn' ? 5 : 7);
+    }
+    assert.deepStrictEqual(bad, []);
+    assert.strictEqual(looks.size, LIST.theme.values.length * LIST.contrast.values.length, 'each looks different');
+    assert.deepStrictEqual(['#ffffff', '#000000', '#1b3a2a', '#f6efe2', '#777777'].map(inkOn), ['#000000', '#ffffff', '#ffffff', '#000000', '#000000']);
+    for (let i = 0; i < 256; i += 5) { const g = '#' + i.toString(16).padStart(2, '0').repeat(3); assert.ok(ratio(g, inkOn(g)) >= 4.5, g); }
+  },
+
+  async 'choosing colours in the settings'(t) {
+    await ready(t);
+    const file = path.join(t.dir, 'user', 'settings.json'), kept = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+    const css = (selector, what) => t.js(`getComputedStyle(document.querySelector('${selector}')).${what}`);
+    const pick = (key, value) => t.js(`{ const x = document.querySelector('.set-dialog [data-key="${key}"]'); x.value = '${value}'; x.dispatchEvent(new Event('change', { bubbles: true })); 0 }`);
+    const saved = fs.readFileSync(t.tree, 'utf8'), bar = await css('#topbar', 'backgroundColor');
+    await t.js(`FT.app.go('I1', 'pedigree'); FT.app.command('settings'); 0`);
+    await t.click('Display');
+    await t.js(`{ const x = document.querySelector('[data-key=theme]'); x.selectedIndex = 1; x.dispatchEvent(new Event('change', { bubbles: true })); 0 }`);
+    await t.until(() => kept().prefs.theme === 'blue');
+    assert.notStrictEqual(await css('#topbar', 'backgroundColor'), bar);
+
+    // The chart background: only on Pedigree and Family, with text that can be read, and not on paper
+    await pick('chartColor', '#1b3a2a');
+    await t.until(() => kept().prefs.chartColor === '#1b3a2a');
+    assert.deepStrictEqual([await css('#main', 'backgroundColor'), await css('.ped-head h1', 'color'), await css('.pbox.root .n', 'color') !== 'rgb(255, 255, 255)'], ['rgb(27, 58, 42)', 'rgb(255, 255, 255)', true]);
+    await t.js(`FT.app.setView('family'); 0`);
+    assert.deepStrictEqual([await css('#main', 'backgroundColor'), await css('.view-head h2', 'color')], ['rgb(27, 58, 42)', 'rgb(255, 255, 255)']);
+    await t.js(`FT.app.setView('individual'); 0`);
+    assert.strictEqual(await css('#main', 'backgroundColor'), 'rgba(0, 0, 0, 0)');
+    await t.js(`FT.app.setView('family'); 0`);
+    t.win.webContents.debugger.attach('1.3');
+    await t.win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { media: 'print' });
+    assert.deepStrictEqual([await css('#main', 'backgroundColor'), await css('.view-head h2', 'color') !== 'rgb(255, 255, 255)'], ['rgba(0, 0, 0, 0)', true]);
+    await t.win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { media: '' });
+    t.win.webContents.debugger.detach();
+    await t.click('Clear');
+    await t.until(() => kept().prefs.chartColor === '');
+
+    // This tree's own colour goes with the file, and with a copy of it, but not into it
+    await t.click('General');
+    await pick('treeColor', '#c02080');
+    await t.until(`document.body.classList.contains('tree-color')`);
+    assert.deepStrictEqual(Object.values(kept().treeColors), ['#c02080']);
+    assert.match(await t.js(`FT.Storage.setTreeColor('', 'red')`), /Invalid/);
+    await t.click('Done');
+    const copy = path.join(t.dir, 'tree', 'copy.ged');
+    t.answers.push({ filePath: copy });
+    await t.js(`FT.app.command('saveAs')`);
+    await t.until(`FT.app.path === ${JSON.stringify(copy)}`);
+    assert.deepStrictEqual(Object.values(kept().treeColors), ['#c02080', '#c02080']);
+    await t.js(`FT.app.command('settings'); 0`);
+    await t.click('General');
+    await t.click('Clear');
+    await t.until(`!document.body.classList.contains('tree-color')`);
+    await t.click('Done');
+    await t.js(`FT.app.command('openPath', ${JSON.stringify(t.tree)})`);
+    await t.until(`document.body.classList.contains('tree-color') && FT.app.treeColor === '#c02080'`);
+    assert.ok(fs.readFileSync(t.tree, 'utf8') === saved && !/c02080/i.test(fs.readFileSync(copy, 'utf8')));
+    // A tree with no file yet has none, and it can't be chosen
+    await t.js(`FT.app.setTree(new FT.Tree(), null); FT.app.command('settings'); 0`);
+    await t.until(`!document.body.classList.contains('tree-color')`);
+    assert.strictEqual(await t.js(`document.querySelector('[data-key=treeColor]').disabled`), true);
+  },
+
+  async 'finding problems'(t) {
+    await ready(t);
+    const { Menu } = require('electron');
+    const rows = `[...document.querySelectorAll('[data-problem]')]`, count = () => t.js(rows + '.length');
+    const button = (text, label) => t.js(`{ const r = ${rows}.find(x => x.textContent.includes(${JSON.stringify(text)})); [...r.querySelectorAll('button')].find(b => b.textContent === '${label}').click(); 0 }`);
+    const before = await t.js(`JSON.stringify(FT.app.tree.data)`);
+    assert.strictEqual(await t.js(`document.querySelectorAll('.alert-mark').length`), 0, 'no marks unless they are turned on');
+    Menu.getApplicationMenu().items.find(i => i.label.replace('&', '') === 'Tools').submenu.items.find(i => i.label === 'Find problems…').click();
+    await t.until(rows + '.length');
+    const all = await count();
+    assert.match(await t.js(rows + '[0].textContent'), /Backwards Calendar.*Death \(1890\) is before birth \(1900\)/);
+
+    // One kind only
+    await t.js(`{ const x = document.querySelector('.prob-top select'); x.value = 'checkDeathAge'; x.dispatchEvent(new Event('change', { bubbles: true })); 0 }`);
+    assert.strictEqual(await count(), 3);
+
+    // Ignored, still so next time, and put back
+    await button('Methuselina', 'Ignore');
+    assert.strictEqual(await count(), 2);
+    await t.click('Close');
+    await t.js(`FT.app.command('problems'); 0`);
+    await t.until(rows + '.length === 2');
+    await t.js(`document.querySelector('.prob-dialog input[type=checkbox]').click(); 0`);
+    await button('Methuselina', 'Restore');
+    await t.js(`document.querySelector('.prob-dialog input[type=checkbox]').click(); 0`);
+    assert.strictEqual(await count(), 3);
+    assert.deepStrictEqual(await t.js(`localStorage.getItem('ft.ignoredProblems')`), '[]');
+
+    // The options count at once
+    await t.click('Options…');
+    const limit = async (key, value) => { await t.js(`{ const x = document.querySelector('.prob-options [data-key=${key}]'); x.value = '${value}'; x.dispatchEvent(new Event('change', { bubbles: true })); 0 }`); await t.wait(100); return t.js(`[document.querySelector('.prob-options [data-key=${key}]').value, FT.Prefs.values.${key}]`); };
+    assert.deepStrictEqual(await limit('deathAge', 110), ['110', 110]);
+    assert.deepStrictEqual(await limit('deathAge', 'x'), ['110', 110]);
+    assert.deepStrictEqual(await limit('motherAgeMin', 60), ['14', 14], 'more than the maximum');
+    await t.click('Done');
+    assert.strictEqual(await count(), 2);
+    await t.click('Options…');
+    await t.click('Clear all');
+    await t.until(`!FT.Prefs.values.checkOtherSurname && !FT.Prefs.values.checkSurname`);
+    await t.click('Done');
+    assert.match(await t.js(`document.querySelector('.prob-dialog').textContent`), /All checks are turned off/);
+    await t.click('Options…');
+    await t.click('Restore defaults…');
+    await t.click('Restore defaults');
+    await t.until(`FT.Prefs.values.checkSurname && FT.Prefs.values.deathAge === 100`);
+    await t.click('Done');
+    assert.strictEqual(await count(), all);
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
+
+    // Put right from the list, and it is gone from it
+    await button('Backwards Calendar', 'Edit…');
+    await t.until(`document.querySelectorAll('.overlay').length === 2`);
+    await t.js(`{ const d = [...document.querySelectorAll('.overlay')].pop().querySelectorAll('tr.ev-row td:nth-child(2) input')[1]; d.value = '1980'; d.dispatchEvent(new Event('input', { bubbles: true })); d.dispatchEvent(new Event('change', { bubbles: true })); 0 }`);
+    await t.click('Save');
+    await t.until(rows + `.length === ${all - 1}`);
+
+    // A name goes to that person. Marks and a line saying what is wrong, if they are turned on.
+    await t.js(`{ const r = ${rows}.find(x => x.textContent.includes('Methuselina')); r.querySelector('a').click(); 0 }`);
+    assert.deepStrictEqual([await t.dialogs(), await t.js(`[FT.app.current, FT.app.view]`), await t.js(`document.querySelectorAll('.alert-mark, .alert-line').length`)], [[], ['I128', 'individual'], 0]);
+    await t.js(`FT.Prefs.set('problemAlerts', true).then(() => FT.app.render())`);
+    assert.match(await t.js(`document.querySelector('.alert-line').textContent`), /Age at death is 109/);
+    assert.match(await t.js(`document.querySelector('.sb-row[data-pid=I128] .alert-mark').title`), /Age at death is 109/);
+    for (const view of ['pedigree', 'family', 'namelist']) { await t.js(`FT.app.setView('${view}'); 0`); assert.ok(await t.js(`document.querySelectorAll('#main .alert-mark').length`), view); }
+  },
+
   async 'folders chosen in the settings'(t) {
     await ready(t);
     const { shell } = require('electron');
@@ -1078,6 +1227,7 @@ module.exports = {
     // The settings can be opened without a tree, on every tab
     await t.js(`FT.app.command('settings'); 0`);
     for (const tab of ['Program', 'Folders', 'General', 'Display']) await t.click(tab);
+    assert.deepStrictEqual(await t.js(`[document.documentElement.dataset.theme, document.documentElement.dataset.contrast]`), ['green', 'high']);
     await t.click('Done');
   },
 
@@ -1140,5 +1290,5 @@ module.exports = {
   },
 };
 
-module.exports['starting as chosen in the settings'].settings = { prefs: { startView: 'timeline', sideStart: 'bookmarks', namesAtStart: 'closed', sideList: 'left', textSize: 125, capitals: 'nonsense' } };
+module.exports['starting as chosen in the settings'].settings = { prefs: { startView: 'timeline', sideStart: 'bookmarks', namesAtStart: 'closed', sideList: 'left', textSize: 125, capitals: 'nonsense', theme: 'green', contrast: 'high' } };
 module.exports['a settings file that is damaged'].settings = '{ "recent": [';

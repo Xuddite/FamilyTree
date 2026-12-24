@@ -33,6 +33,8 @@
       this.edits++;
       FT.Dates.setFormat(v.dateFormat);
       FT.Dates.setTyped(v.typedDates === 'windows' ? this.windowsDates : v.typedDates);
+      FT.Look.theme(v.theme, v.contrast);
+      FT.Look.chart(v.chartColor);
       document.body.classList.toggle('side-left', v.sideList === 'left');
     },
   };
