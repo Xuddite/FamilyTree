@@ -2321,10 +2321,14 @@
 1 UID d2218d8b-e756-43c0-a8e9-2b5d802d7735
 1 _TAG Test: sources, addresses and other kept details
 1 _TAG Test: PDF, TIFF and web address as photos
+1 _TAG Test: sound, video and a document among the photos
 1 OBJE @M4@
 2 TITL Caption on the link
 1 OBJE @M5@
 1 OBJE @M6@
+1 OBJE @M8@
+1 OBJE @M9@
+1 OBJE @M10@
 1 ASSO @I1@
 2 ROLE GODP
 1 ALIA @I2@
@@ -2370,7 +2374,17 @@
 1 NOTE 0 TRLR
 1 NOTE Third
 2 CONT 1 NAME looks like GEDCOM but is text
+1 NOTE Sailed with his brothers:
+2 CONT • Amos, the eldest
+2 CONT • Silas
+2 CONT 
+2 CONT They never came back.
+2 TRAN <p>Sailed with his <b>brothers</b>:</p><ul><li>Amos, <i>the eldest</i><br></li><li>Silas<br></li></ul><p><br>They never came back.</p>
+3 MIME text/html
+1 NOTE <h3>From another program</h3><p>He kept a <strong>diary</strong> &amp; two dogs.</p>
+2 MIME text/html
 1 _TAG Test: long notes
+1 _TAG Test: notes with bold, italics and a list
 1 CHAN
 2 DATE 1 JAN 2026
 3 TIME 12:00:00Z
@@ -7802,6 +7816,28 @@
 1 FILE data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAAkAQAAAABqU8PzAAAAdUlEQVR42t3QsQmAMBAF0NvTwgEkZABxpGCVS2XGiOBBHEDEzkLQLzGV1hbi737xjuMT7qHfdamrRnXWcz+IgDA3pmMfopSVXkCwKx/DWGiljXMghO0SrXXcy+VVFqMUU/K79RyzaEHgNWzpVhLu/f+f+di+J/p47u5KdSySAAAAAElFTkSuQmCC
 2 FORM image/png
 2 TITL Entry 7 of the register
+1 CHAN
+2 DATE 1 JAN 2026
+3 TIME 12:00:00Z
+0 @M8@ OBJE
+1 FILE data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACAlKazuru0p5aBblxORkVLV2l9kKOxuru2qpmFcl9QR0VJVWV5jaCvubu3rZyJdWJSSERIUmJ1iZytt7u5r6CNeWVVSUVHUF9yhZmqtru6saOQfWlXS0VGTlxugZantLu6s6aUgGxaTUZFTFlqf5Kksrq7tamXg3BdT0ZFSlZne46hsLm7t6ubh3NgUUdFSVNkd4uerri8uK6ei3dkU0lFR1Fgc4ebq7e7ubChjntnVkpFRk9dcIOXqbW7urKkkn9qWUxFRk1abICUprO6u7SnloFuXE5GRUtXaX2Qo7G6u7aqmYVyX1BHRUlVZXmNoK+5u7etnIl1YlJIREhSYnWJnK23u7mvoI15ZVVJRUdQX3KFmaq2u7qxo5B9aVdLRUZOXG6Blqe0u7qzppSAbFpNRkVMWWp/kqSyuru1qZeDcF1PRkVKVmd7jqGwubu3q5uHc2BRR0VJU2R3i56uuLy4rp6Ld2RTSUVHUWBzh5urt7u5sKGOe2dWSkVGT11wg5eptbu6sqSSf2pZTEVGTVps
+2 FORM audio/wav
+3 MEDI AUDIO
+2 TITL Interview (a short tone)
+1 CHAN
+2 DATE 1 JAN 2026
+3 TIME 12:00:00Z
+0 @M9@ OBJE
+1 FILE media/no%20such%20film.mp4
+2 FORM video/mp4
+2 TITL Film that is missing
+1 CHAN
+2 DATE 1 JAN 2026
+3 TIME 12:00:00Z
+0 @M10@ OBJE
+1 FILE media/family%20story.docx
+2 FORM application/vnd.openxmlformats-officedocument.wordprocessingml.document
+2 TITL Family story
 1 CHAN
 2 DATE 1 JAN 2026
 3 TIME 12:00:00Z

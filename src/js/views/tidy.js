@@ -37,7 +37,7 @@
     add('Description', p => p.description, 'description');
     add('Notes', p => p.notes);
     add('Sources', p => { const n = t.citations(p.id).length; return n ? 'used ' + (n === 1 ? 'once' : n + ' times') : ''; });
-    add('Photos', p => { const n = t.photos(p).length; return n ? plural(n, 'photo') : ''; });
+    add('Photos and files', p => FT.MediaFiles.count(t.photos(p)));
     add('ID #', p => p.refn);
     add('FamilySearch', p => p.fsid);
     add('Private', p => p.private && 'Yes');

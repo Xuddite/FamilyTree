@@ -8,6 +8,7 @@
     values: FT.Settings.tidy({}),
     folders: {}, // { trees: { path, found }, ... }: only those that are chosen
     windowsDates: 'dmy', // the order Windows writes dates in
+    spellLanguages: [], // the languages Windows may be able to check spelling in
     edits: 0, // goes up with every change, for lists that are only drawn again when something is different
 
     /** At start-up. Returns something to tell the person, if their settings couldn't be read. */
@@ -16,6 +17,7 @@
       this.values = FT.Settings.tidy(r.values);
       this.folders = r.folders || {};
       if (r.windowsDates) this.windowsDates = r.windowsDates;
+      this.spellLanguages = r.spellLanguages || [];
       this.apply();
       return r.problem || '';
     },

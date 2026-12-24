@@ -6,7 +6,7 @@
   'use strict';
   const FT = root.FT;
   const { h, clear, dialog, toast, personLink, nameText, ownerText } = FT.UI;
-  const Dates = FT.Dates;
+  const { Dates, Templates } = FT;
 
   // These words are what other programs' files use, so they must stay exactly as they are
   const TYPES = [
@@ -75,8 +75,10 @@
   }
 
   const row = (label, input, help) => h('div.src-row', { 'data-help': help }, h('label', h('span.lab', label), input));
+  /** For a noteBox: a click on a button in it, or on its label, must not press its first button */
+  const noteRow = (label, box, help) => h('div.src-row', { 'data-help': help }, h('span.lab', { onclick: () => box.focus() }, label), box.el);
   const textBox = (value, placeholder) => h('input.f', { type: 'text', value: value || '', placeholder: placeholder || '' });
-  const bigBox = (value, placeholder, rows) => h('textarea.f', { rows: rows || 3, placeholder: placeholder || '' }, value || '');
+  const bigBox = (value, placeholder, rows) => h('textarea.f', { spellcheck: 'true', rows: rows || 3, placeholder: placeholder || '' }, value || '');
 
   /** A dialog whose typing is protected like every other form's. read(): what would be saved; save(value): return false to stay open.
    * help(key): what to say about the box the cursor is in, for the rows that were given a key. */
@@ -103,6 +105,72 @@
 
   const qualityBox = (value) => h('select.f', QUALITY.map(([v, l]) => h('option', { value: v, selected: v === (value || '') }, l)));
 
+  // ---------------- templates ----------------
+  let templateValues = {}; // what was typed, by field, so it is still there after changing to another template or coming back
+
+  /** Choose a template and fill it in (see js/templates.js). done(boxes) is given what to put in the boxes of the source form. */
+  function templateForm(app, start, done) {
+    templateValues = Object.assign({}, start.values);
+    let tpl = Templates.TEMPLATES.find(x => x.key === start.key) || null;
+    const find = h('input.f', { type: 'search', placeholder: 'Search templates…', 'aria-label': 'Search templates' });
+    const list = h('div.tpl-list', { role: 'listbox', 'aria-label': 'Templates' }), side = h('div.tpl-side'), preview = h('div.tpl-preview', { 'aria-live': 'polite' });
+    const drawList = () => {
+      const found = Templates.search(find.value, FT.UI.fold);
+      let group = '';
+      clear(list);
+      for (const x of found) {
+        if (x.group !== group) list.append(h('div.tpl-group', { role: 'presentation' }, group = x.group));
+        list.append(h('div.item' + (x === tpl ? '.sel' : ''), { ...FT.UI.act(() => choose(x)), role: 'option', 'aria-selected': String(x === tpl), 'data-key': x.key }, x.name));
+      }
+      if (!found.length) list.append(h('div.item.muted', 'No matches'));
+    };
+    const drawPreview = () => {
+      const s = Object.assign(FT.blankSource(''), Templates.apply(tpl, templateValues)), held = [s.repoName, s.callno].filter(Boolean).join(', ');
+      clear(preview).append(h('div.lab', 'Preview'), s.title ? h('div', footnote({ sourceTitle: (x) => x.title }, s), '.', held ? ' ' + held + '.' : '') : h('div.muted', 'Fill in the fields to see the reference.'));
+    };
+    const drawSide = () => {
+      clear(side);
+      if (!tpl) { side.append(h('p.muted', 'Choose the type of source you have. If nothing fits, cancel and fill in the source form yourself.')); return; }
+      side.append(h('h4', tpl.name), h('p.muted', tpl.use), ...tpl.fields.map(([key, label, example, must]) => {
+        const box = textBox(templateValues[key], 'e.g. ' + example);
+        box.dataset.field = key;
+        if (must) box.setAttribute('aria-required', 'true');
+        box.addEventListener('input', () => { templateValues[key] = box.value; drawPreview(); });
+        return row(must ? label + ' *' : label, box);
+      }), h('div.muted.tpl-must', '* Required'), preview);
+      drawPreview();
+    };
+    const choose = (x) => { tpl = x; drawList(); drawSide(); side.scrollTop = 0; side.querySelector('.f').focus(); };
+    find.addEventListener('input', drawList);
+    find.addEventListener('keydown', (e) => { const f = Templates.search(find.value, FT.UI.fold); if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && f.length) { e.preventDefault(); choose(f[0]); } });
+    drawList(); drawSide();
+    const d = formDialog(app, {
+      title: 'Source templates', what: 'the template', okLabel: 'Use template', focus: tpl ? side.querySelector('.f') : find,
+      body: [h('div.tpl-cols', h('div.tpl-pick', find, list), side)],
+      read: () => (tpl ? Object.fromEntries(tpl.fields.map(([key]) => [key, (templateValues[key] || '').trim()]).filter(([, v]) => v)) : {}),
+      save: (values) => {
+        if (!tpl) { toast('Choose a template first', true); find.focus(); return false; }
+        const empty = Templates.missing(tpl, values);
+        if (empty) { toast('Enter: ' + empty, true); side.querySelector(`[data-field="${tpl.fields.find(f => f[1] === empty)[0]}"]`).focus(); return false; }
+        done(Templates.apply(tpl, values), { key: tpl.key, values: Object.assign({}, templateValues) });
+      },
+    });
+    d.el.classList.add('tpl-dialog');
+  }
+
+  /** The parts of one entry (page, line...) that go with a type of source, each in a box of its own beside the one box `page` they are kept in */
+  function entryParts(page) {
+    const el = h('div.src-parts');
+    let labels = [];
+    const show = () => { for (const x of el.querySelectorAll('input')) if (x !== document.activeElement) x.value = Templates.partOf(page.value, x.dataset.part); };
+    page.addEventListener('input', show);
+    return { el, show, setType: (type) => {
+      labels = Templates.partsFor(type);
+      clear(el).append(...labels.map(label => h('label', h('span.lab', label), h('input.f', { type: 'text', 'data-part': label, oninput: (e) => { page.value = Templates.setPart(page.value, label, e.target.value, labels); } }))));
+      show();
+    } };
+  }
+
   // ---------------- a source ----------------
   /** Edit a source (sid), or describe a new one (sid null). done(fields) is given what was typed. */
   function sourceForm(app, sid, defaults, done) {
@@ -123,17 +191,30 @@
     const text = bigBox(s.text, 'Full text, if short', 3);
     const other = textBox(s.other, 'Other details');
     const quality = qualityBox(s.quality);
-    const notes = bigBox(s.notes.join('\n\n'), 'Reliability, missing parts, how you obtained it…', 2);
+    const notes = FT.V.noteBox(t, s.notes.length > 1 ? s.notes.join('\n\n') : s.notes[0], { label: 'Comments about the source', placeholder: 'Reliability, missing parts, how you obtained it…', rows: 2,
+      lines: s.notes.length > 1 ? s.notes.flatMap((x, i) => [...(i ? [{ list: '', runs: [] }] : []), ...(t.noteLines(x) || FT.RichText.fromText(x))]) : null });
     const v = (x) => x.value.trim();
+    // A template fills in these boxes. What was typed in it is there again if it is opened again from this form
+    const filled = { title, author, publ, other, repoName, repoAddress, callno };
+    let used = { key: '', values: {} };
+    const useTemplate = () => templateForm(app, used, async (boxes, now) => {
+      const over = Object.keys(filled).filter(k => v(filled[k]) && v(filled[k]) !== boxes[k] && v(filled[k]) !== (used.boxes || {})[k]);
+      if (over.length && !(await FT.UI.confirm('Replace what is in the form?', 'The type, title, author, publisher and repository will be replaced. The quality, text and comments are kept.', 'Replace'))) return;
+      type.value = boxes.type;
+      for (const k of Object.keys(filled)) filled[k].value = boxes[k];
+      used = Object.assign({ boxes }, now);
+      title.focus();
+    });
     formDialog(app, {
       title: sid ? 'Edit source' : 'New source', what: sid ? 'this source' : 'the new source', okLabel: sid ? 'Save' : 'Add source', focus: title,
       help: (key) => HELP[key](sortOfSource(type.value)),
       body: [names,
+        h('div.src-tpl', h('button.btn', { type: 'button', onclick: useTemplate }, 'Use a template…'), h('span.muted', 'Fills in the boxes below for a census, certificate, headstone, book and so on.')),
         h('div.src-two', row('Type', type, 'type'), row('Quality', quality, 'quality')), row('Title', title, 'title'), row('Author', author, 'author'), row('Additional info', other, 'other'), row('Publisher / facts', publ, 'publ'),
         h('div.src-two', row('Repository', repoName, 'repoName'), row('Call number', callno, 'callno')), row('Repository address', repoAddress, 'repoAddress'),
-        row('Actual text of the source', text, 'text'), row('Comments about the source', notes, 'notes')],
+        row('Actual text of the source', text, 'text'), noteRow('Comments about the source', notes, 'notes')],
       read: () => ({ type: type.value, quality: quality.value, title: v(title), author: v(author), publ: v(publ), repoName: v(repoName), repoAddress: v(repoAddress), callno: v(callno), other: v(other), text: v(text),
-        notes: notes.value === s.notes.join('\n\n') ? s.notes : v(notes) ? [v(notes)] : [] }),
+        notes: !notes.changed() ? s.notes : [notes.text()].filter(Boolean), noteFormats: notes.formats() }),
       save: (f) => {
         if (!f.title && !f.author && !f.text) { toast('Enter a title for the source', true); title.focus(); return false; }
         return done(f);
@@ -162,13 +243,13 @@
     let chosen = changing ? { id: c.source } : null; // { id } or, for one not in the tree yet, { fields }
 
     const target = h('select.f', parts.map((x, i) => h('option', { value: String(i), selected: sameRef(x.ref, opts.ref) }, x.label)));
-    const page = textBox(c.page, 'e.g. page 12, entry 4');
+    const page = textBox(c.page, 'e.g. page 12, entry 4'), entry = entryParts(page);
     const refn = textBox(c.refn, 'e.g. certificate or film number');
     const date = FT.dateInput(c.date, false, 'Date it was recorded');
     const quality = qualityBox(c.quality);
     let given = ''; // the quality filled in from the chosen source, until someone picks another
     const text = bigBox(opts.note ? opts.note.text : c.text, 'Relevant text from the source', opts.note ? 6 : 3);
-    const note = bigBox(c.note, 'Your notes about this evidence', 2);
+    const note = FT.V.noteBox(t, c.note, { label: 'Comments', placeholder: 'Your notes about this evidence', rows: 2 });
     const pictures = pictureBox(app, c.media);
     const rest = opts.note ? bigBox('', 'Leave blank to remove the note completely', 2) : null;
 
@@ -188,15 +269,16 @@
     const last = app.lastCitation && t.source(app.lastCitation.source) ? app.lastCitation : null;
     const useLast = () => {
       choose({ id: last.source });
-      page.value = last.page || ''; refn.value = last.refn || ''; date.set(last.date); quality.value = last.quality || '';
+      page.value = last.page || ''; entry.show(); refn.value = last.refn || ''; date.set(last.date); quality.value = last.quality || '';
       if (!opts.note) text.value = last.text || '';
-      note.value = last.note || '';
+      note.set(last.note);
       pictures.set(app.lastPictures || []);
     };
     const drawPick = () => {
       clear(pickWrap);
+      const s = chosen && (chosen.id ? t.source(chosen.id) : chosen.fields);
+      entry.setType(s ? s.type : '');
       if (chosen) {
-        const s = chosen.id ? t.source(chosen.id) : chosen.fields;
         pickWrap.appendChild(h('div.src-chosen', h('span', footnote(t, s), chosen.id ? null : h('span.tagpill', 'new')), h('button.btn.small', { type: 'button', onclick: () => { chosen = null; drawPick(); find.focus(); } }, 'Change…')));
         return;
       }
@@ -214,23 +296,24 @@
     const v = (x) => x.value.trim();
     const read = () => {
       const when = date.get();
-      const out = Object.assign({}, c, { source: chosen && chosen.id, page: v(page), refn: v(refn), date: when, quality: quality.value, text: v(text), note: v(note) });
+      const out = Object.assign({}, c, { source: chosen && chosen.id, page: v(page), refn: v(refn), date: when, quality: quality.value, text: v(text), note: note.text() });
       if (when !== Dates.normalize(c.date || '')) delete out.datePhrase;
-      return { cite: out, to: +target.value, fields: chosen && chosen.fields, rest: rest ? v(rest) : '', pictures: pictures.list() };
+      return { cite: out, to: +target.value, fields: chosen && chosen.fields, rest: rest ? v(rest) : '', pictures: pictures.list(), formats: note.formats() };
     };
     formDialog(app, {
       title: opts.note ? 'Move note to a source' : changing ? 'Edit source details' : 'Add a source for ' + ownerText(t, pid),
       what: 'this source', okLabel: opts.note ? 'Move to source' : changing ? 'Save' : 'Add source', focus: chosen ? page : find,
       body: [row('Evidence for', target), h('div.src-row', h('span.lab', 'Source'), pickWrap),
-        h('div.src-two', row('Volume / page / film number', page), row('Reference', refn)), h('div.src-two', row('Entry date', date.el), row('Quality', quality)),
-        row(opts.note ? 'Actual text (from the note)' : 'Actual text', text), row('Comments', note),
-        h('div.src-row', h('span.lab', 'Pictures of this entry'), pictures.el), rest ? row('Text to keep as a note', rest) : null].filter(Boolean),
+        h('div.src-two', row('Volume / page / film number', page), row('Reference', refn)), entry.el, h('div.src-two', row('Entry date', date.el), row('Quality', quality)),
+        row(opts.note ? 'Actual text (from the note)' : 'Actual text', text), noteRow('Comments', note),
+        h('div.src-row', h('span.lab', 'Photos and files'), pictures.el), rest ? row('Text to keep as a note', rest) : null].filter(Boolean),
       read,
-      save: ({ cite, to, fields, rest: keep, pictures: pics }) => {
+      save: ({ cite, to, fields, rest: keep, pictures: pics, formats }) => {
         if (!chosen) { toast('Choose a source or add a new one', true); find.focus(); return false; }
         const ref = parts[to].ref;
         t.change(opts.note ? 'Move note to a source' : changing ? 'Edit source details' : 'Add source', () => {
           if (fields) cite.source = t.addSource(fields);
+          t.setNoteFormats(formats);
           if (changing) t.updateCitation(opts.ref, opts.index, cite, ref, pics); else t.addCitation(ref, cite, pics);
           if (opts.note) opts.note.put(keep);
         });
@@ -241,7 +324,7 @@
     });
   }
 
-  /** The pictures in the form for one use of a source. Nothing in the tree changes until the form is saved.
+  /** The pictures and other files in the form for one use of a source. Nothing in the tree changes until the form is saved.
    * list(): for tree.addCitation; files(): the same as plain files, to use again elsewhere. */
   function pictureBox(app, links) {
     const t = app.tree;
@@ -250,11 +333,11 @@
     const draw = () => clear(el).append(
       ...(pics.length ? [h('div.photo-grid', pics.map(x => h('div.photo-tile.src-pic', FT.V.photoImg(app, rec(x), 'thumb'),
         h('div.photo-cap', rec(x).title || FT.MediaFiles.name(rec(x).file)),
-        h('button.src-pic-off', { type: 'button', title: 'Remove this picture', 'aria-label': 'Remove this picture', onclick: () => { pics = pics.filter(y => y !== x); draw(); } }, '×'))))] : []),
+        h('button.src-pic-off', { type: 'button', title: 'Remove this file', 'aria-label': 'Remove this file', onclick: () => { pics = pics.filter(y => y !== x); draw(); } }, '×'))))] : []),
       h('button.btn.small', { type: 'button', onclick: async () => {
         const files = await app.pickPictures();
         if (files) { pics = pics.concat(files.filter(f => !pics.some(x => rec(x).file === f.file))); draw(); }
-      } }, '+ Add picture…'), h('span.muted', ' For example, one line of a register. Add scans of the full source to the source itself.'));
+      } }, '+ Add file…'), h('span.muted', ' For example, a picture of one line of a register. Add scans of the full source to the source itself.'));
     draw();
     return { el, set: (files) => { pics = files.slice(); draw(); }, list: () => pics, files: () => pics.map(rec).map(({ file, form, title }) => ({ file, form, title })) };
   }
@@ -291,7 +374,7 @@
     formDialog(app, {
       title: 'Copy this source to…', what: 'your selection', okLabel: 'Copy',
       body: [h('div.src-chosen', h('span', footnote(t, t.source(c.source), c.page))),
-        h('p.muted', 'Select everything else this source is evidence for. The page, text, comments and pictures are also copied, and each copy can be edited separately.'), groups, someone],
+        h('p.muted', 'Select everything else this source is evidence for. The page, text, comments and files are also copied, and each copy can be edited separately.'), groups, someone],
       read: () => boxes.filter(x => x.box.checked).map(x => x.ref),
       save: (refs) => {
         if (!refs.length) { toast('Select at least one item', true); return false; }
@@ -335,7 +418,7 @@
           h('button.btn.small', { type: 'button', onclick: () => { other = null; choices = {}; draw(); find.focus(); } }, 'Change…'))),
         diffs.length ? h('p', 'These details are different. Choose which to keep:') : h('p', 'There are no conflicting details.'),
         ...diffs.map(d => h('fieldset.src-diff', { 'data-key': d.key }, h('legend', d.label), option(d, 'a', shown(d.key, d.a)), option(d, 'b', shown(d.key, d.b)), d.both ? option(d, 'both', h('i', 'Keep both')) : null)),
-        h('p.muted', 'Comments and pictures from both are kept, along with details found in only one.' + (n ? ` ${n === 1 ? 'The person or event' : 'All ' + n + ' people and events'} using it will use the merged source.` : '')));
+        h('p.muted', 'Comments and files from both are kept, along with details found in only one.' + (n ? ` ${n === 1 ? 'The person or event' : 'All ' + n + ' people and events'} using it will use the merged source.` : '')));
     };
     const choose = (id) => { other = id; choices = {}; draw(); area.querySelector('input, button').focus(); };
     draw();
@@ -378,7 +461,7 @@
       uses.length ? uses.map(({ ref, label, index, citation: c }) => h('div.src-use', { 'data-ref': [ref.owner, ref.part, ref.index].join(':') },
         h('div', h('b', label), ' — ', footnote(t, t.source(c.source), [c.page, c.refn && 'ref. ' + c.refn].filter(Boolean).join(', ')), c.quality ? h('span.tagpill', QUALITY_SHORT[c.quality]) : null),
         c.text ? h('div.notes-text.src-text', c.text) : null,
-        c.note ? h('div.notes-text.muted', c.note) : null,
+        c.note ? FT.V.note(t, c.note, '.muted') : null,
         t.photos(c).length ? h('div.photo-grid.src-pics', t.photos(c).map(ph => h('button.photo-tile', { title: ph.rec.title || FT.MediaFiles.name(ph.rec.file), onclick: () => app.viewPhoto({ ref, index }, ph.id) },
           FT.V.photoImg(app, ph.rec, 'thumb'), h('div.photo-cap', ph.rec.title || '')))) : null,
         h('div.src-tools',
@@ -461,12 +544,12 @@
       } }, 'Delete…')),
       h('div.src-title', t.sourceTitle(s)),
       h('table.facts', fact('Type', s.type), fact('Quality', s.quality && QUALITY[+s.quality][1].slice(4)), fact('Author', s.author), fact('Additional info', s.other), fact('Publisher / facts', s.publ), fact('Repository', repo && [repo.name, repo.address].filter(Boolean).join('\n')), fact('Call number', s.callno),
-        fact('Short title', s.abbr !== s.title && s.abbr), fact('Actual text', s.text), fact('Comments', s.notes.join('\n\n')))),
-    h('div.panel', h('h3', 'Pictures', h('button.btn.small', { onclick: () => app.addPhotos(s.id) }, '+ Add')),
+        fact('Short title', s.abbr !== s.title && s.abbr), fact('Actual text', s.text), s.notes.length ? h('tr', h('th', 'Comments'), h('td', s.notes.map(x => FT.V.note(t, x)))) : null)),
+    h('div.panel', h('h3', 'Photos and files', h('button.btn.small', { onclick: () => app.addPhotos(s.id) }, '+ Add')),
       photos.length ? h('div.photo-grid', photos.map(ph => h('button.photo-tile', { title: ph.rec.title || FT.MediaFiles.name(ph.rec.file), onclick: () => app.viewPhoto(s.id, ph.id) }, FT.V.photoImg(app, ph.rec, 'thumb'), h('div.photo-cap', ph.rec.title || ''))))
-        : h('div.muted', 'No scans or photos yet.')),
+        : h('div.muted', 'No photos or files yet.')),
     h('div.panel', h('h3', 'Used for (' + used.length + ')'),
-      used.length ? used.map(u => h('div.rel', owner(u), h('span.muted', ' · ' + u.label + (u.citation.page ? ', ' + u.citation.page : '') + (t.photos(u.citation).length ? ', with a picture' : '')))) : h('div.muted', 'Not used yet. You can add it from a person\'s Individual page.'))];
+      used.length ? used.map(u => h('div.rel', owner(u), h('span.muted', ' · ' + u.label + (u.citation.page ? ', ' + u.citation.page : '') + (t.photos(u.citation).length ? ', with a file' : '')))) : h('div.muted', 'Not used yet. You can add it from a person\'s Individual page.'))];
   }
 
   FT.Sources = { panel, mark, moveNote, citeForm, open, count: (t, pid) => usesFor(t, pid).length, formDialog };

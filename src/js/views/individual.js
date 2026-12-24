@@ -79,7 +79,7 @@
           FT.happened(e) ? null : h('div.muted', { title: 'The imported file doesn\'t confirm that this event happened. Add a date or place to confirm it.' }, 'Not confirmed'),
           e.cause ? h('div', h('span.muted', 'Cause: '), e.cause) : null,
           fam ? h('div.muted', 'with ', personLink(app, fam.spouse, { years: false, blank: 'unknown spouse' })) : null,
-          e.note ? h('div.muted.notes-text', e.note, ' ', noteToSource({ ref })) : null),
+          e.note ? FT.V.note(t, e.note, '.muted', ' ', noteToSource({ ref })) : null),
         h('td.muted', { style: { whiteSpace: 'nowrap' } }, b && e !== b && e.type !== 'BIRT' ? FT.V.ageText(b.date, e.date) : ''),
         h('td', { style: { whiteSpace: 'nowrap', textAlign: 'right' } }, FT.Sources.mark(app, pid, ref)))))) : h('div.muted', 'No events recorded.')));
 
@@ -99,16 +99,16 @@
         p.description ? h('div.rel', h('span.lbl', 'Description'), h('span.notes-text', p.description)) : null));
     }
 
-    // ---- Photos
+    // ---- Photos and files
     const photos = t.photos(p);
-    left.appendChild(h('div.panel', h('h3', 'Photos' + (photos.length ? ' (' + photos.length + ')' : ''), h('button.btn.small', { onclick: () => app.addPhotos(pid) }, '+ Add')),
-      photos.length ? h('div.photo-grid', photos.map((ph, i) => h('button.photo-tile', { title: (ph.rec.title || FT.MediaFiles.name(ph.rec.file)) + (i === 0 ? ' (main photo)' : ''), onclick: () => app.viewPhoto(pid, ph.id) },
+    left.appendChild(h('div.panel', h('h3', 'Photos and files' + (photos.length ? ' (' + photos.length + ')' : ''), h('button.btn.small', { onclick: () => app.addPhotos(pid) }, '+ Add')),
+      photos.length ? h('div.photo-grid', photos.map((ph) => h('button.photo-tile', { title: (ph.rec.title || FT.MediaFiles.name(ph.rec.file)) + (ph.id === (main || {}).id ? ' (main photo)' : ''), onclick: () => app.viewPhoto(pid, ph.id) },
         FT.V.photoImg(app, ph.rec, 'thumb'),
-        h('div.photo-cap', i === 0 ? h('span.tagpill', { style: { marginLeft: 0 } }, 'main') : null, ' ', ph.rec.title || '')))) : h('div.muted', 'No photos yet.')));
+        h('div.photo-cap', ph.id === (main || {}).id ? h('span.tagpill', { style: { marginLeft: 0 } }, 'main') : null, ' ', ph.rec.title || '')))) : h('div.muted', 'No photos or files yet.')));
 
     // ---- Notes
     left.appendChild(h('div.panel', h('h3', 'Notes', editBtn('notes', p.notes.length ? 'Edit' : 'Add')),
-      p.notes.length ? p.notes.map((x, i) => h('div.notes-text', { style: { marginBottom: '8px' } }, x, ' ', noteToSource({ note: i }))) : h('div.muted', 'No notes.')));
+      p.notes.length ? p.notes.map((x, i) => FT.V.note(t, x, '.one-note', ' ', noteToSource({ note: i }))) : h('div.muted', 'No notes.')));
 
     // ---- Sources
     left.appendChild(FT.Sources.panel(app, pid));

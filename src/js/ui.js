@@ -203,7 +203,7 @@
       }
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && opts.onEnter) { e.preventDefault(); opts.onEnter(close); }
       if (e.key === 'Tab') {
-        const list = [...dlg.querySelectorAll('a[href], button, input, select, textarea, [tabindex="0"]')].filter(x => !x.disabled && x.offsetParent);
+        const list = [...dlg.querySelectorAll('a[href], button, input, select, textarea, [tabindex="0"], [contenteditable="true"]')].filter(x => !x.disabled && x.getAttribute('tabindex') !== '-1' && x.offsetParent);
         const at = list.indexOf(document.activeElement), next = e.shiftKey ? at - 1 : at + 1;
         if (list.length && (at < 0 || next < 0 || next >= list.length)) { e.preventDefault(); list[e.shiftKey ? list.length - 1 : 0].focus(); }
       }

@@ -3,7 +3,7 @@
  * A report is { title, subtitle, page, blocks, sheets }. Its blocks, in order:
  *   { k: 'h', level: 2 or 3, runs, id }        a heading; cls 'month' for a calendar's
  *   { k: 'p', runs, cls, id }                  a paragraph; cls 'muted' or 'notes' (its line breaks are kept)
- *   { k: 'item', level, runs, id }             one line of a list or outline, level 0 and up
+ *   { k: 'item', level, runs, id }             one line of a list or outline, level 0 and up; list 'ul' or 'ol' in a note, whose first run is its mark
  *   { k: 'table', cls, cols, head, rows }      cols: how wide each is, next to the others; cls 'facts', 'grid' or 'calendar'.
  *                                              A cell is runs, or { runs, paras: [runs], th, span, cls }
  *   { k: 'chart', w, h, shapes, alt }          a drawing in millimetres (see charts.js); alt: blocks for files that can't hold one
@@ -19,6 +19,7 @@
   const isNode = typeof module !== 'undefined' && module.exports;
   const M = isNode ? require('../model.js') : root.FT;
   const Dates = isNode ? require('../dates.js') : root.FT.Dates;
+  const RichText = isNode ? require('../richtext.js') : root.FT.RichText;
   const { Tree } = M;
 
   // Width and height in millimetres
@@ -59,6 +60,8 @@
   /** "a", "a and b", "a, b and c" */
   function listed(list) { return list.flatMap((x, i) => (i ? [i === list.length - 1 ? ' and ' : ', '] : []).concat(x)); }
   const bold = (t) => ({ t, b: true });
+  /** A run of a note (see richtext.js) as a report has them */
+  const look = (r) => (r.b || r.i ? Object.assign({ t: r.t }, r.b && { b: true }, r.i && { i: true }) : r.t);
 
   /** "He", "his"... for someone, and whether the verb is as for several ("they were") */
   function pronouns(p) {
@@ -101,6 +104,26 @@
       if (!e && (sf.family.notMarried || !sf.spouse)) return 'with';
       return ['m.', short ? (y ? Dates.yearText(y) : '') : e ? this.datePlace(e) : ''].filter(Boolean).join(' ');
     }
+
+    // ---------- notes ----------
+    /** Notes as blocks, with their bold, italics and lists */
+    noteBlocks(list) {
+      const p = (runs) => ({ k: 'p', cls: 'notes', runs });
+      return list.filter(x => x.trim()).flatMap(x => {
+        const lines = this.t.noteLines(x);
+        if (!lines) return [p([x.trim()])];
+        const out = [], marks = RichText.marks(lines);
+        let para = [];
+        const end = () => { while (para.length && !para[para.length - 1].runs.length) para.pop(); if (para.length) out.push(p(para.flatMap((l, i) => (i ? ['\n'] : []).concat(l.runs.map(look))))); para = []; };
+        lines.forEach((l, i) => {
+          if (l.list) { end(); out.push({ k: 'item', level: 1, list: l.list, runs: [marks[i], ...l.runs.map(look)] }); } else if (l.runs.length || para.length) para.push(l);
+        });
+        end();
+        return out;
+      });
+    }
+    /** A note as runs, to go in the middle of something. between: what goes where a line ends */
+    noteRuns(text, between) { const lines = this.t.noteLines(text); return lines ? RichText.inline(lines, between).map(look) : [text.replace(/\s*\n\s*/g, between).trim()]; }
 
     // ---------- sources ----------
     /** The marks for these citations, to go after what they are evidence of */

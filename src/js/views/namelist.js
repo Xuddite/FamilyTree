@@ -179,7 +179,8 @@
     description: C('Record', 'Physical description', 'text', (t, p) => p.description),
     hasNotes: C('Record', 'Has notes', 'text', (t, p) => yes(hasNotes(p))),
     hasSources: C('Record', 'Has sources', 'text', (t, p) => yes(hasSources(p))),
-    hasPhotos: C('Record', 'Has photos', 'text', (t, p) => yes(t.photos(p).length)),
+    hasPhotos: C('Record', 'Has photos', 'text', (t, p) => yes(t.mainPhoto(p))),
+    hasFiles: C('Record', 'Has documents, sound or video', 'text', (t, p) => yes(t.photos(p).some(x => FT.MediaFiles.kind(x.rec) !== 'photo'))),
     tags: C('Record', 'Tags', 'text', (t, p) => (p.tags || []).join('; ')),
     changed: C('Record', 'Last changed', 'text', (t, p) => (p.changed || '').slice(0, 10)),
 

@@ -1,11 +1,13 @@
 /* files.js — the parts of the Windows program (main.js) that work on files and don't need a window,
- * kept apart so they can be tested: reading a file's letters, safe writing, backups, and which photos may be shown.
+ * kept apart so they can be tested: reading a file's letters, safe writing, backups, and copying, showing and playing photos and other files.
  */
 'use strict';
 const path = require('path');
 const fs = require('fs');
 const { isUtf8 } = require('buffer');
+const { Readable } = require('stream');
 const { fileURLToPath } = require('url');
+const { MediaFiles } = require('./js/model.js');
 
 // ---------- reading text ----------
 // Windows "ANSI" (Western European, code page 1252): the characters that differ from Latin-1
@@ -108,11 +110,65 @@ function readSettings(file) {
   }
 }
 
-// ---------- photos ----------
-const PICTURES = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'tif', 'tiff', 'heic'];
+// ---------- photos and other files ----------
+/** The file name endings of each kind: { photo: ['jpg', ...], document, sound, video } */
+const FILE_KINDS = {};
+for (const ext of Object.keys(MediaFiles.MIME)) { const kind = MediaFiles.kind({ file: 'x.' + ext }); (FILE_KINDS[kind] = FILE_KINDS[kind] || []).push(ext); }
+
+/** Are these two files the same? Read a part at a time, because a video can be very large. */
+async function sameFile(a, b) {
+  const size = fs.statSync(a).size;
+  if (size !== fs.statSync(b).size) return false;
+  const x = await fs.promises.open(a), y = await fs.promises.open(b).catch(async (e) => { await x.close(); throw e; });
+  try {
+    const p = Buffer.alloc(1 << 20), q = Buffer.alloc(1 << 20);
+    for (let at = 0; at < size;) {
+      const [m, n] = (await Promise.all([x.read(p, 0, p.length, at), y.read(q, 0, q.length, at)])).map(r => r.bytesRead);
+      if (!m || m !== n || !p.subarray(0, m).equals(q.subarray(0, n))) return false;
+      at += m;
+    }
+    return true;
+  } finally { await x.close(); await y.close(); }
+}
+
+/** Copy files into the media folder beside the tree file `base`; returns [{ file (its GEDCOM file path), form, title }]. Reuses an identical copy. */
+async function copyMedia(files, base) {
+  const dir = path.join(path.dirname(base), 'media'), out = [];
+  fs.mkdirSync(dir, { recursive: true });
+  for (const src of files) {
+    const ext = path.extname(src).toLowerCase(), form = MediaFiles.formFor(src);
+    if (!form) throw new Error(path.basename(src) + ' is not a type of file that can be added.');
+    const stem = path.basename(src, path.extname(src)).replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'photo';
+    let name = stem + ext, n = 1;
+    while (fs.existsSync(path.join(dir, name)) && !(await sameFile(src, path.join(dir, name)))) name = `${stem}-${++n}${ext}`;
+    const to = path.join(dir, name);
+    if (!fs.existsSync(to)) {
+      try { await fs.promises.copyFile(src, to + '.saving'); fs.renameSync(to + '.saving', to); } catch (e) { // e.g. the disk is full
+        try { fs.unlinkSync(to + '.saving'); } catch (x) { /* not there */ }
+        throw e;
+      }
+    }
+    out.push({ file: 'media/' + encodeURIComponent(name), form, title: path.basename(src, path.extname(src)) });
+  }
+  return out;
+}
+
+/** A file as the answer to a request from the window. range: the part asked for ("bytes=0-99"), so sound and video can start anywhere. */
+function fileResponse(p, range) {
+  const { size } = fs.statSync(p), m = /^bytes=(\d*)-(\d*)$/.exec(range || ''), headers = { 'Content-Type': MediaFiles.formFor(p), 'Accept-Ranges': 'bytes' };
+  let from = 0, to = size - 1;
+  if (m && (m[1] || m[2])) {
+    if (m[1]) { from = +m[1]; if (m[2]) to = Math.min(to, +m[2]); } else from = Math.max(0, size - +m[2]); // "-500": the last 500
+    if (from > to) return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + size } });
+    headers['Content-Range'] = `bytes ${from}-${to}/${size}`;
+  }
+  headers['Content-Length'] = String(to - from + 1);
+  return new Response(size ? Readable.toWeb(fs.createReadStream(p, { start: from, end: to })) : null, { status: headers['Content-Range'] ? 206 : 200, headers });
+}
+
 const networkHost = (p) => { const m = /^[\\/]{2}([^\\/]+)/.exec(p || ''); return m ? m[1].toLowerCase() : ''; };
 
-/** A photo's GEDCOM file path ("media/x.jpg" or "file:///C:/...") -> a path on disk, or null if not allowed.
+/** A photo or other file's GEDCOM file path ("media/x.jpg" or "file:///C:/...") -> a path on disk, or null if not allowed.
  * A path on another computer ("file://server/share/x.jpg") is only allowed when the tree itself is kept there:
  * otherwise just opening someone else's file would make this program contact that computer. */
 function photoPath(fp, base) {
@@ -128,7 +184,7 @@ function photoPath(fp, base) {
   }
   const host = networkHost(p);
   if (host && host !== networkHost(base)) return null;
-  return PICTURES.includes(path.extname(p).slice(1).toLowerCase()) ? p : null;
+  return MediaFiles.formFor(p) ? p : null;
 }
 
 // ---------- the window ----------
@@ -142,4 +198,4 @@ function windowPlace(last, areas) {
   return reachable ? { x, y, width, height } : size;
 }
 
-module.exports = { readSettings, windowPlace, decodeText, writeDurably, stamp, keepCopy, photoPath, PICTURES };
+module.exports = { readSettings, windowPlace, decodeText, writeDurably, stamp, keepCopy, photoPath, copyMedia, fileResponse, FILE_KINDS };

@@ -27,12 +27,14 @@
  *     resn: ['LOCKED'...] on a person, family or event; famLinks: [{ fam, extra }] notes on being a spouse there; on a famc entry, extra and pediExtra;
  *     a name's pieces: [{ of: 'given' or 'surname', text, extra }], its parts, good while that part of the name is still `text`;
  *     a family's members: [{ id, extra }] wording about someone in it; media's fileExtra and mediExtra;
- *     meta.noteDetails: [{ text, extra }], notes with a language, translation or source of their own, as their lines
+ *     meta.noteDetails: [{ text, extra }], notes with a language, translation or source of their own, or with bold, italics or lists
+ *       (a translation to HTML), as their lines. A note is always plain text everywhere else; see noteLines().
  * Child-to-parent relationship type (birth/adopted/...) lives on the child's famc entry.
  */
 (function (root) {
   'use strict';
   const Dates = (typeof module !== 'undefined' && module.exports) ? require('./dates.js') : root.FT.Dates;
+  const RichText = (typeof module !== 'undefined' && module.exports) ? require('./richtext.js') : root.FT.RichText;
 
   const EVENT_LABELS = {
     BIRT: 'Birth', CHR: 'Christening', BAPM: 'Baptism', DEAT: 'Death', BURI: 'Burial', CREM: 'Cremation',
@@ -644,16 +646,18 @@
 
     // ---------- photos ----------
     /** A person's (or family's) photos, main one first: [{ id, rec, link }] */
+    /** The photos, documents, sound and video of a person, family, source or citation: [{ id, link, rec }]. See MediaFiles.kind. */
     photos(owner) {
       if (typeof owner === 'string' || (owner && owner.ref)) owner = this.owner(owner);
       return ((owner && owner.media) || []).map(link => ({ id: link.id, link, rec: this.data.media[link.id] })).filter(x => x.rec);
     }
-    mainPhoto(owner) { return this.photos(owner)[0] || null; }
+    /** The first that is a photo */
+    mainPhoto(owner) { return this.photos(owner).find(x => MediaFiles.kind(x.rec) === 'photo') || null; }
 
-    /** Link photos to a person (or a family or source). files: [{ file, form, title }]. A file already in the tree is reused. */
+    /** Link photos or other files to a person (or a family or source). files: [{ file, form, title }]. A file already in the tree is reused. */
     addPhotos(pid, files) {
       const ids = [];
-      this.change('Add photo to ' + this.ownerName(pid), () => {
+      this.change((files.every(f => MediaFiles.kind(f) === 'photo') ? 'Add photo to ' : 'Add file to ') + this.ownerName(pid), () => {
         const p = this.owner(pid);
         if (!p) return;
         p.media = p.media || [];
@@ -677,7 +681,7 @@
 
     /** Take a photo off a person. The photo itself is forgotten once nobody uses it (the file stays on disk). */
     removePhoto(pid, mid) {
-      return this.change('Remove photo', () => {
+      return this.change('Remove ' + this._photoWord(mid), () => {
         const p = this.owner(pid);
         if (!p) return;
         p.media = (p.media || []).filter(l => l.id !== mid);
@@ -702,14 +706,18 @@
 
     /** Change a photo's caption or file. */
     updatePhoto(mid, fields) {
-      return this.change('Edit photo', () => {
+      return this.change('Edit ' + this._photoWord(mid), () => {
         const m = this.data.media[mid];
         if (!m) return;
         if ('file' in fields && fields.file !== m.file) delete m.fileExtra; // that was about the old file
+        const kind = MediaFiles.kind(m);
         for (const k of ['title', 'file', 'form']) if (k in fields) m[k] = fields[k];
+        if (MediaFiles.kind(m) !== kind) { delete m.medi; delete m.mediExtra; }
         this.touch(m);
       });
     }
+
+    _photoWord(mid) { const m = this.data.media[mid]; return m && MediaFiles.kind(m) !== 'photo' ? 'file' : 'photo'; }
 
     _pruneMedia() {
       const owners = [...Object.values(this.data.people), ...Object.values(this.data.families), ...Object.values(this.data.sources)];
@@ -833,6 +841,7 @@
       return this.change('Edit source', () => { const s = this.source(id); if (s) this._setSource(s, fields); });
     }
     _setSource(s, fields) {
+      this.setNoteFormats(fields.noteFormats);
       if ('author' in fields && fields.author !== s.author) delete s.authorExtra; // it was short for the old one
       if ('title' in fields && s.abbr && s.abbr === s.title) s.abbr = fields.title; // some programs fill in the short title with the title
       for (const k of ['type', 'title', 'author', 'publ', 'abbr', 'text', 'notes', 'callno', 'other', 'quality']) if (k in fields) s[k] = JSON.parse(JSON.stringify(fields[k]));
@@ -961,11 +970,42 @@
       });
     }
 
+    // ---------- notes with bold, italics and lists (see richtext.js) ----------
+    /** A note as lines with their formatting, or null if it is only text */
+    noteLines(text) {
+      const kept = text && (this.data.meta.noteDetails || []).find(x => x.text === text);
+      if (!kept) return null;
+      const lines = noteBlocks(kept).flatMap(({ value, html }) => {
+        const formatted = html && RichText.fromHtml(html);
+        // (another program may have changed the note and left the HTML as it was: then the note is right)
+        return formatted && RichText.sameWords(RichText.toText(formatted), value) ? formatted : RichText.fromText(value);
+      });
+      return RichText.isPlain(lines) ? null : lines;
+    }
+    /** Remember how notes that were just typed look. formats: { text: HTML, or '' for one that is only text } */
+    setNoteFormats(formats) {
+      return this.change('Edit note', () => {
+        for (const [text, html] of Object.entries(formats || {})) {
+          const list = this.data.meta.noteDetails || [], at = list.findIndex(x => x.text === text), blocks = at < 0 ? [] : noteBlocks(list[at]);
+          if (!html && !blocks.some(b => b.html)) continue;
+          const others = [];
+          for (const x of blocks.flatMap(b => b.others)) if (!others.some(y => y.join('\n') === x.join('\n') || (x[0].startsWith('1 LANG ') && y[0].startsWith('1 LANG ')))) others.push(x);
+          const extra = [...text.split('\n').map((l, i) => (i ? '1 CONT ' : '0 NOTE ') + (l.startsWith('@') ? '@' + l : l)), ...others.flat(), ...(html ? ['1 TRAN ' + html, '2 MIME text/html'] : [])];
+          if (at >= 0) list.splice(at, 1);
+          if (html || others.length) list.push({ text, extra });
+          list.sort((a, b) => (a.text < b.text ? -1 : 1));
+          if (list.length) this.data.meta.noteDetails = list; else delete this.data.meta.noteDetails;
+        }
+      });
+    }
+
     // ---------- people ----------
-    addPerson(fields) {
+    /** (noteFormats, here and wherever else fields are given: see setNoteFormats) */
+    addPerson({ noteFormats, ...fields } = {}) {
       return this.change('Add person', () => {
+        this.setNoteFormats(noteFormats);
         const id = this.nextId('I');
-        const p = Object.assign(blankPerson(id), fields || {}, { id, famc: [], fams: [] });
+        const p = Object.assign(blankPerson(id), fields, { id, famc: [], fams: [] });
         if (!p.uid) p.uid = newUid();
         this.data.people[id] = p;
         if (!this.data.meta.homePerson) this.data.meta.homePerson = id;
@@ -981,6 +1021,7 @@
         for (const k of ['names', 'sex', 'nicks', 'title', 'events', 'notes', 'private', 'description', 'neverMarried', 'living', 'refn', 'fsid', 'tags']) {
           if (k in fields) p[k] = JSON.parse(JSON.stringify(fields[k]));
         }
+        this.setNoteFormats(fields.noteFormats);
         this.touch(p);
         this._pruneMedia(); // an event may have gone, with the pictures of its sources
       });
@@ -1065,6 +1106,7 @@
         const f = this.family(fid);
         if (!f) throw new Error('No such family');
         for (const k of ['events', 'notes']) if (k in fields) f[k] = JSON.parse(JSON.stringify(fields[k]));
+        this.setNoteFormats(fields.noteFormats);
         if ('private' in fields) { if (fields.private) f.private = true; else delete f.private; }
         if ('notMarried' in fields) { if (fields.notMarried) f.notMarried = true; else delete f.notMarried; }
         this.touch(f);
@@ -1462,6 +1504,20 @@
     for (const l of lines || []) { if (parseInt(l, 10) <= level || !out.length) out.push([]); out[out.length - 1].push(l); }
     return out;
   }
+  /** What is kept about a note (see meta.noteDetails): [{ value, html, others }] for each of the notes it was made from.
+   * html: its translation to HTML, or ''; others: the rest that is under it, as blocks of lines */
+  function noteBlocks(kept) {
+    const value = (block, level) => {
+      const own = [];
+      for (const l of block) { const m = /^(\d+) (\S+)(?: (.*))?$/s.exec(l); if (own.length && (+m[1] !== level + 1 || m[2] !== 'CONT')) break; own.push((m[3] || '').replace(/^@@/, '@')); }
+      return { text: own.join('\n'), rest: block.slice(own.length) };
+    };
+    return rawBlocks(kept.extra, 0).map(block => {
+      const { text, rest } = value(block, 0), under = rawBlocks(rest, 1);
+      const isHtml = (x) => /^1 TRAN\b/.test(x[0]) && x.some(l => /^2 MIME text\/html\s*$/i.test(l)) && !x.some(l => /^2 LANG\b/.test(l)), found = under.find(isHtml);
+      return { value: text, html: found ? value(found, 1).text : '', others: under.filter(x => x !== found) };
+    });
+  }
   /** The kept lines of two sources together, without what both have. */
   function joinRaw(a, b) {
     const add = (list, more, level) => {
@@ -1585,20 +1641,40 @@
   /** Text for searching and sorting: lower case, no accents, plain apostrophes. */
   function fold(s) { return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[łøđðþßæœı’‘]/g, c => PLAIN[c]); }
 
-  // ---------- photo files ----------
+  // ---------- photos and other files ----------
+  // The kinds of file that can be added to a tree. (Also what main.js will open: never add a kind that can run, such as a program or a web page.)
+  const OFFICE = 'application/vnd.openxmlformats-officedocument.', OPEN = 'application/vnd.oasis.opendocument.';
   const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
-    tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic', avif: 'image/avif', pdf: 'application/pdf' };
+    tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic', avif: 'image/avif',
+    pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', rtf: 'application/rtf', epub: 'application/epub+zip',
+    doc: 'application/msword', docx: OFFICE + 'wordprocessingml.document', odt: OPEN + 'text',
+    xls: 'application/vnd.ms-excel', xlsx: OFFICE + 'spreadsheetml.sheet', ods: OPEN + 'spreadsheet',
+    ppt: 'application/vnd.ms-powerpoint', pptx: OFFICE + 'presentationml.presentation', odp: OPEN + 'presentation',
+    mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', aac: 'audio/aac', wma: 'audio/x-ms-wma',
+    mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', avi: 'video/x-msvideo', mkv: 'video/x-matroska', wmv: 'video/x-ms-wmv',
+    mpg: 'video/mpeg', mpeg: 'video/mpeg', ogv: 'video/ogg', '3gp': 'video/3gpp' };
   /** Undo %20 and so on; a name that isn't properly encoded ("50% off.jpg") is used as it is. */
   const decode = (s) => { try { return decodeURIComponent(s); } catch (e) { return s; } };
   const MediaFiles = {
     /** "image/jpeg" for "x.JPG" ('' if unknown) */
     formFor(name) { const m = /\.([a-z0-9]+)$/i.exec(name || ''); return (m && MIME[m[1].toLowerCase()]) || ''; },
+    MIME,
+    /** 'photo', 'sound', 'video' or 'document', for a media record ({ file, form }) or something like one */
+    kind(rec) {
+      const form = (rec.form || '').toLowerCase(), type = form && form !== 'application/octet-stream' ? form : MediaFiles.formFor(rec.file);
+      return !type || type.startsWith('image/') ? 'photo' : type.startsWith('audio/') ? 'sound' : type.startsWith('video/') ? 'video' : 'document';
+    },
+    /** "2 photos, 1 file": how many of each a list from tree.photos() has, or '' */
+    count(list) {
+      const photos = list.filter(x => MediaFiles.kind(x.rec) === 'photo').length, files = list.length - photos;
+      return [photos && photos + (photos === 1 ? ' photo' : ' photos'), files && files + (files === 1 ? ' file' : ' files')].filter(Boolean).join(', ');
+    },
     /** Can the program show it as a picture? */
     viewable(form) { return /^image\/(jpeg|png|gif|webp|bmp|avif)$/.test(form || ''); },
     /** GEDCOM 5.5.1 FORM ("jpg") for a media type */
     ext551(form, file) {
       const fromFile = /\.([a-z0-9]+)$/i.exec(file || '');
-      return fromFile ? fromFile[1].toLowerCase() : ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/tiff': 'tif' }[form] || '');
+      return fromFile ? fromFile[1].toLowerCase() : Object.keys(MIME).find(ext => MIME[ext] === form) || '';
     },
     /** A Windows or relative path (as in older files) -> GEDCOM 7 file path (a URL string). */
     fromPath(p) {
@@ -1623,7 +1699,7 @@
       return baseDir ? baseDir.replace(/[\\/]+$/, '') + '\\' + rel : rel;
     },
     /** File name part, for showing */
-    name(fp) { return /^data:/i.test(fp || '') ? 'Picture' : decode((fp || '').split(/[\\/]/).pop() || ''); },
+    name(fp) { return /^data:/i.test(fp || '') ? (/^data:(image|$)/i.test(fp) ? 'Picture' : 'File') : decode((fp || '').split(/[\\/]/).pop() || ''); },
   };
 
   // A couple who had children together but never married is marked notMarried on their family

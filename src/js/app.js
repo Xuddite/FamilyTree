@@ -231,7 +231,7 @@
 
     bindKeys() {
       document.addEventListener('keydown', (e) => {
-        const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+        const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
         const modal = document.querySelector('.overlay');
         const ctrl = e.ctrlKey || e.metaKey;
         if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); if (!modal) this.command(e.shiftKey ? 'saveAs' : 'save'); return; }
@@ -406,45 +406,46 @@
       try { if (await this.confirmDiscard()) Storage.closeNow(); } finally { this._closing = false; }
     },
 
-    // ---------- photos ----------
-    /** Choose picture files. They go in a "media" folder beside the tree file, so the tree must be saved somewhere first.
+    // ---------- photos and other files ----------
+    /** Choose photos, documents, sound or video. They go in a "media" folder beside the tree file, so the tree must be saved somewhere first.
      * Returns [{ file, form, title }], or null if none were chosen. */
     async pickPictures() {
       if (Storage.isNative && !this.path) {
-        const ok = await confirm('Save the tree first', 'Photos are stored in a "media" folder next to your tree file, so you need to save the tree before adding photos.\n\nSave it now?', 'Save…');
+        const ok = await confirm('Save the tree first', 'Photos and files are stored in a "media" folder next to your tree file, so you need to save the tree before adding any.\n\nSave it now?', 'Save…');
         if (!ok || !(await this.save(false))) return null;
       }
       const r = await Storage.addPhotos(this.path);
       if (!r) return null;
-      if (r.error) { toast('Could not add the photo: ' + r.error, true); return null; }
+      if (r.error) { toast('Could not add the file: ' + r.error, true); return null; }
       return r.files;
     },
     async addPhotos(pid) {
       const files = await this.pickPictures();
       if (!files) return;
-      const hadMain = !!this.tree.mainPhoto(pid);
+      const hadMain = !!this.tree.mainPhoto(pid), photos = files.filter(f => FT.MediaFiles.kind(f) === 'photo').length;
       this.tree.addPhotos(pid, files);
-      toast(files.length === 1 ? 'Photo added' + (hadMain || !this.tree.person(pid) ? '' : ' as the main photo') : files.length + ' photos added');
+      if (files.length === 1) toast(!photos ? 'File added' : 'Photo added' + (hadMain || !this.tree.person(pid) ? '' : ' as the main photo'));
+      else toast(files.length + (photos === files.length ? ' photos added' : ' files added'));
     },
 
-    /** A photo, large, with its caption and what can be done with it. pid: whose it is, as for tree.owner(). */
+    /** A photo, large, or something to play or open, with its caption and what can be done with it. pid: whose it is, as for tree.owner(). */
     viewPhoto(pid, mid) {
       const t = this.tree;
       const ph = t.photos(pid).find(x => x.id === mid);
       if (!ph) return;
-      const rec = ph.rec;
-      const oneUse = !!pid.ref, isMain = !oneUse && t.photos(pid)[0].id === mid; // the pictures of one use of a source have no main one
+      const rec = ph.rec, isPhoto = FT.MediaFiles.kind(rec) === 'photo', word = isPhoto ? 'photo' : 'file';
+      const oneUse = !!pid.ref, isMain = isPhoto && !oneUse && t.mainPhoto(pid).id === mid; // the pictures of one use of a source have no main one
       const users = Object.values(t.data.people).filter(p => (p.media || []).some(l => l.id === mid) && p.id !== pid);
-      const caption = h('input.f', { type: 'text', value: rec.title || '', placeholder: 'Caption, e.g. "Wedding day, 1985"', style: { width: '100%' } });
-      const form = this.addForm({ what: 'this photo\'s caption', changed: () => caption.value.trim() !== (rec.title || ''), save: () => d.close(), discard: () => { caption.value = rec.title || ''; d.close(); } });
+      const caption = h('input.f', { type: 'text', value: rec.title || '', 'aria-label': 'Caption', placeholder: isPhoto ? 'Caption, e.g. "Wedding day, 1985"' : 'Caption, e.g. "Interview, 1985"', style: { width: '100%' } });
+      const form = this.addForm({ what: `this ${word}'s caption`, changed: () => caption.value.trim() !== (rec.title || ''), save: () => d.close(), discard: () => { caption.value = rec.title || ''; d.close(); } });
       const d = FT.UI.dialog({
-        title: rec.title || FT.MediaFiles.name(rec.file) || 'Photo',
+        title: rec.title || FT.MediaFiles.name(rec.file) || (isPhoto ? 'Photo' : 'File'),
         onClose: () => { this.removeForm(form); const v = caption.value.trim(); if (v !== (rec.title || '')) t.updatePhoto(mid, { title: v }); },
         buttons: [
           { label: 'Remove from ' + ownerText(t, pid), danger: true, action: async (close) => {
-            if (await confirm('Remove photo?', 'Remove this photo from ' + ownerText(t, pid) + '?' + (users.length ? '' : '\n\nThe file will stay in the media folder.'), 'Remove', true)) { close(); t.removePhoto(pid, mid); }
+            if (await confirm(`Remove ${word}?`, `Remove this ${word} from ` + ownerText(t, pid) + '?' + (users.length ? '' : '\n\nThe file will stay in the media folder.'), 'Remove', true)) { close(); t.removePhoto(pid, mid); }
           } },
-          isMain || oneUse ? null : { label: 'Set as main photo', action: (close) => { close(); t.setMainPhoto(pid, mid); toast('Main photo changed'); } },
+          !isPhoto || isMain || oneUse ? null : { label: 'Set as main photo', action: (close) => { close(); t.setMainPhoto(pid, mid); toast('Main photo changed'); } },
           Storage.isNative ? { label: 'Open in default app', action: async () => { const err = await Storage.openPhoto(this.path, rec.file); if (err) toast(err, true); } } : null,
           Storage.isNative ? { label: 'Replace file…', action: async (close) => {
             // e.g. a photo whose file was on another computer: point it at a copy (it's copied into the media folder)
@@ -452,13 +453,13 @@
             const r = await Storage.addPhotos(this.path, false);
             if (!r) return;
             if (r.error) { toast('Could not use that file: ' + r.error, true); return; }
-            close(); t.updatePhoto(mid, { file: r.files[0].file, form: r.files[0].form }); toast('Photo file replaced');
+            close(); t.updatePhoto(mid, { file: r.files[0].file, form: r.files[0].form }); toast('File replaced');
           } } : null,
           { label: 'Done', primary: true, action: (close) => close() },
         ].filter(Boolean),
       });
       d.body.append(
-        FT.V.photoImg(this, rec, 'photo-large'),
+        isPhoto ? FT.V.photoImg(this, rec, 'photo-large') : FT.V.player(this, rec),
         h('div', { style: { marginTop: '10px' } }, caption),
         h('div.muted', { style: { marginTop: '6px', fontSize: '.85em', wordBreak: 'break-all' } },
           isMain ? 'Main photo · ' : '', /^data:/.test(rec.file) ? 'Stored in the tree file' : FT.MediaFiles.toPath(rec.file, this.path ? this.path.replace(/[\\/][^\\/]*$/, '') : ''),
@@ -578,7 +579,7 @@
       const t = this.tree;
       // From the Windows menu, Undo/Redo in a text box should undo typing, not tree changes
       const ae = document.activeElement;
-      if ((cmd === 'undo' || cmd === 'redo') && ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) { document.execCommand(cmd); return; }
+      if ((cmd === 'undo' || cmd === 'redo') && ae && (/^(INPUT|TEXTAREA)$/.test(ae.tagName) || ae.isContentEditable)) { document.execCommand(cmd); return; }
       // While a dialog is open, ignore menu commands that would change the tree underneath it
       if (cmd === 'textSize') { FT.Prefs.values.textSize = arg; FT.SettingsWindow.refresh(); return; } // zoomed with the View menu
       const report = FT.ReportsWindow.showing; // with the Reports window open, printing is about the report

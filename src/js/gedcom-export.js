@@ -195,8 +195,8 @@
     const usedMedia = new Set();
     /** The photos of a person, family, source or citation (which is at a deeper level): inline in the simplified form, else pointers to OBJE records */
     function photoLinks(owner, isPerson, level = 1) {
-      const res = [];
-      (owner.media || []).filter(l => d.media[l.id]).forEach((l, i) => {
+      const res = [], links = (owner.media || []).filter(l => d.media[l.id]), isPhoto = (l) => M.MediaFiles.kind(d.media[l.id]) === 'photo', main = links.find(isPhoto);
+      links.forEach((l) => {
         const m = d.media[l.id];
         usedMedia.add(l.id);
         if (!opts.simplified) { res.push(`${level} OBJE ${xi(l.id)}`, ...relevel(l.extra, 0, level + 1)); return; }
@@ -204,7 +204,7 @@
         res.push(...textLines(level + 1, 'FILE', M.MediaFiles.toPath(m.file, opts.baseDir)));
         if (m.title && !(l.extra || []).some(x => /^0 TITL\b/.test(x))) res.push(...textLines(level + 1, 'TITL', m.title));
         if (l.extra && l.extra.length) res.push(...relevel(l.extra, 0, level + 1));
-        else if (level === 1) res.push('2 _SCBK Y', `2 _PRIM ${isPerson && i === 0 ? 'Y' : 'N'}`, '2 _TYPE PHOTO');
+        else if (level === 1 && isPhoto(l)) res.push('2 _SCBK Y', `2 _PRIM ${isPerson && l === main ? 'Y' : 'N'}`, '2 _TYPE PHOTO');
       });
       return res;
     }

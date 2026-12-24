@@ -83,24 +83,24 @@
       return { path: suggestedName };
     },
 
-    // ---------- photos ----------
+    // ---------- photos and other files ----------
     /** Tell the program which tree file is open (photo paths are relative to its folder). */
     setTreePath(p) { if (native) native.setTreePath(p || null); },
-    /** Let the person pick photos; they're copied beside the tree. Resolves { files:[{file,form,title}] }, { error } or null. */
+    /** Let the person pick photos or other files; they're copied beside the tree. Resolves { files:[{file,form,title}] }, { error } or null. */
     async addPhotos(treePath, many) {
       if (native) return native.addPhotos(treePath, many !== false);
       // Plain web page (testing only): the picture is kept inside the tree as data
       const f = await new Promise((resolve) => {
         const inp = document.createElement('input');
-        inp.type = 'file'; inp.accept = 'image/*';
+        inp.type = 'file'; inp.accept = Object.keys(FT.MediaFiles.MIME).map(x => '.' + x).join();
         inp.onchange = () => resolve(inp.files[0] || null);
         inp.click();
       });
       if (!f) return null;
       const url = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.readAsDataURL(f); });
-      return { files: [{ file: url, form: f.type, title: f.name.replace(/\.[^.]+$/, '') }] };
+      return { files: [{ file: url, form: FT.MediaFiles.formFor(f.name), title: f.name.replace(/\.[^.]+$/, '') }] };
     },
-    /** An address the page can show a photo from (null if it can't be shown here). */
+    /** An address the page can show or play a file from (null if it can't be shown here). */
     photoUrl(file) {
       if (/^(data|blob):/i.test(file || '')) return file;
       return native && file ? 'ftmedia://photo/' + encodeURIComponent(file) : null;

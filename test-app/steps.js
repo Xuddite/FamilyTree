@@ -66,12 +66,12 @@ module.exports = {
     await ready(t);
     await t.js(`window.fid = FT.app.tree.familyIds().find(id => { const f = FT.app.tree.family(id); return f.husband && f.wife; }); FT.app.editFamily(fid); 0`);
     await t.click('+ Add note');
-    await t.type('.overlay textarea', 'A long note');
+    await t.type('.overlay .note-area', 'A long note');
     await t.js(`FT.UI.toast('a message on screen'); 0`); // Escape once did nothing while one was showing
     await t.key('Escape');
     assert.deepStrictEqual((await t.dialogs()).slice(1), ['Discard changes?']);
     await t.key('Escape');
-    assert.strictEqual(await t.js(`[...document.querySelectorAll('.overlay textarea')].pop().value`), 'A long note');
+    assert.strictEqual(await t.js(`[...document.querySelectorAll('.overlay .note-area')].pop().textContent`), 'A long note');
     await t.click('Save');
     await t.until(`!document.querySelector('.overlay')`);
     assert.ok(await t.js(`FT.app.tree.family(fid).notes.includes('A long note')`));
@@ -258,6 +258,7 @@ module.exports = {
     await ready(t);
     t.win.setContentSize(1904, 967);
     await t.until(`innerWidth === 1904`);
+    await t.wait(400); // the list is drawn again shortly after a change of size
     const cols = ['id', 'name', 'birthDate', 'birthPlace', 'chrPlace', 'deathDate', 'deathPlace', 'burialPlace', 'father', 'mother', 'marriages', 'spouse', 'tags'];
     const widths = `[...document.querySelectorAll('.nl-wrap thead th')].map(x => Math.round(x.getBoundingClientRect().width))`;
     const across = `document.querySelector('.nl-wrap').scrollLeft`;
@@ -489,6 +490,57 @@ module.exports = {
     await t.until(`!FT.app.tree.source('S1')`);
   },
 
+  async 'source templates'(t) {
+    await ready(t);
+    const top = `[...document.querySelectorAll('.overlay')].pop()`, field = (key, text) => t.type(`.tpl-side [data-field="${key}"]`, text), box = (key) => t.js(`document.querySelector('.src-dialog [data-help=${key}]').querySelector('.f').value`);
+    await t.js(`FT.app.go('I1', 'individual'); document.querySelector('.src-mark.none').click(); 0`);
+    await t.click('New source…');
+    await t.click('Use a template…');
+    assert.strictEqual((await t.dialogs()).pop(), 'Source templates');
+    await t.click('Use template');
+    assert.match(await t.js(`document.querySelector('.toast.err').textContent`), /Choose a template first/);
+    // Found by another word for it, and chosen with Enter
+    await t.type('.tpl-pick input', 'household');
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.tpl-list .item')].map(x => x.textContent)`), ['Census']);
+    await t.key('Enter');
+    await field('year', '1881');
+    await t.click('Use template');
+    assert.match(await t.js(`[...document.querySelectorAll('.toast.err')].pop().textContent`), /Enter: Country/);
+    await field('country', 'Fictland');
+    await field('repo', 'Fictland Records Online');
+    assert.strictEqual(await t.js(`document.querySelector('.tpl-preview').textContent`), 'Preview1881 census of Fictland. Fictland Records Online.');
+    await t.click('Use template');
+    await t.until(`document.querySelectorAll('.overlay').length === 2`);
+    assert.deepStrictEqual([await box('type'), await box('title'), await box('author'), await box('repoName')], ['Census', '1881 census of Fictland', '', 'Fictland Records Online']);
+    // Opened again, it has what was typed; and it asks before replacing something typed in the form itself
+    await t.click('Use a template…');
+    assert.strictEqual(await t.js(`document.querySelector('.tpl-side [data-field=year]').value`), '1881');
+    await field('place', 'Elmsworth');
+    await t.click('Use template');
+    await t.until(`document.querySelector('.src-dialog [data-help=title] .f').value === '1881 census of Fictland, Elmsworth'`);
+    await t.type('.src-dialog [data-help=title] .f', 'My own title');
+    await t.click('Use a template…');
+    await t.click('Use template');
+    await t.until(`/^Replace/.test([...document.querySelectorAll('.overlay header span')].pop().textContent)`);
+    await t.click('Cancel');
+    assert.strictEqual(await box('title'), 'My own title');
+    await t.click('Add source');
+    await t.until(`document.querySelectorAll('.overlay').length === 1`);
+
+    // The parts of an entry in a census, and the one box they are kept in
+    const page = `.overlay input[placeholder^="e.g. page"]`, part = (label, text) => t.type(`.src-parts [data-part="${label}"]`, text);
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.src-parts label')].map(x => x.textContent)`), ['District', 'Folio', 'Page', 'Household', 'Line']);
+    await part('Line', '4');
+    await part('Folio', '12');
+    assert.strictEqual(await t.js(`document.querySelector('${page}').value`), 'Folio: 12, Line: 4');
+    await t.type(page, 'Folio: 13, Line: 4, Page: 2');
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.src-parts input')].map(x => x.value)`), ['', '13', '2', '', '4']);
+    await t.click('Add source');
+    await t.until(`!document.querySelector('.overlay')`);
+    const c = await t.js(`FT.app.tree.birth(FT.app.tree.person('I1')).citations[0]`);
+    assert.deepStrictEqual([c.page, await t.js(`FT.app.tree.source('${c.source}').title`)], ['Folio: 13, Line: 4, Page: 2', 'My own title']);
+  },
+
   async 'a picture of one entry, and copying a source to other things'(t) {
     await ready(t);
     const birth = `FT.app.tree.birth(FT.app.tree.person('I19'))`;
@@ -500,7 +552,7 @@ module.exports = {
     fs.copyFileSync(path.join(__dirname, '..', 'assets', 'icon.png'), file);
     t.answers.push({ filePaths: [file] });
     await t.js(`[...document.querySelectorAll('#ind-sources button')].find(b => b.textContent === 'Edit…').click()`);
-    await t.click('+ Add picture…');
+    await t.click('+ Add file…');
     await t.until(`document.querySelectorAll('.overlay .src-pic').length === 2`);
     assert.strictEqual(await t.js(`${birth}.citations[0].media.length`), 1);
     await t.click('Save');
@@ -530,6 +582,54 @@ module.exports = {
     assert.strictEqual(await t.js(`FT.app.tree.sourceUses().get('S2').length`), 1);
   },
 
+  async 'documents, sound and video'(t) {
+    await ready(t);
+    const { shell } = require('electron'), opened = [], dir = path.join(t.dir, 'from');
+    shell.openPath = async (file) => { opened.push(path.basename(file)); return ''; };
+    const who = await t.js(`FT.app.tree.people().find(p => (p.tags || []).includes('Test: sound, video and a document among the photos')).id`);
+    await t.js(`FT.app.go('${who}', 'individual'); 0`);
+    const tile = (text) => t.js(`[...document.querySelectorAll('#main .photo-tile')].find(x => x.title.startsWith(${JSON.stringify(text)})).click(); 0`);
+    const top = `[...document.querySelectorAll('.overlay')].pop()`, buttons = () => t.js(`[...${top}.querySelectorAll('footer button')].map(b => b.textContent)`);
+    assert.strictEqual(await t.js(`document.querySelectorAll('#main .photo-tile .file-box').length`), 4);
+    // The one inside the tree file can be played
+    await tile('Interview');
+    await t.until(`${top}.querySelector('audio').duration > 0`);
+    assert.ok(!(await buttons()).includes('Set as main photo'));
+    await t.click('Done');
+    // One that isn't there says so
+    await tile('Film that is missing');
+    await t.until(`!${top}.querySelector('video') && /wasn't found/.test(${top}.textContent)`);
+    await t.click('Done');
+
+    // Add a sound and a document from the disk
+    fs.mkdirSync(dir);
+    const wav = Buffer.from((await t.js(`FT.app.tree.data.media.M8.file`)).split(',')[1], 'base64'), long = Buffer.concat([wav, Buffer.alloc(400000, 128)]);
+    long.writeUInt32LE(long.length - 8, 4); long.writeUInt32LE(long.length - 44, 40);
+    fs.writeFileSync(path.join(dir, 'Talk.wav'), long);
+    fs.writeFileSync(path.join(dir, 'Will.pdf'), '%PDF-1.4');
+    t.answers.push({ filePaths: [path.join(dir, 'Talk.wav'), path.join(dir, 'Will.pdf')] });
+    await t.js(`FT.app.go('I1', 'individual'); [...document.querySelectorAll('#main h3')].find(x => x.textContent.startsWith('Photos and files')).querySelector('button').click(); 0`);
+    await t.until(`FT.app.tree.photos('I1').some(x => x.rec.file === 'media/Will.pdf')`);
+    assert.strictEqual(t.asked[0].options.filters.some(f => f.extensions.includes('exe') || f.extensions.includes('*')), false);
+    const main = await t.js(`(FT.app.tree.mainPhoto('I1') || {}).id || ''`);
+    assert.ok(!main || await t.js(`FT.app.tree.data.media['${main}'].form.startsWith('image/')`));
+    await tile('Talk');
+    await t.until(`${top}.querySelector('audio').duration > 40`);
+    await t.js(`${top}.querySelector('audio').currentTime = 30; 0`); // near the end, without reading it all
+    await t.until(`${top}.querySelector('audio').currentTime === 30 && !${top}.querySelector('audio').seeking`);
+    await t.click('Done');
+    await tile('Will');
+    await t.click('Open in default app');
+    await t.until(() => opened.length === 1);
+    assert.strictEqual(opened[0], 'Will.pdf');
+    await t.click('Remove from ' + await t.js(`FT.UI.nameText(FT.app.tree, 'I1')`));
+    assert.deepStrictEqual((await t.dialogs()).pop(), 'Remove file?');
+    await t.click('Remove');
+    await t.until(`!FT.app.tree.photos('I1').some(x => x.rec.file === 'media/Will.pdf')`);
+    // A document can't be read by the window itself
+    assert.strictEqual(await t.js(`new Promise(done => { const i = new Audio(FT.Storage.photoUrl('media/Will.pdf')); i.onerror = () => done('no'); i.onloadedmetadata = () => done('yes'); })`), 'no');
+  },
+
   async 'merging two sources'(t) {
     await ready(t);
     await t.js(`FT.app.sourceShown = 'S1'; FT.app.setView('sources'); 0`);
@@ -541,7 +641,7 @@ module.exports = {
     await t.until(`!document.querySelector('.overlay')`);
     assert.deepStrictEqual(await t.js(`[FT.app.tree.sources().length, FT.app.tree.source('S1').publ, FT.app.tree.source('S1').title, document.querySelector('.src-title').textContent]`),
       [1, 'Microfilm, 1971', 'Parish register of Elmsworth', 'Parish register of Elmsworth']);
-    assert.match(await t.js(`document.querySelector('.src-detail').textContent`), /Used for \(6\).*with a picture/);
+    assert.match(await t.js(`document.querySelector('.src-detail').textContent`), /Used for \(6\).*with a file/);
     assert.strictEqual(await t.js(`[...document.querySelectorAll('.src-detail button')].some(b => b.textContent === 'Merge…')`), false, 'there is no other one left');
   },
 
@@ -791,7 +891,7 @@ module.exports = {
     for (const type of ['', 'Census', 'Book', 'Letter', 'Internet']) {
       const seen = new Set();
       for (const r of rows) {
-        await t.js(`{ const type = document.querySelector('[data-help=type] select'); type.value = '${type}'; const x = document.querySelector('[data-help=${r}] .f'); x.dispatchEvent(new Event('focusin', { bubbles: true })); 0 }`); // (a hidden window gets no real ones)
+        await t.js(`{ const type = document.querySelector('[data-help=type] select'); type.value = '${type}'; const x = document.querySelector('[data-help=${r}]').querySelector('.f, .note-area'); x.dispatchEvent(new Event('focusin', { bubbles: true })); 0 }`); // (a hidden window gets no real ones)
         seen.add(await t.js(tip));
         assert.strictEqual(await t.js(tall), height, type + ' ' + r + ': nothing moves');
       }
@@ -892,15 +992,105 @@ module.exports = {
     assert.ok(await t.js(`document.activeElement === was`));
   },
 
+  async 'right-clicking a word that is spelled wrong'(t) {
+    await ready(t);
+    const { Menu } = require('electron'), shown = [];
+    Menu.prototype.popup = function () { shown.push(this.items.map(i => i.label).filter(Boolean)); };
+    const fixed = [];
+    t.win.webContents.replaceMisspelling = (word) => fixed.push(word);
+    const click = (p) => t.win.webContents.emit('context-menu', {}, Object.assign({ isEditable: true, editFlags: {}, selectionText: '', dictionarySuggestions: [] }, p));
+    click({ misspelledWord: 'Merriage', dictionarySuggestions: ['Marriage'] });
+    click({ isEditable: false });
+    assert.deepStrictEqual(shown.map(x => x.slice(0, 2)), [['Marriage', 'Add to dictionary']]);
+    // Notes are checked; names and places are not
+    await t.js(`FT.app.editPerson('I1'); 0`);
+    await t.click('+ Add note');
+    assert.deepStrictEqual(await t.js(`[document.querySelector('.overlay ${GIVEN}'), [...document.querySelectorAll('.overlay .note-area')].pop()].map(x => x.spellcheck)`), [false, true]);
+  },
+
   async 'a note on an event'(t) {
     await ready(t);
     await t.js(`FT.app.editPerson('I1'); 0`);
     await t.js(`[...document.querySelectorAll('.overlay .iconbtn')].find(b => b.title === 'Add a note').click()`);
     assert.ok(await t.js(`document.activeElement.offsetWidth > 700`), 'there is room to write');
-    await t.type('.overlay tr.note-row textarea', 'Born at home');
+    await t.type('.overlay tr.note-row .note-area', 'Born at home');
     await t.click('Save');
     await t.until(`!document.querySelector('.overlay')`);
     assert.strictEqual(await t.js(`FT.app.tree.birth(FT.app.tree.person('I1')).note`), 'Born at home');
+  },
+
+  async 'bold, italics and lists in notes'(t) {
+    await ready(t);
+    const area = `[...document.querySelectorAll('.overlay .note-area')].pop()`, html = () => t.js(`FT.RichText.toHtml(FT.RichText.fromHtml(${area}.innerHTML, true))`);
+    const key = (k, o) => t.js(`${area}.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: '${k}', ctrlKey: true, bubbles: true, cancelable: true }, ${JSON.stringify(o || {})})))`);
+    const paste = (type, data) => t.js(`{ const d = new DataTransfer(); d.setData('${type}', ${JSON.stringify(data)}); ${area}.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); 0 }`);
+    const type = (text) => t.js(`document.execCommand('insertText', false, ${JSON.stringify(text)}); 0`), enter = () => t.js(`document.execCommand('insertParagraph'); 0`);
+    await t.js(`FT.app.editPerson('I1'); 0`);
+    await t.click('+ Add note');
+    assert.deepStrictEqual(await t.js(`[document.activeElement === ${area}, ${area}.classList.contains('blank')]`), [true, true]);
+    await type('He was ');
+    assert.strictEqual(await key('b'), false, 'Ctrl+B is for the note, not the Names sidebar');
+    assert.strictEqual(await t.js(`${area}.parentElement.querySelector('[data-cmd=bold]').getAttribute('aria-pressed')`), 'true');
+    await type('tall');
+    await key('b');
+    await type('  and kind.');
+    await enter();
+    await key('*', { shiftKey: true, code: 'Digit8' });
+    await type('One');
+    await enter();
+    await type('Two');
+    await enter();
+    await enter(); // a second one ends the list
+    await type('End <b>');
+    assert.strictEqual(await html(), '<p>He was <b>tall</b> \u00A0and kind.</p><ul><li>One<br></li><li>Two<br></li></ul><p>End &lt;b&gt;</p>');
+    // Pasting keeps the words and the look, and nothing else
+    await paste('text/html', '<html><body><!--StartFragment--><p style="color:red"> with <i>care</i><img src=x onerror="window.bad = 1"></p><script>window.bad = 1</' + 'script><!--EndFragment--></body></html>');
+    await paste('text/plain', '\u00A7 <i>x</i>');
+    assert.match(await html(), /<p>End &lt;b&gt;with <i>care(<\/i>)?\u00A7 &lt;i&gt;x&lt;\/i&gt;(<\/i>)?<\/p>$/);
+    assert.deepStrictEqual(await t.js(`[window.bad || 0, ${area}.querySelectorAll('img, script, p, [style]').length]`), [0, 0]);
+    const text = await t.js(`FT.RichText.toText(FT.RichText.fromHtml(${area}.innerHTML, true))`);
+    // Undo and redo are for the typing
+    await t.js(`FT.app.command('undo'); 0`);
+    assert.doesNotMatch(await html(), /\u00A7/);
+    await t.js(`FT.app.command('redo'); 0`);
+    assert.match(await html(), /\u00A7/);
+    // An event's note keeps its look when the table is drawn again
+    await t.js(`[...document.querySelectorAll('.overlay .iconbtn')].find(b => b.title === 'Add a note').click()`);
+    const first = `document.querySelector('.overlay .note-row .note-area')`;
+    await t.js(`${first}.focus(); document.execCommand('insertText', false, 'At home'); document.execCommand('selectAll'); ${first}.parentElement.querySelector('[data-cmd=italic]').click(); 0`);
+    await t.click('Burial');
+    assert.strictEqual(await t.js(`${first}.innerHTML`), '<div><i>At home</i></div>');
+    await t.click('Save');
+    await t.until(`!document.querySelector('.overlay')`);
+    assert.deepStrictEqual(await t.js(`[FT.app.tree.person('I1').notes.slice(-1)[0], FT.app.tree.birth(FT.app.tree.person('I1')).note]`), [text, 'At home']);
+
+    // On the screen
+    await t.js(`FT.app.go('I1', 'individual'); 0`);
+    const shown = `[...document.querySelectorAll('#main .one-note')].pop()`;
+    assert.deepStrictEqual(await t.js(`[${shown}.querySelector('b').textContent, ${shown}.querySelectorAll('ul li').length, document.querySelector('#main .notes-text > i').textContent]`), ['tall', 2, 'At home']);
+    // Opening and saving without typing changes nothing
+    await t.js(`FT.app.command('save'); 0`);
+    await t.until(`!FT.app.tree.dirty`);
+    await t.js(`FT.app.editPerson('I1'); 0`);
+    await t.click('Save');
+    await t.until(`!document.querySelector('.overlay')`);
+    assert.strictEqual(await t.js(`FT.app.tree.dirty`), false);
+    const file = fs.readFileSync(t.tree, 'utf8');
+    assert.ok(file.includes('\n1 NOTE He was tall  and kind.\r\n2 CONT • One\r\n2 CONT • Two\r\n2 CONT End <b>') && file.includes('\n2 TRAN <p>He was <b>tall</b>'), 'plain text first');
+    // Search finds it, list marks and all
+    await t.js(`FT.app.command('findEverywhere'); 0`);
+    await t.type('.overlay input[type=search]', 'tall two end');
+    await t.until(`document.querySelector('.overlay .item')`);
+    await t.js(`document.querySelector('.overlay .item').click(); 0`);
+    await t.until(`${shown}.classList.contains('found-here')`);
+
+    // A comment about a use of a source, and one about the source
+    await t.js(`FT.app.go('I19', 'individual'); [...document.querySelectorAll('#ind-sources button')].find(b => b.textContent === 'Edit…').click(); 0`);
+    await t.js(`${area}.focus(); document.execCommand('selectAll'); document.execCommand('insertText', false, 'Clear'); document.execCommand('selectAll'); 0`);
+    await key('b');
+    await t.click('Save');
+    await t.until(`!document.querySelector('.overlay')`);
+    assert.strictEqual(await t.js(`document.querySelector('#ind-sources .notes-text.muted b').textContent`), 'Clear');
   },
 
   async 'the other screens say what things are'(t) {
@@ -936,12 +1126,12 @@ module.exports = {
     const before = await t.js(`JSON.stringify(FT.app.tree.data)`);
     await t.js(`window.T = FT.app.tree; window.fid = T.spouseFamilies('I1')[0].fam; window.dad = T.primaryParents('I1').father.id; FT.app.editFamily(fid); 0`);
     await t.click('+ Add note');
-    await t.type('.overlay textarea', 'Typed already');
+    await t.type('.overlay .note-area', 'Typed already');
     await t.js(`T.familyProblem = ((real) => function (f, parents, kids) { return real.call(this, f, parents, kids.concat({ id: dad, pedi: 'birth' })); })(T.familyProblem); 0`);
     await t.click('Save');
     await t.until(`document.querySelector('.toast')`);
     assert.match(await t.js(`document.querySelector('.toast').textContent`), /Edwin Hartley is an ancestor of Edith Hartley/);
-    assert.strictEqual(await t.js(`[...document.querySelectorAll('.overlay textarea')].pop().value`), 'Typed already');
+    assert.strictEqual(await t.js(`[...document.querySelectorAll('.overlay .note-area')].pop().textContent`), 'Typed already');
     assert.strictEqual(await t.js(`JSON.stringify(T.data)`), before);
 
     // The same from "Add child"
@@ -979,6 +1169,17 @@ module.exports = {
     await choose('keepBackups', '25');
     await t.click('Keep 25');
     await t.until(() => kept('keepBackups') === 25);
+
+    // Spelling: a language Windows doesn't have is said to be missing, and nothing is downloaded
+    const { session } = require('electron'), ses = session.defaultSession;
+    assert.ok(ses.getSpellCheckerLanguages().length <= (await t.js(`FT.Prefs.spellLanguages.length`)));
+    await choose('spellCheck', 'Off');
+    await t.until(() => kept('spellCheck') === 'off' && !ses.isSpellCheckerEnabled());
+    ses.emit('spellcheck-dictionary-download-failure', {}, 'sq');
+    await choose('spellCheck', 'Albanian');
+    await t.until(() => kept('spellCheck') === 'sq');
+    await choose('spellCheck', 'Windows languages');
+    await t.until(() => kept('spellCheck') === 'windows' && ses.isSpellCheckerEnabled());
 
     await choose('units', 'Inches');
     await t.until(() => kept('units') === 'in');

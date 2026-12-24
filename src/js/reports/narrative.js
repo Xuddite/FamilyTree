@@ -6,7 +6,7 @@
   const M = isNode ? require('../model.js') : root.FT;
   const Dates = isNode ? require('../dates.js') : root.FT.Dates;
   const D = isNode ? require('./doc.js') : root.FT.Doc;
-  const { plural, notesOf } = isNode ? require('./reports.js') : root.FT.Reports;
+  const { plural } = isNode ? require('./reports.js') : root.FT.Reports;
   const { bold, listed, plain, pronouns } = D;
   const { eventLabel, happened, lifeEvents, ageText } = M;
 
@@ -68,7 +68,7 @@
       if (name && says[0] === name[0]) name = null; // they have been named: "He" from now on
       out.push(...stop(says), ...rep.cite(e.citations || []), ' ');
       if (e.cause) out.push(...stop(['The cause was recorded as ' + e.cause]), ' ');
-      if (o.notes && e.note) out.push(...stop([e.note.replace(/\s*\n\s*/g, ' ')]), ' ');
+      if (o.notes && e.note) out.push(...stop(rep.noteRuns(e.note, ' ')), ' ');
     }
     return out;
   }
@@ -127,7 +127,7 @@
     t.spouseFamilies(p.id).forEach((sf, i) => {
       const kids = rep.kids(p.id, sf.fam);
       blocks.push({ k: 'p', runs: partnership(rep, p, sf, i, link, o) });
-      if (o.notes) blocks.push(...notesOf(sf.family.notes));
+      if (o.notes) blocks.push(...rep.noteBlocks(sf.family.notes));
       if (!kids.length) return;
       if (o.listed.has(sf.fam)) { blocks.push({ k: 'p', cls: 'muted', runs: ['Their children are listed under ', link(sf.spouse), '.'] }); return; }
       o.listed.add(sf.fam);
@@ -137,7 +137,7 @@
         blocks.push({ k: 'item', level: 1, runs: [ROMAN(n + 1) + '. ', link(c), y ? ' (' + y + ')' : '', linkKind ? ', ' + linkKind : '', at && o.numbered ? ` – no. ${at}` : ''] });
       });
     });
-    if (o.notes) blocks.push(...notesOf(p.notes));
+    if (o.notes) blocks.push(...rep.noteBlocks(p.notes));
     return blocks;
   }
 

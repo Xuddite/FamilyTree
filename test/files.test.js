@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { decodeText, keepCopy, photoPath, readSettings, windowPlace, writeDurably } = require('../src/files.js');
+const { copyMedia, decodeText, fileResponse, keepCopy, photoPath, readSettings, windowPlace, writeDurably } = require('../src/files.js');
 const Settings = require('../src/js/settings.js');
 const { Tree } = require('../src/js/model.js');
 const { readTreeFile } = require('../src/js/gedcom7.js');
@@ -53,8 +53,37 @@ test('photos on another computer are not opened, unless the tree is kept there',
   assert.strictEqual(photoPath('media/x%20y.jpg', tree), 'C:\\trees\\media\\x y.jpg');
   assert.strictEqual(photoPath('media/x.jpg', shared), '\\\\nas\\trees\\media\\x.jpg');
   assert.strictEqual(photoPath('file://nas/photos/x.jpg', shared), '\\\\nas\\photos\\x.jpg');
-  assert.strictEqual(photoPath('media/x.exe', tree), null);
+  for (const bad of ['x.exe', 'x.bat', 'x.html', 'x.lnk', 'x.docm', 'x.pdf.exe', 'x']) assert.strictEqual(photoPath('media/' + bad, tree), null, bad);
+  for (const ok of ['x.pdf', 'x.docx', 'x.MP3', 'x.mp4']) assert.strictEqual(photoPath('media/' + ok, tree), 'C:\\trees\\media\\' + ok);
   assert.strictEqual(photoPath('../x.jpg', tree), null);
+});
+
+test('files are copied beside the tree: an identical one once, another with the same name under a new name', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-media-'));
+  try {
+    const tree = path.join(dir, 'a.ged'), from = (folder, data) => { fs.mkdirSync(path.join(dir, folder), { recursive: true }); const f = path.join(dir, folder, 'My talk (1).mp3'); fs.writeFileSync(f, data); return f; };
+    const big = Buffer.alloc(3 << 20, 7), other = Buffer.from(big);
+    other[other.length - 1] = 8;
+    const files = await copyMedia([from('one', big), from('two', big), from('three', other)], tree);
+    assert.deepStrictEqual(files.map(f => f.file), ['media/My-talk-1.mp3', 'media/My-talk-1.mp3', 'media/My-talk-1-2.mp3']);
+    assert.deepStrictEqual([files[0].form, files[0].title, fs.readdirSync(path.join(dir, 'media')).length], ['audio/mpeg', 'My talk (1)', 2]);
+    fs.writeFileSync(path.join(dir, 'x.exe'), '');
+    await assert.rejects(copyMedia([path.join(dir, 'x.exe')], tree), /not a type of file/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('sound and video can be read from any point', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-media-')), file = path.join(dir, 'x.mp3');
+  try {
+    fs.writeFileSync(file, '0123456789');
+    const read = async (range) => { const r = fileResponse(file, range); return [r.status, await r.text(), r.headers.get('content-range')]; };
+    assert.deepStrictEqual(await read(null), [200, '0123456789', null]);
+    assert.deepStrictEqual(await read('bytes=4-'), [206, '456789', 'bytes 4-9/10']);
+    assert.deepStrictEqual(await read('bytes=2-3'), [206, '23', 'bytes 2-3/10']);
+    assert.deepStrictEqual(await read('bytes=-3'), [206, '789', 'bytes 7-9/10']);
+    assert.deepStrictEqual(await read('bytes=2-99'), [206, '23456789', 'bytes 2-9/10']);
+    assert.strictEqual((await read('bytes=10-'))[0], 416);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the window opens where it was, unless that screen is gone', () => {

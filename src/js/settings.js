@@ -8,12 +8,14 @@
 
   const YES_NO = [true, false];
   const COLOR = /^#[0-9a-f]{6}$/i;
+  const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
   const LIST = {
     // Program
     openLast: { std: true, values: YES_NO },
     keepBackups: { std: 100, values: [10, 25, 50, 100, 250, 500] }, // for each tree file
     namesAtStart: { std: 'last', values: ['last', 'open', 'closed'] },
     typedDates: { std: 'ask', values: ['ask', 'dmy', 'mdy', 'windows'] }, // how to read 5/10/1959 when it is typed
+    spellCheck: { std: 'windows', values: ['windows', 'off'], language: true }, // 'windows' (its languages), 'off', or a language such as 'en-GB'
     units: { std: 'cm', values: ['cm', 'in'] }, // for the size of printed charts
     // General
     startWith: { std: 'home', values: ['home', 'last'] },
@@ -65,7 +67,7 @@
   function valid(key, value) {
     if (!known(key)) return false;
     const s = LIST[key];
-    return s.values.includes(value) || (!!s.color && isColor(value)) || (s.min !== undefined && Number.isInteger(value) && value >= s.min && value <= s.max);
+    return s.values.includes(value) || (!!s.color && isColor(value)) || (!!s.language && typeof value === 'string' && LANGUAGE.test(value)) || (s.min !== undefined && Number.isInteger(value) && value >= s.min && value <= s.max);
   }
   /** Every setting, from what was saved: the standard value for any that is missing or not allowed */
   function tidy(saved) {

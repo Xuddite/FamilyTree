@@ -115,9 +115,8 @@
         const showCause = () => { const d = r.type === 'DEAT' || !!(r.cause || '').trim(); cause.style.display = d ? '' : 'none'; value.style.display = d && !(r.value || '').trim() ? 'none' : ''; if (d && value.style.display === '') cause.style.marginTop = '3px'; };
         sel.addEventListener('change', showCause);
         showCause();
-        const note = h('textarea.f', { placeholder: 'Note about this event', rows: Math.min(8, Math.max(2, (r.note || '').split('\n').length)) }, r.note || '');
-        const noteRow = h('tr.note-row', { style: { display: r.note ? '' : 'none' } }, h('td', { colspan: '5' }, note));
-        note.addEventListener('input', () => { r.note = note.value; });
+        const note = FT.V.noteBox(app.tree, r.note, { placeholder: 'Note about this event', rows: 2, typed: r.noteTyped, oninput: () => { r.noteTyped = note.typed(); r.noteNow = note.text(); r.noteFormats = note.formats(); } });
+        const noteRow = h('tr.note-row', { style: { display: r.note || r.noteNow ? '' : 'none' } }, h('td', { colspan: '5' }, note.el));
         // Rarely needed: where it goes in the order, and whether it is private
         const sort = dateInput(r.sortDate, r.sortAsks);
         for (const ev of ['input', 'change', 'blur']) sort.inp.addEventListener(ev, () => { r.sortDate = sort.get(); r.sortAsks = sort.asks(); });
@@ -164,7 +163,8 @@
       if (r.was && r.was.placeExtra && (r.was.place || '') === (e.place || '')) e.placeExtra = r.was.placeExtra;
       if ((r.value || '').trim()) e.value = r.value.trim();
       if ((r.cause || '').trim()) e.cause = r.cause.trim();
-      if ((r.note || '').trim()) e.note = r.note.trim();
+      const said = r.noteNow === undefined ? r.note : r.noteNow;
+      if ((said || '').trim()) e.note = said.trim();
       if ((r.type === 'EVEN' || r.type === 'FACT') && (r.kind || '').trim()) e.kind = r.kind.trim();
       if (r.citations) e.citations = r.citations;
       if (r.was && r.was.unsure && r.was.type === e.type && !r.confirmed) e.unsure = true;
@@ -181,6 +181,8 @@
     return {
       el: wrap,
       get: () => toEvents(rows),
+      /** What was typed in the notes (see Tree.setNoteFormats) */
+      formats: () => Object.assign({}, ...rows.map(r => r.noteFormats)),
       /** Call fn whenever an event is added, removed or changed */
       watch: (fn) => { changed = fn; wrap.addEventListener('change', fn); },
       /** For "Living: No" and "Yes": say that they died, or take that back. A death with details is never removed. */
@@ -195,21 +197,19 @@
     if (last) { const i = last.querySelectorAll('input')[1]; if (i) i.focus(); }
   }
 
-  function notesEditor(notes) {
-    let list = notes.slice();
+  function notesEditor(app, notes) {
+    let list = notes.map(text => FT.V.noteBox(app.tree, text, { label: 'Note' }));
     const wrap = h('div');
     const draw = () => {
       clear(wrap);
-      list.forEach((n, i) => {
-        const ta = h('textarea.f', { rows: Math.min(10, Math.max(3, n.split('\n').length + 1)) }, n);
-        ta.addEventListener('input', () => { list[i] = ta.value; });
-        wrap.appendChild(h('div', { style: { display: 'flex', gap: '6px', marginBottom: '6px' } }, ta,
+      list.forEach((box, i) => {
+        wrap.appendChild(h('div', { style: { display: 'flex', gap: '6px', marginBottom: '6px' } }, box.el,
           h('button.iconbtn.del', { type: 'button', title: 'Remove this note', onclick: () => { list.splice(i, 1); draw(); } }, '✕')));
       });
-      wrap.appendChild(h('button.btn.small', { type: 'button', onclick: () => { list.push(''); draw(); const t = wrap.querySelectorAll('textarea'); t[t.length - 1].focus(); } }, '+ Add note'));
+      wrap.appendChild(h('button.btn.small', { type: 'button', onclick: () => { const box = FT.V.noteBox(app.tree, '', { label: 'Note' }); list.push(box); draw(); box.focus(); } }, '+ Add note'));
     };
     draw();
-    return { el: wrap, get: () => list.map(x => x.trim()).filter(Boolean) };
+    return { el: wrap, get: () => list.map(x => x.text()).filter(Boolean), formats: () => Object.assign({}, ...list.map(x => x.formats())) };
   }
 
   let livingSwitches = 0;
@@ -298,13 +298,13 @@
     const refn = h('input.f', { type: 'text', value: src.refn || '', style: { width: '9em' } });
     const fsid = h('input.f', { type: 'text', value: src.fsid || '', placeholder: 'e.g. LRPW-WQQ', style: { width: '9em' } });
     const tags = h('input.f', { type: 'text', value: (src.tags || []).join(', '), placeholder: 'e.g. Emigrants, To research', style: { flex: '1', minWidth: '12em' } });
-    const descr = h('textarea.f', { rows: 2, placeholder: 'Height, hair and eye colour, distinguishing marks…' }, src.description || '');
+    const descr = h('textarea.f', { spellcheck: 'true', rows: 2, placeholder: 'Height, hair and eye colour, distinguishing marks…' }, src.description || '');
     const never = h('input', { type: 'checkbox', checked: !!src.neverMarried });
     const sexSel = h('select.f', {}, [['M', 'Male'], ['F', 'Female'], ['X', 'Intersex / other'], ['U', 'Unknown']].map(([v, l]) => h('option', { value: v, selected: (src.sex || 'U') === v }, l)));
     const priv = h('input', { type: 'checkbox', checked: !!src.private });
     const evs = eventTable(app, src.events || [], FT.PERSON_EVENT_TYPES);
     const living = livingSwitch(app, src, evs);
-    const notes = notesEditor(src.notes || []);
+    const notes = notesEditor(app, src.notes || []);
 
     const el = h('div',
       h('div.form-sec', { 'data-sec': 'names' }, h('h4', 'Names'), namesWrap,
@@ -334,7 +334,7 @@
         sex: sexSel.value, nicks: splitList(nick.value, src.nicks), title: title.value.trim(), private: priv.checked,
         refn: refn.value.trim(), fsid: fsid.value.trim(), description: descr.value.trim(), neverMarried: never.checked, living: living.get(),
         tags: splitList(tags.value, src.tags),
-        events: evs.get(), notes: notes.get(),
+        events: evs.get(), notes: notes.get(), noteFormats: Object.assign(evs.formats(), notes.formats()),
       }),
     };
   }
@@ -380,7 +380,7 @@
       let husband = f.husband, wife = f.wife;
       let kids = f.children.map(id => ({ id, pedi: t.childPedi(id, fid) }));
       const evs = eventTable(app, f.events, FT.FAMILY_EVENT_TYPES);
-      const notes = notesEditor(f.notes);
+      const notes = notesEditor(app, f.notes);
       const notMarried = h('input', { type: 'checkbox', checked: !!f.notMarried });
       const priv = h('input', { type: 'checkbox', checked: !!f.private });
       const spouseWrap = h('div'), kidsWrap = h('div');
@@ -420,7 +420,7 @@
       };
       drawSpouses(); drawKids();
 
-      const fields = () => ({ events: evs.get(), notes: notes.get(), notMarried: notMarried.checked, private: priv.checked, husband, wife, children: kids });
+      const fields = () => ({ events: evs.get(), notes: notes.get(), noteFormats: Object.assign(evs.formats(), notes.formats()), notMarried: notMarried.checked, private: priv.checked, husband, wife, children: kids });
       return new Promise((resolve) => {
         const finish = (close) => {
           if (FT.unansweredDate(evs.el)) return;

@@ -84,7 +84,8 @@
 
     notes: F('Record', 'Notes', 'text', (t, p) => p.notes.concat(p.events.map(e => e.note))),
     sources: F('Record', 'Sources', 'text', (t, p) => [p, ...p.names, ...p.events].flatMap(x => x.citations || []).map(c => t.sourceTitle(c.source))),
-    photos: F('Record', 'Has photos', 'yesno', (t, p) => [t.photos(p).length > 0]),
+    photos: F('Record', 'Has photos', 'yesno', (t, p) => [!!t.mainPhoto(p)]),
+    files: F('Record', 'Has documents, sound or video', 'yesno', (t, p) => [t.photos(p).some(x => M.MediaFiles.kind(x.rec) !== 'photo')]),
     tags: F('Record', 'Tags', 'text', (t, p) => p.tags || []),
     description: F('Record', 'Physical description', 'text', (t, p) => [p.description]),
     refn: F('Record', 'ID #', 'text', (t, p) => [p.refn]),

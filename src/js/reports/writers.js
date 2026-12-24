@@ -92,6 +92,7 @@ ol.notes { padding-left: 7mm; font-size: 9pt; } ol.notes li { margin: 0 0 1mm; }
       if (b.k === 'h') add('#'.repeat(b.level) + ' ' + line(b.runs));
       else if (b.k === 'p' && b.cls === 'notes') add(text(b.runs).trim().split(/\n\s*\n/).map(p => p.split('\n').map(x => start(x.trim())).join('  \n')).join('\n\n'));
       else if (b.k === 'p') add(start(line(b.runs)));
+      else if (b.k === 'item' && b.list) add('  ' + (b.list === 'ol' ? b.runs[0] : '- ') + start(line(b.runs.slice(1))), true);
       else if (b.k === 'item') add('  '.repeat(b.level) + (b.spouse ? '  ' : '') + '- ' + start(line(b.runs)), true);
       else if (b.k === 'notes') add(b.items.map(x => `[^${x.n}]: ${line(x.runs)}`).join('\n'));
       else if (b.k === 'table') {

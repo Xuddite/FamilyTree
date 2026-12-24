@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { Tree, capitals, formatName } = require('../src/js/model.js');
+const { exportGedcom } = require('../src/js/gedcom-export.js');
+const { importGedcom } = require('../src/js/gedcom-import.js');
 
 function sample() {
   const t = new Tree();
@@ -148,6 +150,28 @@ test('photos: add, share, main photo, remove, undo', () => {
   // saved and loaded again
   const back = new Tree(t.snapshot());
   assert.deepStrictEqual(back.photos(back.person(a)).map(x => x.rec.title), ['One']);
+});
+
+test('documents, sound and video beside the photos', () => {
+  const { MediaFiles: MF } = require('../src/js/model.js'), t = new Tree(), a = t.addPerson({});
+  const [doc, sound, one, two] = t.addPhotos(a, ['will.pdf', 'talk.mp3', 'one.jpg', 'two.png'].map(x => ({ file: 'media/' + x, form: MF.formFor(x) })));
+  assert.strictEqual(t.undoStack[t.undoStack.length - 1].label.split(' to ')[0], 'Add file');
+  assert.deepStrictEqual(t.photos(a).map(x => MF.kind(x.rec)), ['document', 'sound', 'photo', 'photo']);
+  assert.deepStrictEqual([t.mainPhoto(a).id, MF.count(t.photos(a)), MF.count([])], [one, '2 photos, 2 files', '']);
+  t.setMainPhoto(a, two);
+  assert.strictEqual(t.mainPhoto(a).id, two);
+  // Only a photo is marked as the main one for other programs
+  const text = exportGedcom(t, { simplified: true, baseDir: 'B:\\Tree' }), blocks = text.split('\r\n1 OBJE\r\n').slice(1);
+  assert.deepStrictEqual(blocks.map(x => [/FORM (\w+)/.exec(x)[1], (/_PRIM (.)/.exec(x) || [])[1]]), [['png', 'Y'], ['pdf', undefined], ['mp3', undefined], ['jpg', 'N']]);
+  assert.deepStrictEqual(MF.kind(new Tree(importGedcom(text).data).photos('I1')[2].rec), 'sound');
+  // What says it is a picture no longer does once the file is another kind
+  t.data.media[doc].medi = 'BOOK'; t.data.media[one].medi = 'PHOTO';
+  t.updatePhoto(one, { file: 'media/x.mp4', form: 'video/mp4' }); t.updatePhoto(doc, { file: 'media/y.docx', form: MF.formFor('y.docx') });
+  assert.deepStrictEqual([t.data.media[one].medi, t.data.media[doc].medi], [undefined, 'BOOK']);
+  t.removePhoto(a, two); t.removePhoto(a, sound);
+  assert.strictEqual(t.mainPhoto(a), null);
+  assert.deepStrictEqual([MF.kind({ file: 'x', form: '' }), MF.kind({ file: 'x.mp4', form: 'application/octet-stream' }), MF.formFor('x.exe'), MF.formFor('x.html'), MF.formFor('x.docm')], ['photo', 'video', '', '', '']);
+  assert.deepStrictEqual([MF.ext551('audio/wav', 'data:audio/wav;base64,AA'), MF.ext551('image/jpeg', ''), MF.name('data:audio/wav;base64,AA')], ['wav', 'jpg', 'File']);
 });
 
 test('photo file paths: Windows paths, the media folder and back', () => {

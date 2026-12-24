@@ -101,7 +101,7 @@
       if (fam) {
         const evNotes = fam.events.filter(e => e.note).map(e => ({ label: FT.eventLabel(e), text: e.note }));
         if (fam.notes.length || evNotes.length) {
-          kids.appendChild(h('div.fam-notes', fam.notes.map(x => h('div.notes-text', x)), evNotes.map(x => h('div.notes-text', h('span.lbl', x.label + ' note: '), x.text))));
+          kids.appendChild(h('div.fam-notes', fam.notes.map(x => FT.V.note(t, x)), evNotes.map(x => h('div.notes-text', { 'data-text': x.text }, h('span.lbl', x.label + ' note: '), FT.V.noteText(t, x.text)))));
         }
       }
       kids.appendChild(h('div.view-head', h('h2', 'Children ', h('span.muted', '(' + list.length + ')'), fams.length > 1 ? h('span.muted', ' with ' + (spouse ? nameText(t, spouse) : 'unknown')) : null),

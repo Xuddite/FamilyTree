@@ -18,6 +18,7 @@
  *                    linked from people, families, sources and citations with OBJE pointers; a person's first photo is their main photo
  *   sources          SOUR records (TITL, AUTH, PUBL, ABBR, TEXT, NOTE, REPO + CALN) and REPO records, cited with
  *                    SOUR pointers (PAGE, DATA.DATE, DATA.TEXT, QUAY, NOTE) under people, families, names and events
+ *   bold, italics and lists in a note   the note as plain text, with a TRAN of it whose MIME is text/html
  *   dates            GEDCOM 7 dates; anything GEDCOM 7 can't express ("1680/81", "27 AUG", free text)
  *                    keeps its original wording in a PHRASE
  *   events GEDCOM 7 doesn't have for that record (e.g. Military service, a family's Separation)
@@ -36,6 +37,7 @@
   const M = isNode ? require('./model.js') : root.FT;
   const Dates = isNode ? require('./dates.js') : root.FT.Dates;
   const G = isNode ? require('./gedcom-import.js') : root.FT.Gedcom;
+  const RichText = isNode ? require('./richtext.js') : root.FT.RichText;
   const { parseLines, nodeToLines, child, childVal, idFromXref } = G;
 
   const EXT_BASE = 'https://familytree.invalid/gedcom7/';
@@ -552,10 +554,27 @@
     return { shared: [...uses.values()].filter(n => n > 1).length, unused };
   }
 
+  /** A note written as HTML becomes its plain text, with the HTML as a translation of it (see Tree.noteLines). GEDCOM 7 gives both the
+   * same meaning, and this way the text can be searched and edited. Nothing under another program's own tags is changed. */
+  function plainNotes(node) {
+    for (const c of node.children) {
+      if (c.tag.startsWith('_')) continue;
+      const mime = c.tag === 'NOTE' && c.children.find(x => x.tag === 'MIME' && x.value.trim().toLowerCase() === 'text/html');
+      const words = mime && RichText.toText(RichText.fromHtml(c.value));
+      if (words) {
+        const under = c.level + 1;
+        c.children[c.children.indexOf(mime)] = Object.assign({}, mime, { tag: 'TRAN', value: c.value, level: under, children: [Object.assign({}, mime, { level: under + 1, value: 'text/html' })] });
+        c.value = words;
+      }
+      plainNotes(c);
+    }
+  }
+
   function importGedcom7(text, opts) {
     opts = opts || {};
     const roots = parseLines(text);
     const sharedNotes = inlineSharedNotes(roots);
+    roots.forEach(plainNotes);
     const from = child(roots.find(r => r.tag === 'HEAD') || { children: [] }, 'SOUR') || { value: '', children: [] };
     const ours = from.value.trim() === 'FamilyTree', oldWriter = ours && childVal(from, 'VERS').trim() === '1.0';
     // lost: what the person should know can't be kept as it was

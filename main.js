@@ -3,11 +3,12 @@
  * Trees are saved as GEDCOM 7 (.ged). Other GEDCOM files can be opened too.
  * Every save first copies the previous version into a "FamilyTree backups" folder beside the file,
  * then writes to a temporary file and swaps it in, so a crash can't leave a half-written tree.
- * Photos added to a tree are copied into a "media" folder beside the tree file, and shown through the
- * ftmedia: address, which can only read picture files (never anything else on the computer).
+ * Photos, documents, sound and video added to a tree are copied into a "media" folder beside the tree file. They are shown
+ * and played through the ftmedia: address, which can only read pictures, sound and video (never anything else on the computer).
  * Unsaved changes are copied to a recovery file every minute, so they can be restored after a crash or power cut.
  * Reports are made by the window; a PDF is printed from a page of its own, in a hidden window that can't run scripts.
  * Problems are written to a log file (Help > Show log file).
+ * Spelling is checked by Windows' own spell checker, with the languages installed there.
  * The program never connects to the internet.
  */
 'use strict';
@@ -15,32 +16,14 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, shell, session, protocol, net
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
-const { decodeText, writeDurably, keepCopy, stamp, photoPath, windowPlace, readSettings, PICTURES } = require('./src/files.js');
+const { decodeText, writeDurably, keepCopy, stamp, photoPath, copyMedia, fileResponse, windowPlace, readSettings, FILE_KINDS } = require('./src/files.js');
 const Settings = require('./src/js/settings.js');
+const { MediaFiles } = require('./src/js/model.js');
+const { spellLanguages, textMenu } = require('./src/spelling.js');
 
-// ---------- photos ----------
-const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
-  avif: 'image/avif', tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic' };
+// ---------- photos and other files ----------
 let treeFile = null; // the tree being edited: photo paths like "media/x.jpg" are relative to its folder
 protocol.registerSchemesAsPrivileged([{ scheme: 'ftmedia', privileges: { standard: true, secure: true, stream: true } }]);
-
-/** Copy picture files into the tree's media folder; returns their GEDCOM file paths. Reuses an identical copy. */
-function copyPhotos(files, base) {
-  const dir = path.join(path.dirname(base), 'media');
-  fs.mkdirSync(dir, { recursive: true });
-  return files.map((src) => {
-    const ext = path.extname(src).toLowerCase();
-    const stem = path.basename(src, path.extname(src)).replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'photo';
-    const data = fs.readFileSync(src);
-    let name = stem + ext, n = 1;
-    while (fs.existsSync(path.join(dir, name))) {
-      if (fs.readFileSync(path.join(dir, name)).equals(data)) break; // the same picture is already there
-      name = `${stem}-${++n}${ext}`;
-    }
-    if (!fs.existsSync(path.join(dir, name))) fs.writeFileSync(path.join(dir, name), data);
-    return { file: 'media/' + encodeURIComponent(name), form: MIME[ext.slice(1)] || '', title: path.basename(src, path.extname(src)) };
-  });
-}
 
 let win = null;
 let dirty = false;
@@ -123,13 +106,14 @@ function windowsDates() {
 ipcMain.handle('getSettings', () => {
   const problem = settingsProblem;
   settingsProblem = '';
-  return { values: prefs(), folders: folderList(), windowsDates: windowsDates(), problem };
+  return { values: prefs(), folders: folderList(), windowsDates: windowsDates(), spellLanguages: session.defaultSession.availableSpellCheckerLanguages, problem };
 });
 ipcMain.handle('setSetting', (e, key, value) => {
   if (!Settings.valid(key, value)) return 'Invalid value for this setting.';
   if (key === 'textSize') return setTextSize(value);
   settings.prefs[key] = value;
-  return saveSettings();
+  const problem = saveSettings();
+  return key === 'spellCheck' ? problem || checkSpelling() : problem;
 });
 // The window only says which of the folders it means: the folder itself is always chosen here
 ipcMain.handle('chooseFolder', async (e, kind) => {
@@ -144,6 +128,30 @@ ipcMain.handle('openFolder', async (e, kind) => {
   if (!dir || !isDir(dir)) return 'Folder not found. It may be on a drive that isn\'t connected.';
   return shell.openPath(dir);
 });
+
+// ---------- spelling ----------
+// Windows' own spell checker is used. A language Windows doesn't have would be downloaded, so the address for that leads nowhere.
+const spellReady = new Map(); // language: whether it can be used
+/** At start-up, before the window is made */
+function startSpelling() {
+  const ses = session.defaultSession;
+  ses.setSpellCheckerDictionaryDownloadURL('http://127.0.0.1:9/');
+  ses.on('spellcheck-dictionary-initialized', (e, lang) => spellReady.set(lang, true));
+  ses.on('spellcheck-dictionary-download-failure', (e, lang) => spellReady.set(lang, false));
+  checkSpelling();
+}
+/** Check spelling as chosen in the settings. Resolves with what went wrong, or '' */
+async function checkSpelling() {
+  const ses = session.defaultSession, want = prefs().spellCheck;
+  const list = spellLanguages(want, app.getPreferredSystemLanguages(), ses.availableSpellCheckerLanguages);
+  for (const lang of list) if (!spellReady.get(lang)) spellReady.delete(lang); // it may have been installed since
+  ses.setSpellCheckerEnabled(list.length > 0);
+  ses.setSpellCheckerLanguages(list);
+  if (want === 'off' || want === 'windows') return '';
+  for (let i = 0; i < 50 && list.length && !spellReady.has(list[0]); i++) await new Promise(r => setTimeout(r, 100));
+  return spellReady.get(list[0]) === false || !list.length
+    ? 'This language isn\'t installed in Windows. Add it in Windows Settings > Time & language > Language & region, then restart FamilyTree.' : '';
+}
 
 // ---------- the colour of the open tree ----------
 const treeColor = (file) => { const c = file && settings.treeColors[fileKey(file)]; return Settings.isColor(c) ? c : ''; };
@@ -371,15 +379,15 @@ ipcMain.on('setTreePath', (e, p) => { treeFile = isAllowed(p) ? p : null; });
 ipcMain.handle('addPhotos', async (e, base, many) => {
   if (!base) return { error: 'Save the tree first.' };
   if (!isAllowed(base)) return { error: 'Save the tree first (use "Save as…").' };
-  const r = await dialog.showOpenDialog(win, { title: many ? 'Add photos' : 'Choose a photo', defaultPath: await startIn('pictures', app.getPath('pictures')),
-    filters: [{ name: 'Pictures', extensions: PICTURES }], properties: many ? ['openFile', 'multiSelections'] : ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: many ? 'Add photos and files' : 'Choose a file', defaultPath: await startIn('pictures', app.getPath('pictures')),
+    filters: [{ name: 'Photos and files', extensions: Object.values(FILE_KINDS).flat() }, ...[['photo', 'Pictures'], ['document', 'Documents'], ['sound', 'Sound'], ['video', 'Video']].map(([kind, name]) => ({ name, extensions: FILE_KINDS[kind] }))], properties: many ? ['openFile', 'multiSelections'] : ['openFile'] });
   if (r.canceled || !r.filePaths.length) return null;
-  try { return { files: copyPhotos(r.filePaths, base) }; } catch (err) { return { error: err.message }; }
+  try { return { files: await copyMedia(r.filePaths, base) }; } catch (err) { return { error: err.message }; }
 });
 ipcMain.handle('openPhoto', (e, base, fp) => {
   const p = photoPath(fp, base);
-  if (!p && /^file:\/\/(\/\/)?[^/]/i.test(fp || '')) return 'This photo is on another computer, so FamilyTree can\'t open it. Use "Replace file…" to choose a copy on this computer.';
-  if (!p || !fs.existsSync(p)) return 'Photo file not found' + (p ? ': ' + p : '.');
+  if (!p && /^file:\/\/(\/\/)?[^/]/i.test(fp || '')) return 'This file is on another computer, so FamilyTree can\'t open it. Use "Replace file…" to choose a copy on this computer.';
+  if (!p || !fs.existsSync(p)) return 'File not found' + (p ? ': ' + p : '.');
   return shell.openPath(p);
 });
 ipcMain.on('saveRecovery', (e, text, info) => {
@@ -515,6 +523,12 @@ function createWindow() {
     win.webContents.setZoomFactor(prefs().textSize / 100);
   });
 
+  // Right-clicking text (people's names have a menu of their own, made by the window)
+  win.webContents.on('context-menu', (e, p) => {
+    const items = textMenu(p, { replace: (word) => win.webContents.replaceMisspelling(word), learn: (word) => session.defaultSession.addWordToSpellCheckerDictionary(word) });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
+
   // Stay offline and inside the program: no navigation or pop-up windows
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -553,16 +567,18 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
       cb({ cancel: !/^(file|devtools|chrome-extension|data|blob|ftmedia):/i.test(details.url) });
     });
-    // Photos: ftmedia://photo/<GEDCOM file path>, read only if it is a picture file
+    // Photos, sound and video: ftmedia://photo/<GEDCOM file path>, read only if it is that kind of file
     protocol.handle('ftmedia', (req) => {
       const fp = decodeURIComponent(new URL(req.url).pathname.slice(1));
-      const p = photoPath(fp, treeFile);
-      if (!p || !fs.existsSync(p)) return new Response('not found', { status: 404 });
+      const p = photoPath(fp, treeFile), kind = p && MediaFiles.kind({ file: p });
+      if (!p || kind === 'document' || !fs.existsSync(p)) return new Response('not found', { status: 404 });
+      if (kind !== 'photo') return fileResponse(p, req.headers.get('range'));
       return net.fetch(pathToFileURL(p).toString());
     });
     ({ settings, problem: settingsProblem } = readSettings(settingsPath()));
     if (settingsProblem) logError('settings', settingsProblem);
     pendingOpen = fileArg(process.argv);
+    startSpelling();
     buildMenu();
     createWindow();
   });

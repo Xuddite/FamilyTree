@@ -51,8 +51,19 @@
 - "Move to source" turns a long note into a source.
 - The source form shows help and examples for each field, based on the source type.
 - The Sources tab lists every source, with its pictures and everything it is used for.
+- Source templates: click "Use a template…" in the source form, choose the kind of source (census, certificate, headstone, book and more than 20 others) and fill in a few fields. FamilyTree writes the title, publisher and other details for you, with a preview. You can edit them afterwards.
+- When you use a source, there are separate boxes for the parts of an entry, such as district, page and line for a census. They fill in the "Volume / page / film number" box.
 - Sources from other programs' files are now displayed. Before, they were kept but hidden. They are saved in GEDCOM 7 and included in every export format.
 - Exports that exclude private or living people also exclude sources used only for them.
+
+### Notes
+- New: bold, italics, bulleted lists and numbered lists in notes and comments. Use the buttons above the note, or Ctrl+B and Ctrl+I. They are kept in reports too. Other programs show the same note as plain text.
+- New: spell check in notes. Misspelled words are underlined, and right-clicking one shows suggestions. It uses the languages installed in Windows, so nothing is downloaded. Choose the language or turn it off in Settings > Program.
+- Notes with formatting from other programs are now shown with it, instead of with HTML codes.
+
+### Photos and files
+- New: attach documents, sound and video as well as photos. Sound and video play in FamilyTree, and documents open in their usual program.
+- Advanced search and the Name List can show who has documents, sound or video.
 
 ### Searching
 - New: "Search tree" searches names, places, notes, sources, photo captions and other details such as occupations and addresses. Matches are highlighted, and clicking a result opens it. Use the Search button, Tools > "Search tree…" or Ctrl+Shift+F.

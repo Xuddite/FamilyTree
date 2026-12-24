@@ -238,3 +238,11 @@ test('the tree a report is made from', () => {
   const less = treeFor(TREE, { hideLiving: true, excludePrivate: true });
   assert.ok(less !== TREE && !less.person(tagged('private person')));
 });
+
+test('bold, italics and lists in notes are kept in every kind of report', async () => {
+  const p = TREE.people().find(x => (x.tags || []).includes('Test: notes with bold, italics and a list'));
+  const doc = build('narrative', p.id, { notes: true }), html = Writers.toHtml(doc), md = Writers.toMarkdown(doc);
+  assert.ok(html.includes('Sailed with his <b>brothers</b>:') && html.includes('• Amos, <i>the eldest</i></p>') && html.includes('He kept a <b>diary</b> &amp; two dogs.'), html);
+  assert.ok(md.includes('Sailed with his **brothers**:\n\n  - Amos, *the eldest*\n  - Silas\n\nThey never came back.'), md);
+  assert.ok(!md.includes('- •'));
+});

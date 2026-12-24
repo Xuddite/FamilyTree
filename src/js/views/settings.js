@@ -9,14 +9,14 @@
   const TABS = [['program', 'Program'], ['folders', 'Folders'], ['general', 'General'], ['display', 'Display']];
   // The settings on each tab, for "Restore defaults"
   const ON_TAB = {
-    program: ['openLast', 'keepBackups', 'namesAtStart', 'typedDates', 'units'],
+    program: ['openLast', 'keepBackups', 'namesAtStart', 'typedDates', 'spellCheck', 'units'],
     general: ['startWith', 'startView', 'sideStart', 'capitals', 'nicknames', 'number', 'dateFormat', 'problemAlerts'],
     display: ['theme', 'contrast', 'chartColor', 'sideList', 'textSize'],
   };
   const FOLDER_ROWS = [
     ['trees', 'Trees', 'Default (last tree\'s folder)', 'Default location for Open and Save as.'],
     ['backup', 'Second backup folder', 'Not set', 'Saves an extra backup here each time you save. Use another drive, a USB stick or a cloud folder such as OneDrive to protect your tree if this computer\'s disk fails.'],
-    ['pictures', 'Pictures', 'Default (Pictures)', 'Default location when adding photos. Photos are still copied to the tree\'s media folder.'],
+    ['pictures', 'Pictures', 'Default (Pictures)', 'Default location when adding photos and files. They are still copied to the tree\'s media folder.'],
     ['exports', 'Exports', 'Default (last tree\'s folder)', 'Default location for exported files.'],
     ['reports', 'Reports and PDFs', 'Default (last tree\'s folder)', 'Default location for saved reports and PDFs.'],
   ];
@@ -46,9 +46,9 @@
       if (problem) toast(problem, true);
     };
     const tick = (key, label, hint) => row(label, h('input', { type: 'checkbox', 'data-key': key, checked: Prefs.values[key], onchange: (e) => set(key, e.target.checked) }), hint);
-    /** say(value): the words for one of the choices. ok(value): asks first, if a change needs it */
-    const choice = (key, label, say, hint, ok) => {
-      const now = Prefs.values[key], values = Settings.LIST[key].values;
+    /** say(value): the words for one of the choices. ok(value): asks first, if a change needs it. more: choices that depend on this computer */
+    const choice = (key, label, say, hint, ok, more) => {
+      const now = Prefs.values[key], values = Settings.LIST[key].values.concat(more || []);
       const all = values.includes(now) ? values : values.concat(now).sort((a, b) => a - b); // a zoom from before there were settings
       const box = h('select.f', { 'data-key': key, onchange: async () => {
         const v = all[box.selectedIndex];
@@ -79,6 +79,8 @@
 
     // ---------- the tabs ----------
     const fewer = (n) => n >= Prefs.values.keepBackups || confirm('Keep fewer backups?', `The next time you save a tree, all but its ${n} most recent backups will be permanently deleted from both backup folders.`, 'Keep ' + n, true);
+    const languageName = (code) => { try { return new Intl.DisplayNames('en', { type: 'language' }).of(code); } catch (e) { return code; } };
+    const spellLanguages = [...Prefs.spellLanguages].sort((a, b) => languageName(a).localeCompare(languageName(b)));
     const draw = {
       program: () => {
         const as = { dmy: Dates.display('5 OCT 1959') + ' (day first)', mdy: Dates.display('10 MAY 1959') + ' (month first)' };
@@ -88,6 +90,7 @@
           choice('namesAtStart', 'Names sidebar on startup', { last: 'Same as last time', open: 'Open', closed: 'Closed' }),
           choice('typedDates', 'Interpret 5/10/1959 as', { ask: 'Ask each time', dmy: as.dmy, mdy: as.mdy, windows: 'Windows default: ' + as[Prefs.windowsDates] },
             'Applies to dates you type. Existing dates in your tree aren\'t changed.'),
+          choice('spellCheck', 'Spell check notes in', (v) => ({ windows: 'Windows languages', off: 'Off' })[v] || languageName(v), 'Uses the languages installed in Windows. Right-click an underlined word for suggestions.', null, spellLanguages),
           choice('units', 'Measurement units', { cm: 'Centimetres', in: 'Inches' }, 'Used for the size of wall charts.'),
         ];
       },

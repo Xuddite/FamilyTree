@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ftmedia:; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ftmedia:; media-src data: blob: ftmedia:; connect-src 'none'">
 <title>FamilyTree</title>
 <link rel="stylesheet" href="css/app.css">
 <script src="js/look.js"></script>
 </head>
-<body>
+<body spellcheck="false">
 <header id="topbar"></header>
 <nav id="tabs"></nav>
 <main id="main"></main>
@@ -15,6 +15,7 @@
 <footer id="status"></footer>
 
 <script src="js/dates.js"></script>
+<script src="js/richtext.js"></script>
 <script src="js/model.js"></script>
 <script src="js/gedcom-import.js"></script>
 <script src="js/gedcom-export.js"></script>
@@ -35,6 +36,7 @@
 <script src="js/ui.js"></script>
 <script src="js/sidebar.js"></script>
 <script src="js/views/common.js"></script>
+<script src="js/views/notebox.js"></script>
 <script src="js/views/family.js"></script>
 <script src="js/views/pedigree.js"></script>
 <script src="js/views/descendants.js"></script>
@@ -42,6 +44,7 @@
 <script src="js/views/timeline.js"></script>
 <script src="js/views/namelist.js"></script>
 <script src="js/views/relationship.js"></script>
+<script src="js/templates.js"></script>
 <script src="js/views/sources.js"></script>
 <script src="js/views/editors.js"></script>
 <script src="js/views/tidy.js"></script>

@@ -57,11 +57,12 @@
       added.map(a => h('span.tagpill', addedParentLabel(app, a) + ': ' + nameText(t, a.parent)))];
   }
 
-  /** A photo as a picture, or a stand-in saying why it can't be shown (file missing, or not a picture type). */
+  /** A photo as a picture, or a stand-in saying what it is or why it can't be shown (file missing, or not a picture type). */
   function photoImg(app, rec, cls) {
     const MF = FT.MediaFiles;
     const box = (why) => h('div.photo-missing.' + cls, { title: MF.toPath(rec.file) }, h('span', why), h('small', MF.name(rec.file)));
     const url = FT.Storage.photoUrl(rec.file);
+    if (MF.kind(rec) !== 'photo') return fileBox(rec, cls);
     if (!url) return box(FT.Storage.isNative ? 'No file' : 'Photo');
     if (rec.form && !MF.viewable(rec.form)) return box('No preview available');
     const img = h('img.' + cls, { src: url, alt: rec.title || MF.name(rec.file), title: rec.title || '' });
@@ -69,5 +70,21 @@
     return img;
   }
 
-  FT.V = { dateText, eventText, lifeEvents, vitalTable, pediLabel, addedParentLabel, childTags, ageText, MAIN_TYPES, photoImg };
+  const KINDS = { document: 'Document', sound: 'Sound', video: 'Video' };
+  /** A document, sound or video among the photos: what sort of file it is, and its name */
+  function fileBox(rec, cls) {
+    const MF = FT.MediaFiles, kind = MF.kind(rec), name = MF.name(rec.file);
+    return h('div.photo-missing.file-box.' + cls, { title: MF.toPath(/^data:/.test(rec.file) ? name : rec.file) },
+      h('b', kind === 'document' ? '' : h('span', { 'aria-hidden': 'true' }, '▶ '), MF.ext551(rec.form, rec.file).toUpperCase() || KINDS[kind]), h('span', KINDS[kind]), rec.title === name ? null : h('small', name));
+  }
+  /** Something to play, or for a document (or a sound or video that can't be played here) its box */
+  function player(app, rec) {
+    const kind = FT.MediaFiles.kind(rec), url = FT.Storage.photoUrl(rec.file), box = fileBox(rec, 'photo-large');
+    if (kind === 'document' || !url) return box;
+    const el = h(kind === 'video' ? 'video.photo-large' : 'audio.sound', { src: url, controls: true, preload: 'metadata', 'aria-label': rec.title || FT.MediaFiles.name(rec.file) });
+    el.addEventListener('error', () => { box.append(h('span', 'This file wasn\'t found, or can\'t be played here. Try "Open in default app".')); el.replaceWith(box); });
+    return el;
+  }
+
+  FT.V = { dateText, eventText, lifeEvents, vitalTable, pediLabel, addedParentLabel, childTags, ageText, MAIN_TYPES, photoImg, player };
 })(window);

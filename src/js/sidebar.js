@@ -122,7 +122,7 @@
         }),
         sibs ? row('Siblings', String(sibs)) : null,
       ].filter(Boolean);
-      const more = [count(p.notes.length, 'note'), count(FT.Sources.count(t, p.id), 'source'), count(t.photos(p).length, 'photo')].filter(Boolean).join(' · ');
+      const more = [count(p.notes.length, 'note'), count(FT.Sources.count(t, p.id), 'source'), FT.MediaFiles.count(t.photos(p)).replace(', ', ' · ')].filter(Boolean).join(' · ');
       return [h('div.sb-sum-name', link(p, { view: 'individual', years: true })),
         h('div.muted', more || 'No notes or sources.'),
         events.length ? h('table.facts', events) : h('div.muted', 'No events recorded.'),

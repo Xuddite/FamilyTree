@@ -26,7 +26,9 @@ The installer lets you choose the install folder, adds a desktop shortcut, and l
 - **Views:** Pedigree (up to 7 generations), Family, Name List, Descendants, Individual, Timeline and Relationship
 - **A list of names** beside every view, with search, recent people, bookmarks, a short life summary, and births, marriages and deaths on this day
 - **Searching:** find words anywhere in the tree, or people who fit several conditions at once
-- **Sources:** record where each fact came from, once, and use it for as many people and events as you need
+- **Sources:** record where each fact came from, once, and use it for as many people and events as you need, with templates for common kinds of source
+- **Notes** with bold, italics, lists and spell check
+- **Photos, documents, sound and video** attached to people and sources
 - **Tidying up:** find people who are in the tree twice and merge them side by side, and correct a place name everywhere at once
 - **Finding problems:** list dates in an impossible order, unlikely ages and missing details
 - **Reports:** family group sheet, pedigree chart, descendant list, narrative report, timeline and birthday calendar, to print or save as PDF, Word, Excel, HTML, EPUB or Markdown

@@ -9,13 +9,13 @@
   function debounce(fn, ms) { let tm; return () => { clearTimeout(tm); tm = setTimeout(fn, ms); }; }
 
   // ---------------- find everywhere ----------------
-  const GROUPS = [['people', 'People'], ['places', 'Places'], ['notes', 'Notes'], ['sources', 'Sources'], ['details', 'Other details'], ['photos', 'Photos']];
+  const GROUPS = [['people', 'People'], ['places', 'Places'], ['notes', 'Notes'], ['sources', 'Sources'], ['details', 'Other details'], ['photos', 'Photos and files']];
   const FEW = 6, MOST = 300; // how many of each kind to show at first, and after "Show all"
 
   /** After going somewhere, bring what was found into view and flash it */
   function pointOut(app, text) {
     const plain = (s) => s.replace(/\s+/g, ' ').trim(), want = plain(text);
-    const at = [...app.el.main.querySelectorAll('.notes-text, .src-use, td, .rel')].filter(x => plain(x.textContent).includes(want))
+    const at = [...app.el.main.querySelectorAll('.notes-text, .src-use, td, .rel')].filter(x => plain(x.dataset.text || x.textContent).includes(want))
       .sort((a, b) => a.textContent.length - b.textContent.length)[0];
     if (at) flash(at);
   }

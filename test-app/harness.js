@@ -33,7 +33,7 @@ app.once('browser-window-created', (e, win) => win.webContents.once('did-finish-
     click: (label) => js(`{ const top = [...document.querySelectorAll('.overlay')].pop() || document;
       const b = [...top.querySelectorAll('button')].find(x => x.textContent.trim() === ${JSON.stringify(label)});
       if (!b) throw new Error('No button: ' + ${JSON.stringify(label)}); b.click(); 0 }`),
-    type: (selector, text) => js(`{ const x = [...document.querySelectorAll(${JSON.stringify(selector)})].pop(); x.focus(); x.value = ${JSON.stringify(text)}; x.dispatchEvent(new Event('input', { bubbles: true })); 0 }`),
+    type: (selector, text) => js(`{ const x = [...document.querySelectorAll(${JSON.stringify(selector)})].pop(); x.focus(); x[x.isContentEditable ? 'textContent' : 'value'] = ${JSON.stringify(text)}; x.dispatchEvent(new Event('input', { bubbles: true })); 0 }`),
     dialogs: () => js(`[...document.querySelectorAll('.overlay header span')].map(x => x.textContent)`),
     /** Close the window the way the × does, and say whether it really closed */
     close: async () => { let gone = false; win.once('closed', () => { gone = true; }); win.close(); await wait(400); return gone; },

@@ -118,7 +118,8 @@ test('family, life and record', () => {
   same(t, find(t, [cond('event', 'is', 'MARR')]), p => t.spouseFamilies(p.id).some(sf => t.event(sf.family, 'MARR')));
   same(t, find(t, [cond('event', 'isnt', 'BIRT')]), p => !t.event(p, 'BIRT'));
   same(t, find(t, [cond('sources', 'filled')]), p => [p, ...p.names, ...p.events].some(x => (x.citations || []).length));
-  same(t, find(t, [cond('photos', 'yes')]), p => t.photos(p).length > 0);
+  same(t, find(t, [cond('photos', 'yes')]), p => !!t.mainPhoto(p));
+  same(t, find(t, [cond('files', 'yes')]), p => t.photos(p).some(x => x.rec.form === 'application/pdf' || /^(audio|video)/.test(x.rec.form)));
   const kid = tagged(t, 'home person'), dad = t.primaryParents(kid.id).father;
   assert.ok(find(t, [cond('father', 'is', t.displayName(dad))]).includes(kid.id));
   assert.ok(!find(t, [cond('mother', 'is', t.displayName(dad))]).includes(kid.id));
