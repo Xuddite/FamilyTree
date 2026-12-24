@@ -141,7 +141,7 @@
       display: () => [
         choice('theme', 'Theme', (v) => THEMES[v] + (v === Settings.LIST.theme.std ? ' (default)' : '')),
         choice('contrast', 'Contrast', { standard: 'Standard', high: 'High', maximum: 'Maximum' }),
-        color('chartColor', 'Chart background', { now: Prefs.values.chartColor, none: 'Theme default', start: pageColor(), save: (v) => Prefs.set('chartColor', v) }, 'Background colour for Pedigree and Family. It isn\'t printed.'),
+        color('chartColor', 'Chart background', { now: Prefs.values.chartColor, none: 'Theme default', start: pageColor(), save: (v) => Prefs.set('chartColor', v) }, 'Background colour for Pedigree, Family and Tree. It isn\'t printed.'),
         choice('sideList', 'Names sidebar position', { right: 'Right', left: 'Left' }),
         choice('textSize', 'UI scale', (v) => v + '%', 'Also available as Zoom in the View menu.'),
       ],

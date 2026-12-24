@@ -19,7 +19,7 @@
   const Look = {
     lightness, inkOn,
     theme(theme, contrast) { mark('theme', theme, 'burgundy'); mark('contrast', contrast, 'standard'); },
-    /** The background of Pedigree and Family: '#rrggbb', or '' for the theme's own (app.render says when it is used) */
+    /** The background of Pedigree, Family and Tree: '#rrggbb', or '' for the theme's own (app.render says when it is used) */
     chart(color) {
       for (const [k, v] of [['--chart', color], ['--chart-ink', color && inkOn(color)]]) { if (color) page().style.setProperty(k, v); else page().style.removeProperty(k); }
     },

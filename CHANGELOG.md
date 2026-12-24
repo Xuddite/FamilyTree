@@ -4,12 +4,19 @@
 
 ### Layout
 - New colour scheme inspired by old libraries: burgundy, dark brown, cream and brass, with simpler toolbar icons to match.
-- Views are now tabs along the top: Pedigree, Family, Name List, Descendants, Individual, Timeline, Relationship and Sources. Ctrl+1 to Ctrl+8 follow the new order, so some shortcuts have changed.
+- Views are now tabs along the top: Pedigree, Family, Tree, Name List, Descendants, Individual, Timeline, Relationship and Sources. Ctrl+1 to Ctrl+9 follow the new order, so some shortcuts have changed.
 - New names sidebar in every view except the Name List. Search it, or switch to recent people or bookmarks. Drag its edge to resize it, and use the Names button or Ctrl+B to show or hide it.
 - New life summary under the names sidebar, showing the selected person's events, parents, spouses, children, and number of notes, sources and photos. Click its heading to collapse it.
 - New "On this day" section at the bottom of the names sidebar, listing births, marriages and deaths in your tree on today's date. Click a name to go to that person, or click the heading to collapse it.
 - The back and forward buttons on a mouse now go to the previous and next person, like the Back and Forward buttons in the toolbar.
 - Buttons, messages and settings throughout the app have been reworded to be shorter and clearer.
+
+### Tree view
+- New: the Tree tab shows the whole tree on one chart, with ancestors and descendants together. The father's family is on the left, the mother's on the right, and siblings, spouses and descendants are in the middle.
+- Drag to move around, and use the mouse wheel to zoom. When zoomed out, the main surnames are shown instead of every name.
+- Click a person to select them. The chart shows how they are related and highlights the line that connects them. Double-click a person to centre the tree on them.
+- Show everyone, only blood relatives and spouses, or only ancestors and descendants.
+- Also works from the keyboard: arrow keys to move between people, Enter to select, and +, - and 0 to zoom.
 
 ### Reports and charts
 - New: the Reports menu has seven reports, each with a preview and its own options. You can also right-click a person and choose "Reports…". Nothing in your tree is changed.
@@ -35,7 +42,7 @@
 - Name and date settings affect how they are displayed and in reports, not what is saved in your tree or exported to GEDCOM.
 - Display: move the names sidebar to the left or right, and set the UI scale.
 - Themes: choose from nine colours. Burgundy is the default. Contrast can be set to Standard, High or Maximum.
-- Chart background: choose a background colour for Pedigree and Family. It isn't printed.
+- Chart background: choose a background colour for Pedigree, Family and Tree. It isn't printed.
 - Tree colour: show a coloured strip at the top of the window to help you tell your trees apart. It is saved on this computer for each tree file.
 
 ### Typing dates

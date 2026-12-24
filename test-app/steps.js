@@ -409,6 +409,95 @@ module.exports = {
     assert.strictEqual(await t.js(`FT.app.current`), 'I159');
   },
 
+  async 'the Tree view'(t) {
+    await ready(t);
+    t.win.setContentSize(1400, 860);
+    await t.until(`innerWidth === 1400 && innerHeight === 860`);
+    t.win.webContents.debugger.attach('1.3'); // no gliding: it needs a window that is on the screen
+    await t.win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await t.js(`FT.app.command('view', 'tree'); 0`);
+    const look = (id) => t.js(`FT.Views.tree.look('${id}')`);
+    const mouse = async (id, clicks = 1, button = 'left') => {
+      const { x, y } = await look(id), at = { x: Math.round(x), y: Math.round(y) };
+      t.win.webContents.sendInputEvent({ type: 'mouseMove', ...at });
+      for (let i = 1; i <= clicks; i++) for (const type of ['mouseDown', 'mouseUp']) t.win.webContents.sendInputEvent({ type, ...at, button, clickCount: i });
+    };
+    const kid = await t.js(`FT.app.tree.allChildren('I1')[0].id`), spouse = await t.js(`FT.app.tree.spouseFamilies('I1')[0].spouse.id`);
+    const start = await look('I1');
+    assert.deepStrictEqual([start.root, start.zoom], ['I1', 1]);
+
+    // A click selects someone and moves nothing; the box says how they are related, and Back goes back
+    await mouse(kid);
+    await t.until(`FT.app.current === '${kid}'`);
+    const after = await look('I1');
+    assert.deepStrictEqual([after.x, after.y, after.root], [start.x, start.y, 'I1']);
+    assert.match(await t.js(`document.querySelector('.tree-who').textContent`), /’s (son|daughter|child)/);
+    assert.strictEqual(await t.js(`document.querySelector('.sb-row.sel').dataset.pid`), kid);
+    await t.js(`FT.app.command('back'); 0`);
+    assert.strictEqual(await t.js(`FT.app.current`), 'I1');
+
+    // Pointing at someone tells more; two clicks centre the tree on them, and a button goes back
+    await t.wait(500); // (not a double click with the one before)
+    t.win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 5 });
+    const s = await look(spouse);
+    t.win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(s.x), y: Math.round(s.y) });
+    await t.until(`getComputedStyle(document.querySelector('.tree-tip')).display === 'block'`);
+    assert.ok((await t.js(`document.querySelector('.tree-tip').textContent`)).includes(await t.js(`FT.app.tree.displayName('${spouse}')`)));
+    await mouse(spouse, 2);
+    await t.until(`FT.Views.tree.look('I1').root === '${spouse}'`);
+    assert.strictEqual(await t.js(`FT.app.current`), spouse);
+    await t.js(`[...document.querySelectorAll('.tree-head button')].find(b => b.textContent.startsWith('Back to')).click(); 0`);
+    assert.deepStrictEqual([(await look('I1')).root, await t.js(`FT.app.current`)], ['I1', 'I1']);
+
+    // The keyboard: arrows move about without selecting, Enter selects, and the canvas keeps the keyboard
+    await t.js(`document.querySelector('.tree-area canvas').focus(); 0`);
+    await t.key('ArrowRight');
+    const { hover } = await look('I1');
+    assert.ok(hover && hover !== 'I1' && (await t.js(`document.querySelector('.tree-area .sr-only').textContent`)).length > 3);
+    assert.strictEqual(await t.js(`FT.app.current`), 'I1');
+    await t.key('Enter');
+    assert.deepStrictEqual(await t.js(`[FT.app.current, document.activeElement.tagName]`), [hover, 'CANVAS']);
+    await t.key('+');
+    assert.ok((await look('I1')).zoom > 1);
+    await t.key('0');
+    assert.ok((await look('I1')).zoom < 0.7, 'the whole tree');
+
+    // Fewer people: anyone left out is said to be, with a way to show them
+    const aunt = await t.js(`(() => { const T = FT.app.tree, l = FT.TreeLayout.layout(T, 'I1', 'direct'); return [...FT.TreeLayout.layout(T, 'I1', 'all').nodes.keys()].find(x => !l.nodes.has(x)); })()`);
+    await t.click('Ancestors and descendants');
+    const few = await look('I1');
+    assert.ok(few.people < start.people);
+    await t.js(`FT.app.jumpTo('${aunt}'); 0`);
+    assert.match(await t.js(`document.querySelector('.tree-who').textContent`), /Not shown/);
+    await t.click('Show everyone');
+    assert.strictEqual((await look(aunt)).people, start.people);
+    assert.strictEqual(await t.js(`JSON.parse(localStorage.getItem('ft.viewState')).tree.show`), 'all');
+
+    // Someone with no link to the primary individual gets a tree of their own
+    await t.js(`FT.app.jumpTo('I192'); 0`);
+    assert.strictEqual((await look('I192')).root, 'I192');
+    await t.js(`FT.app.jumpTo('I1'); 0`);
+    assert.strictEqual((await look('I1')).root, 'I1');
+
+    // A change is drawn straight away, and nobody else moves; undo too. The place and zoom are kept while in another view
+    const here = await look('I1');
+    await t.js(`{ const T = FT.app.tree; T.addChild(T.spouseFamilies('I1')[0].fam, T.addPerson({ names: [{ type: 'birth', given: 'New', surname: 'Example' }] })); 0 }`);
+    const more = await look('I1');
+    assert.deepStrictEqual([more.people, Math.round(more.x), Math.round(more.y)], [here.people + 1, Math.round(here.x), Math.round(here.y)]);
+    await t.js(`FT.app.command('undo'); FT.app.command('undo'); FT.app.setView('family'); FT.app.setView('tree'); 0`);
+    const back = await look('I1');
+    assert.deepStrictEqual([back.people, Math.round(back.x), back.zoom], [here.people, Math.round(here.x), here.zoom]);
+
+    // On paper the background is white, whatever its colour is on the screen
+    const corner = () => t.js(`(() => { const c = document.querySelector('.tree-area canvas'); return [...c.getContext('2d').getImageData(c.width - 3, c.height - 3, 1, 1).data].slice(0, 3); })()`);
+    await t.js(`FT.Prefs.values.chartColor = '#1b3a2a'; FT.Prefs.apply(); FT.app.render(); 0`);
+    assert.deepStrictEqual(await corner(), [27, 58, 42]);
+    await t.js(`dispatchEvent(new Event('beforeprint')); 0`);
+    assert.deepStrictEqual(await corner(), [255, 255, 255]);
+    await t.js(`dispatchEvent(new Event('afterprint')); 0`);
+    assert.deepStrictEqual(await corner(), [27, 58, 42]);
+  },
+
   async 'the list of names at the side'(t) {
     await ready(t);
     await t.js(`FT.app.go('I1', 'pedigree'); 0`);

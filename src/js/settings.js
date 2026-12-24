@@ -19,7 +19,7 @@
     units: { std: 'cm', values: ['cm', 'in'] }, // for the size of printed charts
     // General
     startWith: { std: 'home', values: ['home', 'last'] },
-    startView: { std: 'last', values: ['last', 'pedigree', 'family', 'namelist', 'descendants', 'individual', 'timeline', 'relationship', 'sources'] },
+    startView: { std: 'last', values: ['last', 'pedigree', 'family', 'tree', 'namelist', 'descendants', 'individual', 'timeline', 'relationship', 'sources'] },
     sideStart: { std: 'last', values: ['last', 'all', 'recent', 'bookmarks'] },
     capitals: { std: false, values: YES_NO },
     nicknames: { std: 'none', values: ['none', 'brackets', 'quotes'] },

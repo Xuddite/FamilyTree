@@ -7,7 +7,7 @@
   const Storage = FT.Storage;
   const Dates = FT.Dates;
 
-  const VIEW_ORDER = ['pedigree', 'family', 'namelist', 'descendants', 'individual', 'timeline', 'relationship', 'sources'];
+  const VIEW_ORDER = ['pedigree', 'family', 'tree', 'namelist', 'descendants', 'individual', 'timeline', 'relationship', 'sources'];
 
   const app = {
     tree: null,
@@ -244,7 +244,7 @@
         else if (ctrl && e.key.toLowerCase() === 'h') { e.preventDefault(); this.command('home'); }
         else if (ctrl && !inField && e.key.toLowerCase() === 'z') { e.preventDefault(); this.command(e.shiftKey ? 'redo' : 'undo'); }
         else if (ctrl && !inField && e.key.toLowerCase() === 'y') { e.preventDefault(); this.command('redo'); }
-        else if (ctrl && /^[1-8]$/.test(e.key)) { e.preventDefault(); this.setView(VIEW_ORDER[+e.key - 1]); }
+        else if (ctrl && /^[1-9]$/.test(e.key)) { e.preventDefault(); this.setView(VIEW_ORDER[+e.key - 1]); }
         else if (e.key === 'BrowserBack' || e.key === 'BrowserForward') { e.preventDefault(); this.command(e.key === 'BrowserBack' ? 'back' : 'forward'); }
         else if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); this.command('back'); }
         else if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); this.command('forward'); }
@@ -526,8 +526,8 @@
       this.revealCurrent();
     },
 
-    /** Every other view is drawn around the current person; the Name List has to be scrolled to them. */
-    revealCurrent() { if (this.view === 'namelist') FT.Views.namelist.reveal(this); },
+    /** Most views are drawn around the current person; the Name List and the Tree have to be moved to them. */
+    revealCurrent() { if (this.view === 'namelist' || this.view === 'tree') FT.Views[this.view].reveal(this); },
 
     /** Back (-1) or forward (1) through the people visited. */
     step(by) {
@@ -892,7 +892,8 @@
       const showing = (...views) => !!t && !!this.current && views.includes(this.view);
       main.classList.toggle('fill', showing('namelist', 'sources')); // the list fills the window and scrolls by itself
       main.classList.toggle('snug', showing('pedigree'));
-      main.classList.toggle('charted', showing('pedigree', 'family') && !!FT.Prefs.values.chartColor);
+      main.classList.toggle('whole', showing('tree')); // the chart is moved about inside it
+      main.classList.toggle('charted', showing('pedigree', 'family', 'tree') && !!FT.Prefs.values.chartColor);
       if (!t) return this.renderWelcome(main);
       if (!this.current) {
         main.appendChild(h('div.empty-state', h('div.big', 'This tree is empty'), h('button.btn.primary', { onclick: () => this.addPerson(true) }, 'Add the first person')));

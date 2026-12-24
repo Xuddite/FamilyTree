@@ -141,17 +141,20 @@
     return m;
   }
 
-  function personMenu(app, pid, x, y) {
+  /** first: more items for the top of the menu */
+  function personMenu(app, pid, x, y, first) {
     const t = app.tree;
     const p = t.person(pid);
     if (!p) return;
     const bm = t.data.bookmarks.includes(pid);
     menu([
+      ...(first || []),
       { label: 'Go to ' + nameText(t, p), action: () => app.go(pid) },
       { label: 'Edit…', sub: 'F2', action: () => app.editPerson(pid) },
       '-',
       { label: 'Family', action: () => app.go(pid, 'family') },
       { label: 'Pedigree', action: () => app.go(pid, 'pedigree') },
+      { label: 'Tree', action: () => { app.go(pid, 'tree'); app.revealCurrent(); } },
       { label: 'Descendants', action: () => app.go(pid, 'descendants') },
       { label: 'Individual', action: () => app.go(pid, 'individual') },
       { label: 'Timeline', action: () => app.go(pid, 'timeline') },
