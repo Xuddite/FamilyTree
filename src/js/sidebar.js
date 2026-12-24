@@ -79,7 +79,7 @@
     render() {
       document.body.classList.toggle('no-side', !this.shown());
       this.fit();
-      if (this.shown()) { this.draw(); this.drawSummary(); this.drawDay(); }
+      if (this.shown()) { this.drawSummary(); this.drawDay(); this.draw(); } // the list last: it scrolls to the current person in the room that is left
     },
 
     // ---------- life summary ----------

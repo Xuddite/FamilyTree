@@ -30,11 +30,11 @@
   function eventLine(t, { e, sf }, label, say) {
     return [sf.spouse ? say.name(t, sf.spouse) : 'Unknown spouse', label ? FT.eventLabel(e) : '', say.date(e.date), e.place].filter(Boolean).join(', ');
   }
-  // A parent of unknown sex counts by the slot they are in (first slot = father)
+  // A parent whose sex is unknown or other counts by the slot they are in (first slot = father)
   function parentsNamed(t, p, which, say) {
     const pf = t.primaryParents(p.id);
     if (!pf) return '';
-    const pick = [[pf.father, 'M'], [pf.mother, 'F']].filter(([x, slotSex]) => x && (x.sex === 'U' ? slotSex : x.sex) === (which === 'father' ? 'M' : 'F'));
+    const pick = [[pf.father, 'M'], [pf.mother, 'F']].filter(([x, slotSex]) => x && (x.sex === 'M' || x.sex === 'F' ? x.sex : slotSex) === (which === 'father' ? 'M' : 'F'));
     return pick.map(([x]) => say.name(t, x)).join('; ');
   }
 
@@ -182,7 +182,7 @@
     hasPhotos: C('Record', 'Has photos', 'text', (t, p) => yes(t.mainPhoto(p))),
     hasFiles: C('Record', 'Has documents, sound or video', 'text', (t, p) => yes(t.photos(p).some(x => FT.MediaFiles.kind(x.rec) !== 'photo'))),
     tags: C('Record', 'Tags', 'text', (t, p) => (p.tags || []).join('; ')),
-    changed: C('Record', 'Last changed', 'text', (t, p) => (p.changed || '').slice(0, 10)),
+    changed: C('Record', 'Last changed', 'text', (t, p) => FT.Dates.localDay(p.changed)),
 
     contactName: C('Contact', 'Contact name', 'text', (t, p) => contact(p).name),
     street: C('Contact', 'Street', 'text', (t, p) => contact(p).street),
@@ -228,7 +228,7 @@
     const rows = t.people().map(p => {
       const sn = t.sortName(p);
       const r = { p, nameKey: fold(sn.surname) + '\u0000' + fold(sn.given) };
-      for (const c of needed) if (COLS[c].get) r[c] = COLS[c].get(t, p, PLAIN) || '';
+      for (const c of needed) if (COLS[c].get) r[c] = COLS[c].get(t, p, PLAIN) ?? ''; // an age of 0 is not a blank
       return r;
     });
 
@@ -247,9 +247,9 @@
         if (sx) {
           const codes = p.names.flatMap(n => [n.surname, ...(n.given || '').split(/\s+/)]).map(soundex);
           // Soundex only knows A-Z: words in other scripts are looked for as typed
-          if (!sx.every((c, i) => c ? codes.includes(c) : fold(p.names.map(n => n.given + ' ' + n.surname).join(' ')).includes(words[i]))) return false;
+          if (!sx.every((c, i) => c ? codes.includes(c) : fold(p.names.map(n => n.given + ' ' + n.surname + ' ' + FT.formatName(n)).join(' ')).includes(words[i]))) return false;
         } else {
-          const txt = FT.UI.fold([p.id, ...(p.nicks || []), ...p.names.flatMap(n => [n.prefix, n.given, n.surname, n.suffix])].filter(Boolean).join(' '));
+          const txt = FT.UI.fold([p.id, ...(p.nicks || []), ...p.names.flatMap(n => [n.prefix, n.given, n.surname, n.suffix, n.surnameFirst ? FT.formatName(n) : ''])].filter(Boolean).join(' '));
           if (!words.every(w => txt.includes(w))) return false;
         }
       }
@@ -268,20 +268,20 @@
     });
 
     // ---- sort
-    const cmp = (col, a, b) => {
+    const cmp = (col, a, b) => { // always -1, 0 or 1, as ±2 is for blanks
       const c = COLS[col];
       if (c.sortBy) return cmp(c.sortBy, a, b);
       if (c.kind === 'name') return a.nameKey < b.nameKey ? -1 : a.nameKey > b.nameKey ? 1 : 0;
-      if (c.kind === 'id') return FT.idNum(a.p.id) - FT.idNum(b.p.id);
+      if (c.kind === 'id') return Math.sign(FT.idNum(a.p.id) - FT.idNum(b.p.id));
       const va = a[col], vb = b[col];
       const ea = va === '' || va == null, eb = vb === '' || vb == null;
       if (ea || eb) return ea && eb ? 0 : ea ? 2 : -2; // blanks always last (marked with ±2)
       if (c.kind === 'date') {
         const ka = Dates.sortKey(va), kb = Dates.sortKey(vb);
         if (ka == null || kb == null) return ka == null && kb == null ? fold(va).localeCompare(fold(vb)) : ka == null ? 2 : -2;
-        return ka - kb;
+        return Math.sign(ka - kb);
       }
-      if (c.kind === 'num') return va - vb;
+      if (c.kind === 'num') return Math.sign(va - vb);
       return fold(va).localeCompare(fold(vb));
     };
     shown.sort((a, b) => {
@@ -308,7 +308,7 @@
       return i;
     };
 
-    el.appendChild(h('div.view-head', h('h1', 'Name List ', h('span.muted', { style: { fontSize: '.7em' } }, shown.length === rows.length ? rows.length + ' people' : shown.length + ' of ' + rows.length + ' people')),
+    el.appendChild(h('div.view-head', h('h1', 'Name List ', h('span.muted', { style: { fontSize: '.7em' } }, (shown.length === rows.length ? '' : shown.length + ' of ') + rows.length + (rows.length === 1 ? ' person' : ' people'))),
       h('div.tools',
         h('button.btn.small', { onclick: (e) => columnPicker(app, e.currentTarget, st) }, 'Columns…'),
         h('button.btn.small', { onclick: () => exportCsv(app, st, shown) }, 'Export list (CSV)…'))));
@@ -462,13 +462,14 @@
       const n = t.primaryName(p), name = FT.UI.listName(t, p);
       return !n.surname || FT.Prefs.values.capitals ? name : n.surname.toUpperCase() + name.slice(n.surname.length);
     };
+    const focusSelected = () => { const now = app.el.main.querySelector('.nl-wrap tr.sel'); if (now) now.focus({ preventScroll: true }); return now; };
     const body = h('tbody');
     const frag = document.createDocumentFragment();
     for (const r of shown) {
       const sel = r.p.id === app.current;
       const tr = h('tr' + (sel ? '.sel' : ''), {
         tabindex: '-1', 'aria-selected': sel ? 'true' : null,
-        onclick: () => app.go(r.p.id),
+        onclick: () => { app.go(r.p.id); if (app.current === r.p.id) focusSelected(); }, // so the arrow keys go on from here
         ondblclick: () => app.go(r.p.id, 'family'),
         oncontextmenu: (e) => { e.preventDefault(); FT.UI.personMenu(app, r.p.id, e.clientX, e.clientY); },
         title: 'Click to select · double-click to open their family · right-click for more',
@@ -497,8 +498,8 @@
       if (to === undefined) return;
       e.preventDefault();
       app.go(shown[Math.max(0, Math.min(shown.length - 1, to))].p.id);
-      const now = app.el.main.querySelector('.nl-wrap tr.sel');
-      if (now) { now.focus({ preventScroll: true }); now.scrollIntoView({ block: 'nearest' }); }
+      const now = focusSelected();
+      if (now) now.scrollIntoView({ block: 'nearest' });
     });
     wrap.addEventListener('scroll', () => { app._nlScroll = wrap.scrollTop; app._nlScrollX = wrap.scrollLeft; });
     const fitted = reuseFit();
@@ -566,12 +567,15 @@
     draw();
   }
 
-  function exportCsv(app, st, shown) {
+  async function exportCsv(app, st, shown) {
     const t = app.tree;
     const esc = (v) => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-    const lines = [st.cols.map(c => COLS[c].label).join(',')];
+    const lines = [st.cols.map(c => esc(COLS[c].label)).join(',')];
     for (const r of shown) lines.push(st.cols.map(c => esc(c === 'name' ? t.displayName(r.p) : COLS[c].kind === 'date' ? PLAIN.date(r[c]) : String(r[c]))).join(','));
-    FT.Storage.exportText('Name list.csv', '﻿' + lines.join('\r\n') + '\r\n', 'csv');
+    try {
+      const res = await FT.Storage.exportText('Name list.csv', '﻿' + lines.join('\r\n') + '\r\n', 'csv');
+      if (res) FT.UI.toast('Exported ' + FT.Storage.baseName(res.path));
+    } catch (e) { console.error('Could not export:', e); FT.UI.toast('Could not export: ' + e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, ''), true); }
   }
 
   function debounce(fn, ms) { let tm; return () => { clearTimeout(tm); tm = setTimeout(fn, ms); }; }

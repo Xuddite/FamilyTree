@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const { Tree, capitals, formatName } = require('../src/js/model.js');
 const { exportGedcom } = require('../src/js/gedcom-export.js');
 const { importGedcom } = require('../src/js/gedcom-import.js');
+const { exportGedcom7, readTreeFile } = require('../src/js/gedcom7.js');
 
 function sample() {
   const t = new Tree();
@@ -505,4 +506,130 @@ test('on this day: births, marriages and deaths on the same date in any year', (
   assert.deepStrictEqual(on(2026, 11, 24), ['BIRT 1900 Ann', 'MARR 1920 Bob+Ann', 'DEAT 1980 Ann', 'DEAT  Cid'], 'exact dates up to now, the oldest first and no year last');
   assert.deepStrictEqual(on(2026, 11, 23), []);
   assert.deepStrictEqual([on(2027, 1, 28), on(2028, 1, 28), on(2028, 1, 29)], [['BIRT 1700 Dee', 'BIRT 1804 Cid'], ['BIRT 1700 Dee'], ['BIRT 1804 Cid']]);
+});
+
+test('undoing back to the oldest step that was kept is not the saved file, once older steps were dropped', () => {
+  const steps = Tree.UNDO_STEPS, chars = Tree.UNDO_MAX_CHARS;
+  try {
+    for (const [n, max] of [[3, chars], [steps, 1]]) {
+      Tree.UNDO_STEPS = n; Tree.UNDO_MAX_CHARS = max;
+      const { t: made, kid } = sample(), t = new Tree(made.data), type = (i) => t.updatePerson(kid, { description: 'text ' + i });
+      t.markSaved();
+      for (let i = 0; i < 6; i++) type(i);
+      while (t.canUndo()) t.undo();
+      assert.deepStrictEqual([t.person(kid).description !== undefined, t.dirty], [true, true]);
+      t.markSaved(); // with nothing to undo
+      assert.strictEqual(t.dirty, false);
+      type(7);
+      assert.strictEqual(t.dirty, true);
+      t.undo();
+      assert.strictEqual(t.dirty, false);
+    }
+  } finally { Tree.UNDO_STEPS = steps; Tree.UNDO_MAX_CHARS = chars; }
+});
+
+test('the ID of someone who was deleted is not given to anyone else, so what pointed at them does not point at a stranger', () => {
+  const open = (...more) => new Tree(readTreeFile(['0 HEAD', '1 GEDC', '2 VERS 7.0', '0 @I1@ INDI', '1 NAME Ann /Example/', '1 BAPM', '2 DATE 1900', '2 ASSO @I3@', '3 ROLE GODP', '1 FAMS @F1@', '2 NOTE Parted here',
+    '0 @I2@ INDI', '1 NAME Bob /Example/', '1 FAMS @F1@', '0 @I3@ INDI', '1 NAME Cal /Example/', '0 @F1@ FAM', '1 HUSB @I2@', '1 WIFE @I1@', ...more, '0 TRLR'].join('\n')).data);
+  const t = open();
+  t.deletePerson('I3');
+  const id = t.addPerson({});
+  assert.strictEqual(id, 'I4');
+  assert.match(exportGedcom7(t), /2 ASSO @VOID@/);
+  t.undo(); t.undo();
+  assert.ok(t.person('I3'));
+  assert.strictEqual(t.addPerson({}), 'I5');
+  t.deleteFamily('F1');
+  assert.strictEqual(t.addFamily('I2', 'I1'), 'F2');
+  assert.ok(!exportGedcom7(t).includes('Parted here'));
+});
+
+test('a new child born on the same day as another goes after them', () => {
+  const t = new Tree(), f = t.addFamily(t.addPerson({}), null);
+  const kids = ['5 MAY 1902', '5 MAY 1902', '5 MAY 1902', '1900'].map(date => { const id = t.addPerson({ events: [{ type: 'BIRT', date }] }); t.addChild(f, id); return id; });
+  assert.deepStrictEqual(t.family(f).children, [kids[3], kids[0], kids[1], kids[2]]);
+});
+
+test('a family with a photo or a source stays when one of the couple is deleted', () => {
+  for (const more of [{ media: [{ id: 'M1' }] }, { citations: [{ source: 'S1', page: 'entry 12' }] }, {}]) {
+    const t = new Tree(), a = t.addPerson({}), b = t.addPerson({}), f = t.addFamily(a, b);
+    t.data.media.M1 = { id: 'M1', file: 'media/wedding.jpg', form: 'image/jpeg', title: '' };
+    t.addSource({ title: 'Register' });
+    Object.assign(t.family(f), more);
+    t.deletePerson(b);
+    assert.deepStrictEqual([!!t.family(f), !!t.data.media.M1, t.checkLinks()], [!!Object.keys(more).length, !!more.media, []]);
+    t.deletePerson(a);
+    assert.strictEqual(t.family(f), null, 'with nobody in it, it goes');
+  }
+});
+
+test('deleting a source also deletes its repository, if nothing else needs that', () => {
+  const t = new Tree(), a = t.addSource({ title: 'One', repoName: 'Example Archive' }), b = t.addSource({ title: 'Two', repoName: 'Example Archive' }), c = t.addSource({ title: 'Three', repoName: 'Other Archive' });
+  t.data.repositories.R9 = { id: 'R9', name: 'Never used', address: '', extra: [] };
+  t.repository(t.source(c).repo).extra = ['0 PHON 555 0100'];
+  const names = () => Object.values(t.data.repositories).map(r => r.name).sort();
+  t.deleteSource(a);
+  assert.deepStrictEqual(names(), ['Example Archive', 'Never used', 'Other Archive']);
+  t.deleteSource(b);
+  t.deleteSource(c);
+  assert.deepStrictEqual(names(), ['Never used', 'Other Archive']);
+});
+
+test('editing a source never takes the address off a repository that others use', () => {
+  const make = () => {
+    const t = new Tree(), a = t.addSource({ title: 'One', repoName: 'Dale Library', repoAddress: '4 Dale Road' }), b = t.addSource({ title: 'Two', repoName: 'Mill Archive', repoAddress: '9 Mill Lane' });
+    return { t, a, b, at: (s) => { const r = t.repository(t.source(s).repo); return r && r.name + ', ' + r.address; } };
+  };
+  let { t, a, b, at } = make();
+  // A new source there, with nothing in the address box
+  const c = t.addSource({ title: 'Three', repoName: 'Dale Library', repoAddress: '' });
+  assert.deepStrictEqual([at(a), at(c)], ['Dale Library, 4 Dale Road', 'Dale Library, 4 Dale Road']);
+  // Another name typed over it, with the last one's address still in the box
+  t.updateSource(a, { repoName: 'Mill Archive', repoAddress: '4 Dale Road' });
+  assert.deepStrictEqual([at(a), at(b), at(c)], ['Mill Archive, 9 Mill Lane', 'Mill Archive, 9 Mill Lane', 'Dale Library, 4 Dale Road']);
+  // Changed or cleared on purpose
+  t.updateSource(b, { repoName: 'Mill Archive', repoAddress: '10 Mill Lane' });
+  assert.strictEqual(at(a), 'Mill Archive, 10 Mill Lane');
+  t.updateSource(b, { repoName: 'Mill Archive', repoAddress: '' });
+  assert.strictEqual(at(a), 'Mill Archive, ');
+  t.updateSource(c, { repoName: 'New Archive', repoAddress: '4 Dale Road' });
+  assert.strictEqual(at(c), 'New Archive, 4 Dale Road');
+
+  // Two repositories of the same name: each source stays with its own
+  ({ t, a, b, at } = make());
+  Object.assign(t.repository(t.source(b).repo), { name: 'Dale Library ', address: 'Mill Lane\nElmsworth', extra: ['0 PHON 555 0100'] });
+  const repos = JSON.stringify(t.data.repositories);
+  t.updateSource(b, { title: 'Second', repoName: 'Dale Library', repoAddress: 'Mill LaneElmsworth' });
+  assert.strictEqual(JSON.stringify(t.data.repositories), repos);
+  assert.notStrictEqual(t.source(a).repo, t.source(b).repo);
+});
+
+test('a note whose words are corrected keeps its language and sources, and others that say the same keep their look', () => {
+  const file = ['0 HEAD', '1 GEDC', '2 VERS 7.0', ...['I1', 'I2'].flatMap(id => ['0 @' + id + '@ INDI', '1 NAME Ann /Example/', '1 NOTE Born at hom', '2 LANG fr', '2 TRAN Old words', '3 LANG de', '2 SOUR @S1@', '3 PAGE 12']), '0 @S1@ SOUR', '1 TITL Book', '0 TRLR'].join('\n');
+  const t = new Tree(readTreeFile(file).data), out = () => exportGedcom7(t).replace(/\r\n/g, '\n');
+  const type = (id, now, html, was) => t.updatePerson(id, { notes: [now], noteFormats: { [now]: { html, was } } });
+  type('I1', 'Born at home', '', 'Born at hom');
+  assert.ok(out().includes('1 NOTE Born at home\n2 LANG fr\n2 SOUR @S1@\n3 PAGE 12\n1 ') || out().includes('1 NOTE Born at home\n2 LANG fr\n2 SOUR @S1@\n3 PAGE 12\n0 '), out());
+  assert.ok(out().includes('1 NOTE Born at hom\n2 LANG fr\n2 TRAN Old words\n3 LANG de\n2 SOUR @S1@\n3 PAGE 12\n'), 'the other person still has theirs');
+  type('I2', 'Born at home', '<p>Born at <b>home</b></p>', 'Born at hom');
+  assert.ok(out().includes('2 LANG fr\n2 SOUR @S1@\n3 PAGE 12\n2 TRAN <p>Born at <b>home</b></p>\n3 MIME text/html\n') && !/LANG fr\n2 LANG|PAGE 12\n2 SOUR/.test(out()), 'each once');
+
+  // The same words typed as a new note, or in place of others, leave the formatting alone; taking it off in that note doesn't
+  const c = t.addPerson({ notes: ['Born at home'], noteFormats: { 'Born at home': { html: '', was: '' } } });
+  assert.ok(t.noteLines('Born at home'));
+  type(c, 'Born at home', '', 'Something else');
+  assert.ok(t.noteLines('Born at home'));
+  type(c, 'Born at home', '', 'Born at home');
+  assert.strictEqual(t.noteLines('Born at home'), null);
+  assert.ok(out().includes('1 NOTE Born at home\n2 LANG fr\n2 SOUR @S1@\n3 PAGE 12\n'));
+  // Several notes that were in one box
+  type(c, 'Both', '', ['Born at home', 'Other']);
+  assert.ok(out().includes('1 NOTE Both\n2 LANG fr\n2 SOUR @S1@\n3 PAGE 12\n'));
+});
+
+test('a new record never gets the number of one that is kept as it was, or that the file only points at', () => {
+  const { readTreeFile } = require('../src/js/gedcom7.js');
+  const t = new Tree(readTreeFile('0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @S1@ SUBM\n1 NAME Ann /Example/\n0 @I1@ INDI\n1 NAME Bob /Example/\n1 ASSO @I2@\n2 ROLE GODP\n0 TRLR\n').data);
+  assert.notStrictEqual(t.addSource({ title: 'Register' }), 'S1');
+  assert.notStrictEqual(t.addPerson({ names: [{ type: 'birth', given: 'Cas', surname: 'Example' }] }), 'I2');
 });

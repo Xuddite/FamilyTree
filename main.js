@@ -16,7 +16,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, shell, session, protocol, net
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
-const { decodeText, writeDurably, keepCopy, stamp, photoPath, copyMedia, fileResponse, windowPlace, readSettings, FILE_KINDS } = require('./src/files.js');
+const { decodeText, writeDurably, writeChosen, keepCopy, backupFolderFor, stamp, photoPath, copyMedia, bringMedia, fileResponse, windowPlace, readSettings, mergeSettings, FILE_KINDS } = require('./src/files.js');
 const Settings = require('./src/js/settings.js');
 const { MediaFiles } = require('./src/js/model.js');
 const { spellLanguages, textMenu } = require('./src/spelling.js');
@@ -38,6 +38,12 @@ const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
 /** Returns what went wrong, or ''. That matters for something that was chosen; for recent files it can be ignored. */
 function saveSettings() {
   try {
+    if (settingsUnread) { // never written over before it has been read
+      const r = readSettings(settingsPath(), 1);
+      if (r.unread) throw new Error('The settings file is in use by another program.');
+      settings = mergeSettings(r.settings, settings);
+      settingsUnread = false;
+    }
     fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
     writeDurably(settingsPath(), JSON.stringify(settings, null, 2));
     return '';
@@ -48,6 +54,7 @@ function saveSettings() {
 }
 let settings = { recent: [], prefs: {}, folders: {}, treeColors: {} };
 let settingsProblem = ''; // told once, when the window asks for the settings
+let settingsUnread = false; // the file is there but couldn't be read at start-up
 const prefs = () => Settings.tidy(settings.prefs);
 function rememberFile(file) {
   settings.recent = [file].concat((settings.recent || []).filter(f => f.toLowerCase() !== file.toLowerCase())).slice(0, 10);
@@ -240,7 +247,7 @@ function readTree(file) {
   try {
     const { text, note } = decodeText(fs.readFileSync(file));
     allow(file);
-    rememberFile(file);
+    if (/^\uFEFF?0 HEAD\b/.test(text)) rememberFile(file); // as readTreeFile checks: anything else is refused by the window, and mustn't be opened at the next start
     return { path: file, text, note };
   } catch (e) {
     return { error: 'Could not open ' + file + ': ' + e.message };
@@ -251,14 +258,14 @@ function readTree(file) {
  * put a copy in the second backup folder, e.g. on OneDrive or a USB drive. */
 function writeWithBackup(file, text) {
   const own = path.join(path.dirname(file), BACKUP_FOLDER), keep = prefs().keepBackups;
-  const backup = fs.existsSync(file) ? keepCopy(file, own, keep) : null;
-  writeDurably(file, text);
+  const backup = fs.existsSync(file) ? keepCopy(file, own, keep, true) : null;
+  writeChosen(file, text);
   let backupWarning = null;
   if (settings.backupDir && fileKey(settings.backupDir) === fileKey(own)) {
-    // Both copies would have the same name, so the second would take the place of the first
+    // A second copy beside the first is no use if that folder is lost
     backupWarning = 'Saved, but without a second backup: that folder is already used for your main backups. Choose a different one in File > Settings.';
   } else if (settings.backupDir) {
-    try { keepCopy(file, settings.backupDir, keep); } catch (e) {
+    try { keepCopy(file, path.join(settings.backupDir, backupFolderFor(file)), keep); } catch (e) {
       logError('backup', e.message);
       backupWarning = 'Saved, but the backup to your second backup folder failed: ' + e.message;
     }
@@ -297,6 +304,18 @@ function checkTree(text) {
   if (!/^\uFEFF?0 HEAD\r?\n/.test(text) || !/\n0 TRLR\r?\n?$/.test(text)) throw new Error('The tree could not be saved because the file data was incomplete.');
 }
 
+/** Ask where to save. The name always gets the right ending: with another one, the file couldn't be opened again,
+ * or it might be a file of another kind, such as the tree. Returns the path, or null if cancelled. */
+async function askSaveName(title, defaultPath, filters, right) {
+  const r = await dialog.showSaveDialog(win, { title, defaultPath, filters });
+  if (r.canceled) return null;
+  if (right.test(r.filePath)) return r.filePath;
+  const file = r.filePath + '.' + filters[0].extensions[0];
+  if (!fs.existsSync(file)) return file;
+  const again = await dialog.showMessageBox(win, { title, type: 'warning', message: path.basename(file) + ' already exists.', detail: 'Do you want to replace it?', buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1 });
+  return again.response === 0 ? file : askSaveName(title, defaultPath, filters, right);
+}
+
 function defaultDir() {
   return settings.lastFile ? path.dirname(settings.lastFile) : app.getPath('documents');
 }
@@ -314,23 +333,25 @@ ipcMain.handle('save', (e, file, text) => {
   return { path: file, ...r };
 });
 ipcMain.handle('saveAsDialog', async (e, name, text) => {
-  const r = await dialog.showSaveDialog(win, { title: 'Save family tree', defaultPath: path.join(await startIn('trees', defaultDir()), name), filters: TREE_FILTER });
-  if (r.canceled) return null;
+  const file = await askSaveName('Save family tree', path.join(await startIn('trees', defaultDir()), name), TREE_FILTER, TREE_EXT);
+  if (!file) return null;
   checkTree(text);
-  const saved = writeWithBackup(r.filePath, text);
-  allow(r.filePath);
+  const saved = writeWithBackup(file, text);
+  allow(file);
   // Saved into another folder: bring the photos along, so "media/..." still finds them
-  try {
-    const from = treeFile && path.join(path.dirname(treeFile), 'media'), to = path.join(path.dirname(r.filePath), 'media');
-    if (from && from.toLowerCase() !== to.toLowerCase() && fs.existsSync(from)) {
-      fs.mkdirSync(to, { recursive: true });
-      for (const f of fs.readdirSync(from)) if (!fs.existsSync(path.join(to, f))) fs.copyFileSync(path.join(from, f), path.join(to, f));
-    }
-  } catch (err) { /* the tree is saved; photos can be found again with "Find file…" */ }
-  if (!treeFile || fileKey(treeFile) !== fileKey(r.filePath)) setTreeColor(r.filePath, treeColor(treeFile)); // a copy starts with the same colour
-  treeFile = r.filePath;
-  rememberFile(r.filePath);
-  return { path: r.filePath, ...saved };
+  const old = treeFile, from = old && path.join(path.dirname(old), 'media'), to = path.join(path.dirname(file), 'media');
+  if (from && fileKey(from) !== fileKey(to) && fs.existsSync(from)) {
+    const { failed, clash } = await bringMedia(from, to);
+    const some = (list) => list.slice(0, 3).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
+    if (failed.length) logError('media', 'Not copied to ' + to + ': ' + failed.join(', '));
+    if (clash.length) logError('media', 'Another file with this name is in ' + to + ': ' + clash.join(', '));
+    const parts = [failed.length ? `could not be copied to the new media folder: ${some(failed)}` : '', clash.length ? `were not copied because the new media folder has different files with the same names: ${some(clash)}` : ''].filter(Boolean);
+    if (parts.length) saved.backupWarning = [saved.backupWarning, 'Saved, but some photos and files ' + parts.join('. Others ') + '.'].filter(Boolean).join(' ');
+  }
+  if (!old || fileKey(old) !== fileKey(file)) setTreeColor(file, treeColor(old)); // a copy starts with the same colour
+  treeFile = file;
+  rememberFile(file);
+  return { path: file, ...saved };
 });
 ipcMain.handle('exportDialog', async (e, name, text, kind) => {
   const filters = kind === 'csv' ? [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }] : GED_FILTER;
@@ -344,8 +365,8 @@ ipcMain.handle('exportDialog', async (e, name, text, kind) => {
         detail: 'Exports can leave out people and details, so they can\'t overwrite your tree. Please choose a different name.', buttons: ['OK'] });
       continue;
     }
-    if (TREE_EXT.test(r.filePath) && fs.existsSync(r.filePath)) keepCopy(r.filePath, path.join(path.dirname(r.filePath), BACKUP_FOLDER), prefs().keepBackups);
-    writeDurably(r.filePath, text);
+    if (TREE_EXT.test(r.filePath) && fs.existsSync(r.filePath)) keepCopy(r.filePath, path.join(path.dirname(r.filePath), BACKUP_FOLDER), prefs().keepBackups, true);
+    writeChosen(r.filePath, text);
     return { path: r.filePath };
   }
 });
@@ -359,7 +380,7 @@ ipcMain.handle('printToPDF', async (e, name) => {
   const r = await dialog.showSaveDialog(win, { title: 'Save as PDF', defaultPath: path.join(await startIn('reports', defaultDir()), (name || 'Family tree') + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (r.canceled) return null;
   const pdf = await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } });
-  fs.writeFileSync(r.filePath, pdf);
+  writeChosen(r.filePath, pdf);
   shell.openPath(r.filePath);
   return { path: r.filePath };
 });
@@ -384,24 +405,10 @@ async function withReport(html, fn) {
 ipcMain.handle('saveReport', async (e, name, kind, data, openIt) => {
   if (!Object.prototype.hasOwnProperty.call(REPORTS, kind)) throw new Error('Unknown file format.');
   const [label, ext] = REPORTS[kind], dir = await startIn('reports', defaultDir());
-  let file;
-  for (;;) {
-    const r = await dialog.showSaveDialog(win, { title: 'Save report', defaultPath: path.join(dir, path.basename(String(name)) + '.' + ext), filters: [{ name: label, extensions: [ext] }] });
-    if (r.canceled) return null;
-    file = r.filePath;
-    if (path.extname(file).toLowerCase() === '.' + ext) break;
-    file += '.' + ext; // never over a file of another kind, such as the tree
-    if (!fs.existsSync(file)) break;
-    const again = await dialog.showMessageBox(win, { title: 'Save report', type: 'warning', message: path.basename(file) + ' already exists.', detail: 'Do you want to replace it?', buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1 });
-    if (again.response === 0) break;
-  }
+  const file = await askSaveName('Save report', path.join(dir, path.basename(String(name)) + '.' + ext), [{ name: label, extensions: [ext] }], new RegExp('\\.' + ext + '$', 'i'));
+  if (!file) return null;
   const bytes = kind === 'pdf' ? await withReport(data, (page) => page.printToPDF({ printBackground: true, preferCSSPageSize: true, generateTaggedPDF: true, generateDocumentOutline: true })) : typeof data === 'string' ? data : Buffer.from(data);
-  try { writeDurably(file, bytes); } catch (err) {
-    logError('report', err.message);
-    try { fs.unlinkSync(file + '.saving'); } catch (x) { /* not there */ }
-    if (['EBUSY', 'EPERM', 'EACCES'].includes(err.code)) throw new Error(path.basename(file) + ' is open in another program or can\'t be changed. Close it and try again, or choose another name.');
-    throw err;
-  }
+  try { writeChosen(file, bytes); } catch (err) { logError('report', (err.cause || err).message); throw err; }
   return { path: file, problem: openIt ? await shell.openPath(file) : '' };
 });
 ipcMain.handle('printReport', (e, html, page) => withReport(html, (contents) => new Promise((resolve, reject) => {
@@ -437,7 +444,7 @@ ipcMain.on('saveRecovery', (e, text, info) => {
 });
 ipcMain.on('clearRecovery', () => clearRecovery());
 ipcMain.handle('getRecovery', () => { const info = readRecoveryInfo(); recoveryUndecided = !!info; return info; });
-ipcMain.on('recoveryRestored', () => { recoveryUndecided = false; });
+ipcMain.on('recoveryRestored', () => { recoveryUndecided = false; pendingOpen = null; });
 ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('restoreRecovery', () => {
   const info = readRecoveryInfo();
@@ -446,7 +453,8 @@ ipcMain.handle('restoreRecovery', () => {
     const text = fs.readFileSync(recoveryFiles().tree, 'utf8');
     const p = info.path && fs.existsSync(path.dirname(info.path)) ? info.path : null;
     allow(p);
-    return { text, path: p, newName: info.newName };
+    // notOpened: a file that was double-clicked to start the program. The restored tree is opened instead
+    return { text, path: p, newName: info.newName, notOpened: pendingOpen && !(p && fileKey(p) === fileKey(pendingOpen)) ? path.basename(pendingOpen) : '' };
   } catch (err) { logError('recovery', err.message); return { error: 'The unsaved changes could not be read: ' + err.message }; }
 });
 ipcMain.on('setTitle', (e, t) => { if (win) win.setTitle(t); });
@@ -546,10 +554,12 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
   });
   if (settings.maximized) win.maximize();
-  win.loadFile(path.join(__dirname, 'src', 'index.html'), { query: { theme: prefs().theme, contrast: prefs().contrast } }); // see look.js
+  // The theme is in the page's address (see look.js), but not the standard one: a zoom chosen in an older version is remembered for the plain address
+  const { theme, contrast } = prefs(), plain = theme === Settings.LIST.theme.std && contrast === Settings.LIST.contrast.std;
+  win.loadFile(path.join(__dirname, 'src', 'index.html'), plain ? {} : { query: { theme, contrast } });
   win.once('ready-to-show', () => win.show());
   win.webContents.on('did-finish-load', () => {
-    if (settings.prefs.textSize === undefined) { // zoomed with the View menu before there was a setting for it: keep that
+    if (settings.prefs.textSize === undefined && !settingsUnread) { // zoomed with the View menu before there was a setting for it: keep that
       const now = Math.round(win.webContents.getZoomFactor() * 100);
       if (now === 100 || !Settings.valid('textSize', now)) return;
       settings.prefs.textSize = now;
@@ -611,7 +621,7 @@ if (!app.requestSingleInstanceLock()) {
       if (kind !== 'photo') return fileResponse(p, req.headers.get('range'));
       return net.fetch(pathToFileURL(p).toString());
     });
-    ({ settings, problem: settingsProblem } = readSettings(settingsPath()));
+    ({ settings, problem: settingsProblem, unread: settingsUnread = false } = readSettings(settingsPath()));
     if (settingsProblem) logError('settings', settingsProblem);
     pendingOpen = fileArg(process.argv);
     startSpelling();

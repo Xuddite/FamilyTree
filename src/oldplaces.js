@@ -19,7 +19,8 @@ const COUNTIES = {
     northamptonshire: 'north northamptonshire;west northamptonshire;peterborough', northumberland: 'northumberland;newcastle upon tyne;north tyneside', nottinghamshire: 'nottinghamshire;nottingham',
     rutland: 'rutland', shropshire: 'shropshire;telford and wrekin', salop: 'shropshire;telford and wrekin', somerset: 'somerset;north somerset;bath and north east somerset;bristol',
     staffordshire: 'staffordshire;stoke on trent;dudley;sandwell;walsall;wolverhampton;birmingham', surrey: 'surrey;greater london', sussex: 'east sussex;west sussex;brighton and hove', 'east sussex': 'east sussex;brighton and hove',
-    warwickshire: 'warwickshire;birmingham;coventry;solihull', westmorland: 'cumbria', wiltshire: 'wiltshire;swindon', worcestershire: 'worcestershire;dudley;birmingham',
+    'east riding of yorkshire': 'east riding of yorkshire;kingston upon hull;york;north yorkshire',
+    warwickshire: 'warwickshire;birmingham;coventry;solihull', westmorland: 'cumbria', wiltshire: 'wiltshire;swindon', worcestershire: 'worcestershire;dudley;sandwell;birmingham',
     yorkshire: 'north yorkshire;york;east riding of yorkshire;kingston upon hull;barnsley;bradford;calderdale;doncaster;kirklees;leeds;middlesbrough;redcar and cleveland;rotherham;sheffield;wakefield;oldham;stockton on tees',
     'west riding of yorkshire': 'barnsley;bradford;calderdale;doncaster;kirklees;leeds;north yorkshire;rotherham;sheffield;wakefield;oldham;york', 'north riding of yorkshire': 'north yorkshire;middlesbrough;redcar and cleveland;stockton on tees;york',
     'greater manchester': 'bolton;bury;manchester;oldham;rochdale;salford;stockport;tameside;trafford;wigan', merseyside: 'knowsley;liverpool;saint helens;sefton;wirral', 'west midlands': 'birmingham;coventry;dudley;sandwell;solihull;walsall;wolverhampton',
@@ -46,6 +47,20 @@ const COUNTIES = {
   },
 };
 
+// Usual short ways of writing counties
+const SHORT = { beds: 'bedfordshire', berks: 'berkshire', bucks: 'buckinghamshire', cambs: 'cambridgeshire', derbys: 'derbyshire', glos: 'gloucestershire', hants: 'hampshire', herts: 'hertfordshire', hunts: 'huntingdonshire', lancs: 'lancashire',
+  leics: 'leicestershire', lincs: 'lincolnshire', middx: 'middlesex', northants: 'northamptonshire', notts: 'nottinghamshire', oxon: 'oxfordshire', staffs: 'staffordshire', warks: 'warwickshire', wilts: 'wiltshire', worcs: 'worcestershire', yorks: 'yorkshire' };
+COUNTIES.GB.oxon = 'oxfordshire';
+for (const [short, county] of Object.entries(SHORT)) COUNTIES.GB[short] = COUNTIES.GB[short] || COUNTIES.GB[county];
+
+// Old states and provinces, and the ones of today that cover them. Only for finding places: these are never suggested.
+const REGIONS = {
+  GB: { ulster: 'northern ireland' },
+  DE: { baden: 'baden wurttemberg', wurttemberg: 'baden wurttemberg', westphalia: 'north rhine westphalia', westfalen: 'north rhine westphalia', mecklenburg: 'mecklenburg western pomerania', palatinate: 'rheinland pfalz', pfalz: 'rheinland pfalz' },
+};
+// Districts that the list has in Welsh or Irish, in a list that is otherwise in English
+const ENGLISH = { 'Sir Powys': 'Powys', 'Uíbh Fhailí': 'Offaly', 'An Longfort': 'Longford', 'An Cabhán': 'Cavan' };
+
 // Counties and regions that were made later, and when. Some took the name of something much older, which isn't meant here.
 const CREATED = {
   'greater london': 1965, 'greater manchester': 1974, merseyside: 1974, 'south yorkshire': 1974, 'west yorkshire': 1974, 'north yorkshire': 1974, 'tyne and wear': 1974, 'west midlands': 1974,
@@ -58,6 +73,31 @@ const MAIN = {
   birmingham: 'warwickshire', coventry: 'warwickshire', dudley: 'worcestershire', wolverhampton: 'staffordshire', walsall: 'staffordshire', bristol: 'gloucestershire', peterborough: 'northamptonshire', glasgow: 'lanarkshire', aberdeen: 'aberdeenshire',
   dundee: 'angus', perth: 'perthshire', sheffield: 'yorkshire', cardiff: 'glamorgan', swansea: 'glamorgan', belfast: 'antrim',
 };
+// The same for more towns, by county: those in a district of today that isn't an old county
+const TOWNS = {
+  cumberland: 'carlisle;whitehaven;workington;penrith;maryport;cockermouth;cleator moor;egremont;millom;wigton;keswick;longtown;silloth;aspatria;alston;scotby',
+  westmorland: 'kendal;windermere;appleby in westmorland;ambleside;arnside;milnthorpe;kirkby stephen;kirkby lonsdale',
+  lancashire: 'barrow in furness;ulverston;dalton in furness;grange over sands;askam in furness;coniston;hawkshead;cartmel;widnes;ashton under lyne;droylsden;denton;stretford;urmston;chadderton;royton;failsworth;culcheth',
+  yorkshire: 'saddleworth;uppermill;stocksbridge;thornaby on tees;yarm', durham: 'billingham;eaglescliffe;stockton on tees',
+  cheshire: 'runcorn;hyde;stalybridge;dukinfield;sale;altrincham;bowdon;timperley;cheadle hulme;hazel grove;bramhall;bredbury;marple;lymm', worcestershire: 'halesowen;stourbridge;oldbury',
+  staffordshire: 'brierley hill;kingswinford;west bromwich;smethwick;tipton;wednesbury', warwickshire: 'sutton coldfield',
+  bedfordshire: 'dunstable;leighton buzzard;ampthill;biggleswade;flitwick;sandy;shefford;stotfold;arlesey;cranfield;potton;toddington;woburn', berkshire: 'abingdon;didcot;wantage;wallingford;faringdon',
+  buckinghamshire: 'slough;colnbrook', hampshire: 'bournemouth;christchurch', dorset: 'poole;wimborne minster', denbighshire: 'wrexham;ruabon;chirk;coedpoeth;gresford;rossett;colwyn bay;abergele;llanrwst',
+  caernarfonshire: 'llandudno;conwy;llanfairfechan;penmaenmawr;deganwy;bangor;caernarfon;bethesda;pwllheli;porthmadog', merionethshire: 'dolgellau;barmouth;bala;blaenau ffestiniog',
+  montgomeryshire: 'newtown;welshpool;llanidloes;machynlleth', brecknockshire: 'brecon;builth wells;crickhowell;hay on wye;brynmawr', radnorshire: 'llandrindod wells;knighton;presteigne;rhayader',
+  monmouthshire: 'ebbw vale;tredegar;abertillery;blackwood;risca;newbridge;abercarn;bedwas;rhymney', glamorgan: 'caerphilly;gelligaer;bargoed;merthyr tydfil;treharris',
+  argyll: 'oban;campbeltown;dunoon;inveraray;tobermory;lochgilphead', bute: 'rothesay;brodick', dunbartonshire: 'helensburgh;cardross;bearsden;kirkintilloch;cumbernauld',
+  dumfriesshire: 'dumfries;annan;lockerbie;moffat;langholm;sanquhar;gretna', kirkcudbrightshire: 'castle douglas;dalbeattie;kirkcudbright', wigtownshire: 'stranraer;newton stewart;whithorn',
+  stirlingshire: 'falkirk;grangemouth;larbert;denny;stirling;bannockburn;bridge of allan;lennoxtown;kilsyth', perthshire: 'dunblane;callander;crieff;auchterarder;pitlochry;blairgowrie and rattray;coupar angus',
+  'inverness shire': 'inverness;fort william;portree;kingussie;aviemore', nairnshire: 'nairn', caithness: 'thurso;wick', 'ross and cromarty': 'dingwall;invergordon;alness;ullapool;stornoway',
+  sutherland: 'dornoch;golspie', ayrshire: 'irvine;kilwinning;saltcoats;ardrossan;largs;stevenston;kilbirnie;beith;dalry', lanarkshire: 'motherwell;airdrie;coatbridge;wishaw;bellshill;shotts',
+  roxburghshire: 'hawick;jedburgh;kelso;melrose', selkirkshire: 'galashiels;selkirk', peeblesshire: 'peebles;innerleithen', berwickshire: 'duns;eyemouth;coldstream;lauder', banffshire: 'buckie;keith',
+  tyrone: 'omagh;dungannon;cookstown;coalisland;strabane;castlederg;sion mills;dromore',
+  down: 'dromore;newry;downpatrick;newcastle;warrenpoint;kilkeel;ballynahinch;castlewellan;dundonald;carryduff;moira;hillsborough;banbridge;rathfriland', fermanagh: 'enniskillen;lisnaskea',
+  londonderry: 'coleraine;limavady;portstewart;magherafelt;maghera;dungiven;derry', antrim: 'lisburn;ballymoney;portrush;ballycastle', armagh: 'craigavon;portadown;lurgan;armagh;keady;tandragee',
+  'west lothian': 'boness',
+};
+for (const [county, towns] of Object.entries(TOWNS)) for (const t of list(towns)) MAIN[t] = MAIN[t] ? MAIN[t] + ';' + county : county; // Dromore is in two
 
 // Countries and colonies, and where they were: whole countries, or parts of one ("CA.08")
 const COUNTRIES = {
@@ -71,12 +111,18 @@ const COUNTRIES = {
   'van diemens land': 'AU.06', 'british north america': 'CA',
 };
 
-// Countries that once had more land than today, by code: where else a place "in" them may be. The county check doesn't doubt those.
+// Countries and states that once had more land than today, by code: where else a place "in" them may be. The county check doesn't doubt those.
 const LARGER = {
   AT: 'HU;CZ;SK;SI;HR;BA;PL;UA;RO;IT;RS', HU: 'AT;SK;SI;HR;PL;UA;RO;RS', DE: 'PL;FR;RU;LT;DK;BE;CZ;AT', PL: 'UA;BY;LT;LV;DE;RU', RU: 'UA;BY;PL;LT;LV;EE;FI;MD;GE;AM;AZ;KZ;UZ;KG;TJ;TM;US', TR: 'GR;BG;MK;AL;SY;LB;IL;PS;JO;IQ;CY;RS;BA;RO;XK;ME',
   RO: 'MD;UA;BG', DK: 'DE;IS;NO;GL;FO;SE', SE: 'FI;NO;EE;LV;DE', NO: 'SE', FI: 'RU', IT: 'HR;SI;FR;GR', FR: 'IT;DE;DZ;CA;BE', NL: 'BE;ID;SR', BE: 'NL;DE;CD', ES: 'MX;CU;PH;PR;US', MX: 'US', CZ: 'SK;UA;PL', SK: 'CZ;UA;HU', GR: 'TR', LT: 'PL;BY;RU',
+  'US.VA': 'US.WV;US.KY', 'US.MA': 'US.ME', 'US.NC': 'US.TN', 'US.GA': 'US.AL;US.MS', 'AU.02': 'AU.07;AU.04', // states: Victoria and Queensland were in New South Wales
   RS: 'HR;SI;BA;MK;ME;XK', IN: 'PK;BD;MM', PK: 'BD', CN: 'TW;HK;MO;MN', JP: 'KR;KP;TW;RU', IE: 'GB', GB: 'IE', ZA: 'NA', MY: 'SG', US: 'PH',
 };
+
+// Those of them that find looks through too, for a large town (see once in places.js). Not those with land overseas, where names are often the same.
+const EMPIRES = ['RU', 'DE', 'AT', 'HU', 'PL', 'RO', 'TR'];
+// Countries of the list that are also written as part of another
+const TERRITORIES = { US: 'PR;VI;GU;MP' };
 
 // Usual ways of writing countries that the list doesn't have
 const ALSO = { usa: 'US', 'u s a': 'US', us: 'US', america: 'US', uk: 'GB', 'u k': 'GB', 'great britain': 'GB', britain: 'GB', england: 'GB.ENG', scotland: 'GB.SCT', wales: 'GB.WLS', 'northern ireland': 'GB.NIR', 'republic of south africa': 'ZA' };
@@ -85,4 +131,4 @@ const ALSO = { usa: 'US', 'u s a': 'US', us: 'US', america: 'US', uk: 'GB', 'u k
 const RENAMED = { 'CA.08': { 'port arthur': 'thunder bay', 'fort william': 'thunder bay', berlin: 'kitchener', bytown: 'ottawa' } };
 
 const split = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, list(v)]));
-module.exports = { COUNTIES: Object.fromEntries(Object.entries(COUNTIES).map(([cc, o]) => [cc, split(o)])), CREATED, MAIN, COUNTRIES: split(COUNTRIES), ALSO: split(ALSO), LARGER: split(LARGER), RENAMED };
+module.exports = { COUNTIES: Object.fromEntries(Object.entries(COUNTIES).map(([cc, o]) => [cc, split(o)])), CREATED, REGIONS: Object.fromEntries(Object.entries(REGIONS).map(([cc, o]) => [cc, split(o)])), ENGLISH, SHORT, EMPIRES, TERRITORIES: split(TERRITORIES), MAIN: split(MAIN), COUNTRIES: split(COUNTRIES), ALSO: split(ALSO), LARGER: split(LARGER), RENAMED };

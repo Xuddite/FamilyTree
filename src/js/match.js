@@ -80,9 +80,10 @@
     if (a.year == null || b.year == null) return { points: 0 };
     const full = (d) => d.kind === 'simple' && !d.qual && d.d1.day && d.d1.month, vague = (d) => d.kind !== 'simple' || !!d.qual;
     if (full(a) && full(b) && a.sortKey === b.sortKey) return { points: 1, say: 'on the same day' };
-    const apart = Math.abs(a.year - b.year);
+    const apart = Math.abs(a.year - b.year), [early, late] = a.year < b.year ? [a, b] : [b, a];
     if (/^(BEF|AFT)$/.test(a.qual + b.qual) || a.kind === 'period' || b.kind === 'period') return apart > 40 ? null : { points: 0 };
-    if (apart > (vague(a) || vague(b) ? 10 : 2)) return null;
+    // Two dates that are both uncertain can be further apart if one is only "before" or "after" (but not before one year and after a later one)
+    if (apart > (vague(a) || vague(b) ? 10 : 2)) return apart <= 40 && [a.qual, b.qual].some(q => q === 'BEF' || q === 'AFT') && !(early.qual === 'BEF' && late.qual === 'AFT') ? { points: 0 } : null;
     if (apart === 0) return full(a) && full(b) && x.type === y.type ? { points: 0.2, say: 'in the same year' } : { points: 0.6, say: 'in the same year' };
     return { points: vague(a) || vague(b) ? 0.3 : 0.1, say: 'at about the same time' };
   }

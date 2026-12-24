@@ -33,8 +33,9 @@
   const BUTTONS = [['bold', 'B', 'Bold (Ctrl+B)', 'b'], ['italic', 'I', 'Italic (Ctrl+I)', 'i'], ['insertUnorderedList', '•', 'Bulleted list (Ctrl+Shift+8)', 'ul'], ['insertOrderedList', '1.', 'Numbered list (Ctrl+Shift+7)', 'ol']];
 
   /**
-   * A box for typing a note. text: what it has now (its formatting is looked up in the tree); opts: { placeholder, label, rows, oninput, typed, lines }
+   * A box for typing a note. text: what it has now (its formatting is looked up in the tree); opts: { placeholder, label, rows, oninput, typed, lines, was }
    * lines: its formatting, if it is several notes put together. typed: what was typed in an earlier box, from typed(), to go on with.
+   * was: the notes it is made from, if that isn't just `text`: what is known about them (language, sources) goes on with the new text.
    * text(): as plain text; formats(): what to give Tree.setNoteFormats, empty if nothing was changed; set(text): put another note in it.
    */
   function noteBox(tree, text, opts) {
@@ -67,6 +68,13 @@
       if (cmd) { e.preventDefault(); e.stopPropagation(); run(cmd); } // (outside a note, Ctrl+B is for the Names sidebar)
       else if (e.key.toLowerCase() === 'u') e.preventDefault();
     });
+    // Shift+Enter in a list starts a new item, as Enter does: an item is one line
+    area.addEventListener('beforeinput', (e) => {
+      if (e.inputType !== 'insertLineBreak' || !['insertUnorderedList', 'insertOrderedList'].some(c => document.queryCommandState(c))) return;
+      e.preventDefault();
+      command('insertParagraph');
+      read();
+    });
     // Only the text, bold, italics and lists of what is pasted or dropped are kept
     const insert = (data) => {
       const html = data.getData('text/html'), plain = data.getData('text/plain'), lines = html ? R.fromHtml(html) : R.fromText(plain);
@@ -88,7 +96,7 @@
     const changed = () => !same(now, first);
     return { el, area, focus: () => area.focus(),
       text: () => (changed() ? R.toText(now) : was.trim()),
-      formats: () => (changed() && now.length ? { [R.toText(now)]: R.isPlain(now) ? '' : R.toHtml(now) } : {}),
+      formats: () => (changed() && now.length ? { [R.toText(now)]: { html: R.isPlain(now) ? '' : R.toHtml(now), was: opts.was || was } } : {}),
       typed: () => now, changed,
       set: (other) => { now = linesOf(tree, other || ''); show(); } };
   }

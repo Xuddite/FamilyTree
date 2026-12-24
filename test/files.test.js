@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { copyMedia, decodeText, fileResponse, keepCopy, photoPath, readSettings, windowPlace, writeDurably } = require('../src/files.js');
+const { backupFolderFor, bringMedia, copyMedia, decodeText, fileResponse, keepCopy, mergeSettings, photoPath, readSettings, windowPlace, writeChosen, writeDurably } = require('../src/files.js');
 const Settings = require('../src/js/settings.js');
 const { Tree } = require('../src/js/model.js');
 const { readTreeFile } = require('../src/js/gedcom7.js');
@@ -41,6 +41,59 @@ test('trees with similar names keep their own backups', (t) => {
   const copy = keepCopy(file, backups, 2);
   assert.deepStrictEqual(fs.readdirSync(backups).sort(), [...others, old[2], path.basename(copy)].sort());
   assert.strictEqual(fs.readFileSync(copy, 'utf8'), 'new');
+});
+
+test('two saves in one second keep the backup of the version before the first', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2020, 0, 2, 10, 0, 0) });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-')), file = path.join(dir, 'Example.ged'), own = path.join(dir, 'own'), second = path.join(dir, 'second');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(file, 'one');
+  for (const next of ['two', 'three']) { keepCopy(file, own, 10, true); writeDurably(file, next); keepCopy(file, second, 10); }
+  const all = (d) => fs.readdirSync(d).map(f => fs.readFileSync(path.join(d, f), 'utf8'));
+  assert.deepStrictEqual([all(own), all(second)], [['one'], ['three']], 'the second folder has the version just saved');
+});
+
+test('trees with the same file name have their own folders for second backups', () => {
+  const a = backupFolderFor(path.resolve('/trees/north/Family.ged')), b = backupFolderFor(path.resolve('/trees/south/Family.ged'));
+  assert.match(a, /^Family \(north\) [0-9a-f]{8}$/);
+  assert.match(b, /^Family \(south\) /);
+  assert.notStrictEqual(a, backupFolderFor(path.resolve('/other/north/Family.ged')));
+  if (process.platform === 'win32') assert.strictEqual(backupFolderFor('C:\\Trees\\A.ged').slice(-8), backupFolderFor('c:\\trees\\a.GED').slice(-8));
+  assert.match(backupFolderFor(path.resolve('/Family.ged')), /^Family [0-9a-f]{8}$/);
+});
+
+test('a file that can\'t be written says so plainly, stays as it was and leaves nothing behind', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-')), file = path.join(dir, 'a.ged');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(file, 'old');
+  for (const code of ['EPERM', 'ENOSPC']) {
+    const m = t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error(code + ': no'), { code }); });
+    assert.throws(() => writeDurably(file, 'new'), { code });
+    assert.throws(() => writeChosen(file, 'new'), code === 'EPERM' ? /^Error: a\.ged is open in another program/ : { code });
+    m.mock.restore();
+    assert.deepStrictEqual([fs.readdirSync(dir), fs.readFileSync(file, 'utf8')], [['a.ged'], 'old']);
+  }
+  // It can't even be read, for the backup made first
+  const m = t.mock.method(fs, 'openSync', () => { throw Object.assign(new Error('EBUSY: no'), { code: 'EBUSY' }); });
+  assert.throws(() => keepCopy(file, path.join(dir, 'own'), 10, true), /^Error: a\.ged is open in another program/);
+  m.mock.restore();
+  assert.deepStrictEqual(fs.readdirSync(dir), ['a.ged']);
+});
+
+test('photos are brought along to a new folder: all of them, and it says which were not', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-')), from = path.join(dir, 'media'), to = path.join(dir, 'new', 'media');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const put = (f, data) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); };
+  for (const f of ['a.png', 'bad.png', 'dup.png', 'same.png', 'sub/in.png', 'z.png', 'notes.xyz']) put(path.join(from, f), f);
+  put(path.join(to, 'dup.png'), 'another'); put(path.join(to, 'same.png'), 'same.png'); put(path.join(to, 'notes.xyz'), 'another');
+  const copy = fs.copyFileSync, m = t.mock.method(fs, 'copyFileSync', (a, b) => { if (a.endsWith('bad.png')) throw new Error('no'); return copy(a, b); });
+  assert.deepStrictEqual(await bringMedia(from, to), { failed: ['bad.png'], clash: ['dup.png'] });
+  m.mock.restore();
+  assert.deepStrictEqual(fs.readdirSync(to).sort(), ['a.png', 'dup.png', 'notes.xyz', 'same.png', 'sub', 'z.png']);
+  assert.deepStrictEqual([fs.readFileSync(path.join(to, 'dup.png'), 'utf8'), fs.readFileSync(path.join(to, 'sub', 'in.png'), 'utf8')], ['another', 'sub/in.png']);
+  // Saved inside the old media folder: copied once, not for ever
+  assert.deepStrictEqual(await bringMedia(from, path.join(from, 'media')), { failed: [], clash: [] });
+  assert.ok(fs.existsSync(path.join(from, 'media', 'sub', 'in.png')) && !fs.existsSync(path.join(from, 'media', 'media')));
 });
 
 test('photos on another computer are not opened, unless the tree is kept there', { skip: process.platform !== 'win32' }, () => {
@@ -116,6 +169,24 @@ test('settings: none yet, as saved, and damaged', () => {
       fs.rmSync(path.join(dir, kept[0]));
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('settings that can\'t be read for a moment are not lost', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-settings-')), file = path.join(dir, 'settings.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(file, JSON.stringify({ recent: ['a.ged', 'b.ged'], backupDir: 'E:\\Copies', prefs: { theme: 'blue', capitals: true } }));
+  const read = fs.readFileSync;
+  let fails = 2;
+  t.mock.method(fs, 'readFileSync', (...a) => { if (fails-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return read(...a); });
+  assert.strictEqual(readSettings(file).settings.prefs.theme, 'blue');
+  fails = 1;
+  const r = readSettings(file, 1);
+  assert.deepStrictEqual([r.unread, /Defaults will be used for now/.test(r.problem)], [true, true]);
+  // Read later: what was changed meanwhile goes on top
+  Object.assign(r.settings, { recent: ['c.ged', 'B.ged'], lastFile: 'c.ged' });
+  r.settings.prefs.capitals = false;
+  assert.deepStrictEqual(mergeSettings(readSettings(file, 1).settings, r.settings),
+    { recent: ['c.ged', 'B.ged', 'a.ged'], lastFile: 'c.ged', backupDir: 'E:\\Copies', prefs: { theme: 'blue', capitals: false }, folders: {}, treeColors: {} });
 });
 
 test('settings: only values that are allowed are used', () => {

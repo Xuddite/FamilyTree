@@ -172,3 +172,20 @@ test('the words found are marked, wherever they are in a long text', () => {
   assert.ok(long.length < 70);
   assert.strictEqual(show('word '.repeat(100) + 'needle', 'needle', 40).slice(-8), '[needle]');
 });
+
+test('last changed goes by the day where the computer is', () => {
+  const zone = process.env.TZ, t = new Tree(), id = t.addPerson({ names: [{ type: 'birth', given: 'Ann', surname: 'Example' }] });
+  const on = (changed, day) => { t.person(id).changed = changed; return find(t, [cond('changed', 'in', day)]).length === 1; };
+  try {
+    process.env.TZ = 'America/Vancouver';
+    assert.deepStrictEqual([on('2026-07-11T04:15:00Z', '10 JUL 2026'), on('2026-07-11T04:15:00Z', '11 JUL 2026')], [true, false]);
+    assert.ok(on('2026-07-11T00:00:00Z', '11 JUL 2026'), 'a file that gave no time');
+    assert.deepStrictEqual([on('', '11 JUL 2026'), find(t, [cond('changed', 'blank')]).length], [false, 1]);
+  } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
+});
+
+test('"Any name" also finds a name the way it is shown, with the surname first', () => {
+  const t = new Tree();
+  const id = t.addPerson({ names: [{ type: 'birth', given: '예시', surname: '가', surnameFirst: true }] });
+  for (const [op, value] of [['contains', '가예시'], ['is', '가예시'], ['contains', '예시 가']]) assert.deepStrictEqual(find(t, [cond('name', op, value)]), [id], op + ' ' + value);
+});

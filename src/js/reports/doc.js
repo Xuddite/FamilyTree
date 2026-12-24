@@ -36,21 +36,23 @@
   /** Something the person has to be told instead of being given a report */
   function sorry(text) { return Object.assign(new Error(text), { forUser: true }); }
 
-  /** The tree as a report may show it: without details of living people, or anything marked private. The real tree isn't changed. */
+  /** The tree as a report may show it: without details of living people, or anything marked private. The real tree isn't changed.
+   * dead, on a copy without private parts: the ids of those who aren't living. Their death may be one of the things left out. */
   function treeFor(tree, { hideLiving, excludePrivate }) {
     let t = hideLiving ? tree.privatizedCopy() : tree;
     if (!excludePrivate) return t;
     t = t.withoutPrivateParts();
+    const withDead = (copy) => (copy === tree ? copy : Object.assign(copy, { dead: new Set(copy.personIds().filter(id => !tree.isLiving(id))) }));
     const hidden = new Set(t.people().filter(p => p.private).map(p => p.id));
-    if (!hidden.size) return t;
+    if (!hidden.size) return withDead(t);
     const data = JSON.parse(JSON.stringify(t.data));
     for (const id of hidden) delete data.people[id];
     for (const f of Object.values(data.families)) {
-      if (hidden.has(f.husband) || hidden.has(f.wife)) Object.assign(f, { events: [], notes: [], citations: [] }); // as in an export
+      if (hidden.has(f.husband) || hidden.has(f.wife)) Object.assign(f, { events: [], notes: [], citations: [], notMarried: false }); // as in an export
       for (const slot of ['husband', 'wife']) if (hidden.has(f[slot])) f[slot] = null;
       f.children = f.children.filter(id => !hidden.has(id));
     }
-    return new Tree(data);
+    return withDead(new Tree(data));
   }
 
   // ---------- runs ----------

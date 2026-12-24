@@ -125,6 +125,12 @@ body:not(.no-side) #quickfind-wrap { display: none; } /* the list at the side ha
 .dropdown .sep { height: 1px; background: var(--line); margin: 4px 2px; }
 .dropdown .item.danger { color: var(--warn); }
 
+/* A small window with everything made larger: only the icons, and the tabs can be scrolled */
+@media (max-width: 700px) {
+  #topbar .tb { font-size: 0; gap: 0; } #topbar .tb .ico { font-size: 1.05rem; }
+  #tabs { overflow-x: auto; scrollbar-width: thin; } #tabs .tab, #tabs .names { flex: none; }
+}
+
 /* The open tree's own colour, along the top of the window */
 body.tree-color #topbar { padding-top: 13px; background: linear-gradient(var(--tree-color) 7px, #fff 7px, #fff 8px, var(--bar) 8px); }
 
@@ -161,8 +167,8 @@ body.side-left .sb-grip { left: auto; right: 0; }
 #sb-search:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 .sb-head, .sb-row { display: grid; grid-template-columns: minmax(0, 1fr) 3em 3em; gap: 4px; padding: 3px 6px 3px 8px; font-size: .92em; }
 .sb-head { color: var(--head-ink); font-weight: 600; border-bottom: 1px solid var(--line); padding-right: 21px; } /* in line with the rows beside their scroll bar */
-.sb-list { flex: 1; min-height: 0; overflow-y: scroll; background: var(--panel); }
-.sb-row { cursor: pointer; border-bottom: 1px solid var(--line-soft); content-visibility: auto; contain-intrinsic-size: auto 26px; }
+.sb-list { flex: 1; min-height: 5em; overflow-y: scroll; background: var(--panel); }
+.sb-row { cursor: pointer; border-bottom: 1px solid var(--line-soft); content-visibility: auto; contain-intrinsic-size: auto 18px; } /* without its padding and border */
 .sb-row span:not(.nm) { white-space: nowrap; }
 .sb-row > span:not(.nm) { color: var(--muted); }
 .sb-row .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -171,9 +177,9 @@ body.side-left .sb-grip { left: auto; right: 0; }
 .sb-row.sel { background: var(--sel); font-weight: 600; }
 .sb-row:focus-visible { outline-offset: -2px; }
 .sb-empty { color: var(--muted); padding: 12px 10px; font-size: .92em; }
-.sb-sum { flex: none; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
-.sb-sum.open { flex: 0 0 36%; }
-.sb-day.open { flex: 0 0 auto; max-height: 24%; } /* only as tall as it needs */
+.sb-sum { flex: none; display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-top: 1px solid var(--line); }
+.sb-sum.open { flex: 0 1 36%; } /* less in a low window, so the list keeps a few rows */
+.sb-day.open { flex: 0 1 auto; max-height: 24%; } /* only as tall as it needs */
 .sb-sum-head { flex: none; display: flex; justify-content: space-between; width: 100%; border: 0; background: none; padding: 5px 12px 5px 8px; font-size: .92em; font-weight: 600; color: var(--head-ink); cursor: pointer; }
 .sb-sum-head:hover { color: var(--accent); }
 .sb-sum-head:focus-visible { outline-offset: -2px; }
@@ -229,6 +235,7 @@ table.facts td .place { color: var(--muted); }
 .fam-info .card { height: 192px; display: flex; flex-direction: column; } /* always the same height, so nothing below it moves */
 .fam-facts { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; align-items: start; margin-top: 4px; }
 .fam-facts table.facts { justify-self: start; }
+@media (max-width: 700px) { .fam-facts { grid-template-columns: minmax(0, 1fr); gap: 0; } } /* no room for two side by side */
 .card .card-tools { margin-top: 6px; display: flex; gap: 6px; }
 .card-photo ~ .name, .card-photo ~ .fam-facts { margin-right: 66px; }
 .fam-top { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); align-items: center; margin-top: 16px; }

@@ -38,7 +38,7 @@
   const Dates = isNode ? require('./dates.js') : root.FT.Dates;
   const G = isNode ? require('./gedcom-import.js') : root.FT.Gedcom;
   const RichText = isNode ? require('./richtext.js') : root.FT.RichText;
-  const { parseLines, nodeToLines, child, childVal, idFromXref } = G;
+  const { parseLines, nodeToLines, child, childVal, idFromXref, inlineSharedNotes } = G;
 
   const EXT_BASE = 'https://familytree.invalid/gedcom7/';
   const EXT = { _TITLE: 'tree-title', _HOME: 'home-person', _BOOKMARK: 'bookmark', _CREATED: 'tree-created', _TAG: 'tag', _TYPE: 'source-type', _OTHER: 'source-other', _REFN: 'citation-number', _QUAY: 'source-quality' };
@@ -184,7 +184,9 @@
     const t = ev.type;
     const value = (ev.value || '').trim();
     const date = ev.date ? Dates.toGed7(ev.date) : null;
-    const happened = !date && !ev.datePhrase && !ev.place && !ev.unsure && !M.isNotMarriedMarker(ev); // a date or place says so by itself
+    // (a place can have map coordinates and no name, and a date only a time)
+    const hasDate = date || ev.datePhrase || (ev.dateExtra || []).length, hasPlace = ev.place || (ev.placeExtra || []).length;
+    const happened = !hasDate && !hasPlace && !ev.unsure && !M.isNotMarriedMarker(ev); // a date or place says so by itself
     if (t === 'EVEN' || t === 'FACT') {
       out.push(...lines(1, t, value));
       out.push(...lines(2, 'TYPE', (ev.kind || '').trim() || M.EVENT_LABELS[t]));
@@ -204,7 +206,7 @@
       out.push(...lines(1, 'EVEN', value));
       out.push(...lines(2, 'TYPE', M.EVENT_LABELS[t] || t));
     }
-    if (date || ev.datePhrase) {
+    if (hasDate) {
       const phrase = ev.datePhrase || (date && date.phrase) || '';
       out.push(...lines(2, 'DATE', date ? date.date : ''));
       if (phrase) out.push(...lines(3, 'PHRASE', phrase));
@@ -217,7 +219,7 @@
       out.push(...rawLines(ev.sortExtra, 3, known));
     }
     out.push(...restriction(2, ev));
-    if (ev.place) { out.push(...lines(2, 'PLAC', ev.place)); out.push(...rawLines(ev.placeExtra, 3, known)); }
+    if (hasPlace) { out.push(...lines(2, 'PLAC', ev.place)); out.push(...rawLines(ev.placeExtra, 3, known)); }
     if (ev.cause) out.push(...lines(2, 'CAUS', ev.cause));
     if (ev.note) out.push(...noteLines(2, ev.note));
     out.push(...citationLines(2, ev, known, noteLines));
@@ -265,7 +267,7 @@
     }
     return LANGUAGES[name.trim().toLowerCase()] || null;
   }
-  const ROLES = { child: 'CHIL', clergy: 'CLERGY', father: 'FATH', friend: 'FRIEND', godparent: 'GODP', godfather: 'GODP', godmother: 'GODP', husband: 'HUSB', mother: 'MOTH',
+  const ROLES = { child: 'CHIL', clergy: 'CLERGY', father: 'FATH', friend: 'FRIEND', godparent: 'GODP', godfather: 'GODP', godmother: 'GODP', husband: 'HUSB', mother: 'MOTH', 'multiple birth': 'MULTIPLE',
     neighbour: 'NGHBR', neighbor: 'NGHBR', officiator: 'OFFICIATOR', parent: 'PARENT', spouse: 'SPOU', wife: 'WIFE', witness: 'WITN' };
   const isAge = (v) => /^([<>] )?(?=\d)(\d+y ?)?(\d+m ?)?(\d+w ?)?(\d+d)?$/.test(v) && !/ $|[a-z]\d/.test(v);
   const AGE_WORDS = { child: '< 8y', infant: '< 1y', stillborn: '0y' };
@@ -319,6 +321,7 @@
         if (!/^[<>\d\s]+[a-z\d\s]*$/i.test(v) || !age7(v)) out.push(`${at + 1} PHRASE ${v}`);
       } else if (tag === 'LANG' && !/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(v)) put('LANG', languageTag(v) || v);
       else if (tag === 'RESN') put('RESN', v.toUpperCase());
+      else if (tag === 'STAT' && parent === 'FAMC') put('STAT', v.toUpperCase()); // proven, disproven or challenged
       else if (tag === 'STAT' && /^(DNS\/CAN|PRE-1970)$/.test(v)) put('STAT', v.replace(/[/-]/, '_'));
       else put(tag, renamed.get(v) || v);
     }
@@ -340,11 +343,12 @@
   function exportGedcom7(tree, opts) {
     opts = Object.assign({ excludePrivate: false }, opts || {});
     if (opts.excludePrivate) tree = tree.withoutPrivateParts();
+    const whole = tree.data, skip = new Set(opts.excludePrivate ? Object.values(whole.people).filter(p => p.private).map(p => p.id) : []);
+    if (skip.size) tree = new M.Tree(G.leaveOut(whole, skip));
     const d = tree.data;
     // Our tags, renamed where lines kept from another program use the same name
     const theirs = new Set([...JSON.stringify(d).matchAll(/"\d+ (?:@[^@ ]+@ )?(_[A-Z0-9_]+)(?=[ "])/g)].map(m => m[1]).concat((d.meta.schema || []).map(l => l.split(' ')[0])));
     own = Object.fromEntries(Object.keys(EXT).map(t => { let n = t; while (theirs.has(n)) n = '_FT' + n; return [t, n]; }));
-    const skip = new Set(opts.excludePrivate ? Object.values(d.people).filter(p => p.private).map(p => p.id) : []);
     // A family with nobody left in it goes too
     const famIds = tree.familyIds().filter(id => { const f = d.families[id], all = [f.husband, f.wife, ...f.children].filter(Boolean); return !skip.size || !all.length || !all.every(x => skip.has(x)); });
     const known = new Set();
@@ -354,7 +358,7 @@
     // Sources that are only about people left out go with them
     const shared = (id) => M.sharedFamily(d.families[id], skip);
     const src = { sources: Object.assign({}, d.sources), repositories: Object.assign({}, d.repositories) };
-    if (skip.size) M.dropSources(src, M.sourcesOnlyFor(d, [...Object.values(d.people).filter(p => !skip.has(p.id)), ...famIds.map(shared)]));
+    if (skip.size) M.dropSources(src, M.sourcesOnlyFor(whole, [...Object.values(d.people).filter(p => !skip.has(p.id)), ...famIds.map(shared)]));
     for (const id of [...Object.keys(src.sources), ...Object.keys(src.repositories)]) known.add(ptr(id));
     const mediaLinks = (owner) => (owner.media || []).filter(l => d.media[l.id]).flatMap(l => [`1 OBJE ${ptr(l.id)}`, ...rawLines(l.extra, 2, known)]);
     for (const l of d.meta.gedcomExtra || []) { const m = /^0 (@[^@ ]+@) /.exec(l); if (m) known.add(m[1]); }
@@ -531,29 +535,6 @@
     return pieces();
   }
 
-  /** Put each shared note where it is used, with its language, translations and sources: notes are kept with the
-   * person or event they are about. Returns { shared: how many were used in several places, unused: the records nobody uses }. */
-  function inlineSharedNotes(roots) {
-    const notes = new Map(), uses = new Map();
-    for (const r of roots) if ((r.tag === 'SNOTE' || r.tag === 'NOTE') && r.xref) notes.set(r.xref, r);
-    const move = (n, by) => Object.assign({}, n, { level: n.level + by, children: n.children.map(c => move(c, by)) });
-    const walk = (n, inside) => {
-      for (const c of n.children) {
-        const x = c.value.trim(), r = (c.tag === 'NOTE' || c.tag === 'SNOTE') && notes.get(x);
-        if (!r) { walk(c, inside); continue; }
-        uses.set(x, (uses.get(x) || 0) + 1);
-        c.tag = 'NOTE'; c.value = r.value;
-        // (a note whose source has that same note under it would go on for ever)
-        c.children = inside.includes(x) ? [] : r.children.filter(k => ['MIME', 'LANG', 'TRAN', 'SOUR'].includes(k.tag)).map(k => move(k, c.level));
-        walk(c, inside.concat(x));
-      }
-    };
-    for (const r of roots) if (notes.get(r.xref) !== r) walk(r, []);
-    const unused = [...notes.values()].filter(r => !uses.has(r.xref));
-    for (const r of unused) walk(r, [r.xref]);
-    return { shared: [...uses.values()].filter(n => n > 1).length, unused };
-  }
-
   /** A note written as HTML becomes its plain text, with the HTML as a translation of it (see Tree.noteLines). GEDCOM 7 gives both the
    * same meaning, and this way the text can be searched and edited. Nothing under another program's own tags is changed. */
   function plainNotes(node) {
@@ -573,6 +554,7 @@
   function importGedcom7(text, opts) {
     opts = opts || {};
     const roots = parseLines(text);
+    const renumbered = G.numberRecords(roots, text);
     const sharedNotes = inlineSharedNotes(roots);
     roots.forEach(plainNotes);
     const from = child(roots.find(r => r.tag === 'HEAD') || { children: [] }, 'SOUR') || { value: '', children: [] };
@@ -580,6 +562,7 @@
     // lost: what the person should know can't be kept as it was
     const report = { people: 0, families: 0, notes: 0, skipped: {}, warnings: [], source: '', version: '7.0', damaged: roots.damaged, lost: [] };
     if (sharedNotes.shared && !ours) report.lost.push('Shared notes have been copied to each place they were used. Editing one copy won\'t change the others.');
+    if (renumbered) report.lost.push(G.numberedText(renumbered));
     const skipped = (what) => { report.skipped[what] = (report.skipped[what] || 0) + 1; };
     const head = roots.find(r => r.tag === 'HEAD') || { children: [] };
     report.source = childVal(child(head, 'SOUR') || { children: [] }, 'NAME') || childVal(head, 'SOUR');
@@ -629,6 +612,7 @@
 
     const pMap = new Map(), fMap = new Map(), mMap = new Map(), sMap = new Map(), rMap = new Map();
     const pUsed = new Set(), fUsed = new Set(), mUsed = new Set(), sUsed = new Set(), rUsed = new Set();
+    G.reserveIds(roots, text, { I: pUsed, F: fUsed, M: mUsed, S: sUsed, R: rUsed });
     for (const r of roots) {
       if (r.tag === 'INDI' && r.xref) idFromXref(r.xref, 'I', pMap, pUsed);
       if (r.tag === 'FAM' && r.xref) idFromXref(r.xref, 'F', fMap, fUsed);
@@ -639,6 +623,7 @@
     const keep = (node, base) => nodeToLines(node, base);
     /** Put a SOUR line onto the person, family, name or event it is under. False if it isn't a citation we can use. */
     const cite = (c, thing) => {
+      if (c.tag === 'SOUR') G.writtenOut(c, data, sMap, sUsed);
       const x = c.tag === 'SOUR' && G.readCitation(c, sMap, (d) => Dates.fromGed7(d.value, childVal(d, 'PHRASE')),
         (o) => (mMap.has(o.value.trim()) ? M.clean({ id: mMap.get(o.value.trim()), extra: o.children.flatMap(k => keep(k, o.level + 1)) }) : null), { noteText, isNote, refnTag: T.refn });
       if (x) thing.citations = (thing.citations || []).concat(x);

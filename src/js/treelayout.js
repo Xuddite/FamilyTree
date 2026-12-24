@@ -47,8 +47,9 @@
       if (climbing.has(p)) for (const pf of t.parentFamilies(p)) {
         if (!Tree.isParentPedi(pf.pedi)) continue;
         const by = open(pf.fam, p);
-        for (const x of couple(pf.family)) { claim(x, by, pf.fam, 'parent'); climbing.add(x); }
-        if (show !== 'direct') for (const c of pf.family.children) if (isReal(c, pf.fam)) claim(c, by, pf.fam, 'sibling');
+        // The family may have been reached from one of the couple already, when two lines come together at different depths
+        for (const x of couple(pf.family)) { claim(x, by, pf.fam, kindSeen(by, pf.family, 'spouse')); climbing.add(x); }
+        if (show !== 'direct') for (const c of pf.family.children) if (isReal(c, pf.fam)) claim(c, by, pf.fam, kindSeen(by, pf.family, 'child'));
       }
       if (show === 'direct' && from.get(p).gen > 0) continue;
       for (const { fam, family } of t.spouseFamilies(p)) {

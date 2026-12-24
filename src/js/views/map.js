@@ -90,9 +90,15 @@
     if (one) { // from each place to the next
       const way = S.visits.map(v => S.spots.find(s => s.visits.includes(v))).filter((s, i, a) => s && s !== a[i - 1]);
       pen.strokeStyle = pen.fillStyle = c.accent; pen.lineWidth = 1.6;
+      const world = S.map.at({ lat: 0, lon: 180 })[0] - S.map.at({ lat: 0, lon: -180 })[0], lines = [];
       for (let i = 1; i < way.length; i++) {
-        const [a, b] = [way[i - 1], way[i]].map(s => S.shown.find(g => g.spots.includes(s)));
+        const [a, b] = [way[i - 1], way[i]].map(s => S.shown.find(g => g.spots.includes(s))), wide = b.x - a.x;
         if (a === b) continue;
+        // The short way: from Fiji to Samoa it leaves at one edge of the map and comes back at the other
+        const by = Math.abs(wide) > world / 2 ? -Math.sign(wide) * world : 0;
+        lines.push([a, { ...b, x: b.x + by }], ...(by ? [[{ ...a, x: a.x - by }, b]] : []));
+      }
+      for (const [a, b] of lines) {
         const d = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / d, uy = (b.y - a.y) / d, ex = b.x - ux * (b.r + 2), ey = b.y - uy * (b.r + 2);
         if (d < a.r + b.r + 4) continue;
         pen.beginPath(); pen.moveTo(a.x + ux * a.r, a.y + uy * a.r); pen.lineTo(ex, ey); pen.stroke();

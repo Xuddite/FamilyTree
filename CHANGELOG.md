@@ -26,7 +26,7 @@
 
 ### Typing places
 - New: places are suggested while you type, from your tree and from a list of places around the world. Use the mouse or the arrow keys to choose one, or keep what you typed.
-- Suggestions are written the way your tree writes places. British places get their county from before 1974, with a note of where they are now.
+- Suggestions are written the way your tree writes places. British places get their county from before 1974 where it is known, with a note of where they are now.
 - New setting: "Check counties" (File > Settings… > Program) shows a message when a place doesn't match the county, province or country typed after it. Tools > "Places…" can list those already in your tree. It is off by default, and never changes your tree.
 
 ### Reports and charts
@@ -59,6 +59,9 @@
 ### Typing dates
 - Numeric dates such as 25/12/1959 are now recognised instead of being saved as text. If a date is ambiguous, like 5/10/1959, FamilyTree asks which you mean, or you can set a default in Settings. Existing dates in your tree aren't changed.
 - Fixed: 5/5/1959 was changed to "5/59".
+- Fixed: a month and year typed in numbers, such as 5/1990, lost its century and was saved as the year 90. If you typed dates this way in an older version, search for them and check the year.
+- Fixed: dates such as 1850/60 or 1914/18 were counted as the second year. They are now kept as text without a year, so they no longer affect sorting and ages. Old Style dates such as 1700/01 still work.
+- Fixed: "between 5 and 10 May 1850" was read as starting in the year 5, and a range with one Old Style year was damaged when saved.
 
 ### Sources
 - New: record where information came from. Add a source (a register, certificate, book or letter) once, then use it for any number of people, names, events and marriages. Each use has its own page, date, quality, text and comments. Source details are kept when importing and exporting.
@@ -111,9 +114,14 @@
 - Files opened from GEDCOM 5.5.1 are fully converted to GEDCOM 7, including old record numbers, ages in words, associations between people, and languages.
 - Fixed: custom tags from other programs could be mistaken for FamilyTree's own.
 - Saved files follow the GEDCOM 7 standard more closely: they start with the UTF-8 mark, include the program version, use the registered address for FamilySearch IDs, and never contain characters GEDCOM doesn't allow.
+- Fixed: GEDCOM 5.5.1 files with a title in the name showed it twice ("Dr. Dr."), and "@" in notes and e-mail addresses was doubled.
+- Fixed: some details in GEDCOM 5.5.1 files were not imported, such as notes on family links and more than one file in a photo record.
+- Fixed: when two records in a file had the same number, the first one was lost. Both are now kept, and a message tells you.
 
 ### Export
-- The two GEDCOM 5.5.1 options are now called "GEDCOM 5.5.1 (older programs)" and "GEDCOM 5.5.1, simplified". The exported files are unchanged.
+- Fixed: exports that exclude private or living people could still include notes and associations about them that were recorded on someone else, and details marked confidential by other programs.
+- A message is now shown if a file can't be exported, for example because it is open in another program.
+- One of the two GEDCOM 5.5.1 options is now called "GEDCOM 5.5.1, simplified".
 
 ### Events
 - Mark a single event or a whole family as private. "Exclude everything marked private" in Export now excludes these too, along with sources used only for them. Privacy marks from other programs are also recognised.
@@ -134,6 +142,26 @@
 
 ### Family
 - Clicking a person now selects them and shows their details at the top without changing the view. Double-click to go to their family.
+
+### Name List
+- Fixed: sorting largest first could give the wrong order for ages, numbers and dates.
+- The arrow keys now work after clicking a row, and the age of a baby who died before their first birthday is shown.
+- Fixed: names written without a space, such as Chinese, Japanese and Korean names, couldn't be found by the name shown.
+
+### Saving and backups
+- The second backup folder now has a folder for each tree, so trees with the same file name keep their own backups. Backups already there are left alone.
+- Fixed: saving twice within a second replaced the backup of the previous version.
+- Fixed: "All changes saved" could be shown when there were unsaved changes, after undoing a very long list of changes or making a change during a save.
+- "Save as" to another folder now tells you if any photos or files couldn't be copied, and always saves with the .ged ending.
+- Fixed: settings could be reset if the settings file was in use when FamilyTree started.
+
+### Other fixes
+- Back and Forward no longer go to people who have been deleted.
+- Opening another tree no longer shows photos, filters or the person chosen in Relationship from the previous one.
+- Deleting someone no longer deletes the photos and sources of their family, and their ID isn't used again for someone new.
+- Twins are now listed in the order you add them.
+- Other names with only a prefix or suffix are no longer deleted when you edit a person.
+- Text can be dragged into text boxes.
 
 ### Privacy
 - FamilyTree has always blocked internet connections. It now also blocks WebRTC (used for video calls in browsers), which the block didn't cover. FamilyTree never used it.

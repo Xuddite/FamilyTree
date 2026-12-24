@@ -30,6 +30,30 @@ test('an old county is only given to a place that was in it', () => {
     ['Cowes, Eng', 'Cowes, Isle of Wight, England'], ['Wigan', 'Wigan, Lancashire, England'], ['Penzance', 'Penzance, Cornwall, England']]) assert.strictEqual(texts(typed, st)[0], want);
 });
 
+test('a district made in 1974 or later is not written as if it were the old county', () => {
+  for (const [typed, want, note] of [['Kendal', 'Kendal, Westmorland, England', 'now in Cumbria'], ['Carlisle', 'Carlisle, Cumberland, England', 'now in Cumbria'], ['Barrow-in', 'Barrow in Furness, Lancashire, England', 'now in Cumbria'], ['Inverness', 'Inverness, Inverness-shire, Scotland', 'now in Highland'],
+    ['Omagh', 'Omagh, Tyrone, Northern Ireland', 'now in Fermanagh and Omagh'], ['Halesowen', 'Halesowen, Worcestershire, England', 'now in Dudley'], ['Brecon', 'Brecon, Brecknockshire, Wales', 'now in Powys'], ['Dromore, Tyr', 'Dromore, Tyrone, Northern Ireland', 'now in Fermanagh and Omagh'],
+    ['Bowscar', 'Bowscar, England', 'now in Cumbria'], ['Bowscar, Cumberl', 'Bowscar, Cumberland, England', 'now in Cumbria'], ['Bowscar, Cumbr', 'Bowscar, Cumbria, England', '']]) { // not certain, unless what is typed says which
+    assert.deepStrictEqual(Text.suggest(P, typed, british, 1)[0], { ...Text.suggest(P, typed, british, 1)[0], text: want, note }, typed);
+    assert.strictEqual(Text.check(P, want, want.includes('Cumbria') ? 0 : 1850, british), null, want);
+  }
+  assert.strictEqual(texts('Bowscar', Text.style(P, [['Kendal, Cumbria, England', 1]]))[0], 'Bowscar, Cumbria, England'); // a tree that writes the new ones
+  assert.strictEqual(texts('Hull', british)[0], 'Hull, Yorkshire, England');
+});
+
+test('counties are written in English', () => {
+  const at = P.find('Offaly, Ireland').at;
+  assert.deepStrictEqual([at.name, at.areas], ['Offaly', ['Leinster']]);
+  const irish = Text.style(P, [['Cork, Ireland', 1]]);
+  assert.deepStrictEqual(['Birr', 'Tullamore'].map(x => texts(x, irish)[0]), ['Birr, Offaly, Ireland', 'Tullamore, Offaly, Ireland']);
+  assert.ok(Text.suggest(P, 'Newtown, Wal', british, 8).every(x => !/\bSir\b/.test(x.text + x.note)));
+});
+
+test('another name of a place is written as it was typed', () => {
+  for (const [typed, want] of [['München', 'München, Bavaria, Germany'], ['münchen', 'München, Bavaria, Germany'], ['munchen', 'Munchen, Bavaria, Germany'], ['Göteborg', 'Göteborg, Västra Götaland, Sweden'], ['København', 'København, Capital Region, Denmark'], ['GÖTEBORG', 'Göteborg, Västra Götaland, Sweden'], ['den  haag', 'Den Haag, South Holland, The Netherlands'], ['Köln', 'Köln, North Rhine-Westphalia, Germany'], ['den haag', 'Den Haag, South Holland, The Netherlands']]) assert.strictEqual(texts(typed)[0], want);
+  assert.ok(texts('manhattan').every(x => /^M/.test(x)));
+});
+
 test('what is typed after a comma narrows it down', () => {
   assert.deepStrictEqual(texts('Ripon, York', british), ['Ripon, Yorkshire, England']);
   assert.ok(texts('Kingston, Ont').every(x => x.includes('Ontario')) && texts('Kingston, Ont').length);
@@ -71,7 +95,8 @@ test('the county check says what is wrong', () => {
 
 test('the county check says nothing when it cannot be sure', () => {
   for (const [text, year] of [['Ripon, Yorkshire, England'], ['Ripon, North Yorkshire, England', 1990], ['Wigan, Lancashire, England', 1990], ['Wigan, Greater Manchester, England', 1980], ['Wigan, Greater Manchester, England'],
-    ['Ripon'], ['Elmsworth, Northshire, Fictland'], ['Atlantis, Yorkshire, England'], ['Leeds, UK'], ['Berlin, Prussia'], ['Lviv, Galicia, Austria'], ['York, Upper Canada'], ['Hamilton, Wentworth, Ontario, Canada'], ['Bergen, Hordaland, Norway'], ['Ripon, West Riding of Yorkshire, England', 1850], [''], [',,']]) {
+    ['Ripon'], ['Elmsworth, Northshire, Fictland'], ['Atlantis, Yorkshire, England'], ['Leeds, UK'], ['Berlin, Prussia'], ['Lviv, Galicia, Austria'], ['York, Upper Canada'], ['Hull, East Riding of Yorkshire, England', 1850], ['Filey, East Riding of Yorkshire, England', 1850], ['Reading, Berks, England'], ['York, Yorks, England'], ['Belfast, Ulster, Ireland', 1850], ['Omagh, Tyrone, Ireland', 1850],
+    ['Wheeling, Ohio, Virginia, USA', 1850], ['Portland, Cumberland, Massachusetts, USA', 1800], ['Lexington, Fayette, Virginia, USA', 1785], ['Melbourne, New South Wales, Australia', 1845], ['Brisbane, New South Wales, Australia', 1850], ['Hamilton, Wentworth, Ontario, Canada'], ['Bergen, Hordaland, Norway'], ['Ripon, West Riding of Yorkshire, England', 1850], [''], [',,']]) {
     assert.strictEqual(Text.check(P, text, year || 0, none), null, text);
   }
 });

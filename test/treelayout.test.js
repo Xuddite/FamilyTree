@@ -78,6 +78,14 @@ test('relatives who married each other stay with their own parents, with a loose
   for (const who of Object.keys(ids)) { const m = layout(t, ids[who], 'all'); check(m, who); assert.strictEqual(m.nodes.size, 7); }
 });
 
+test('someone married twice whose two lines meet again some generations apart is there with both partners', () => {
+  // Kid's father is Ann's grandson by her first husband, and Kid's mother her great-great-granddaughter by the second
+  const { t, ids } = small([['First', 'ann', ['Al']], ['Second', 'ann', ['bea']], ['Al', null, ['Carl']], [null, 'bea', ['dora']], [null, 'dora', ['eve']], [null, 'eve', ['fay']], ['Carl', 'fay', ['Kid']]]);
+  for (const who of Object.keys(ids)) for (const show of ['all', 'relatives', 'direct']) check(layout(t, ids[who], show), who + ' ' + show);
+  for (const show of ['all', 'relatives', 'direct']) assert.strictEqual(layout(t, ids.Kid, show).nodes.size, t.count, show);
+  for (const who of Object.keys(ids)) assert.strictEqual(layout(t, ids[who], 'all').nodes.size, t.count, who);
+});
+
 test('one parent, no parents, brothers and sisters without parents, and nobody at all', () => {
   const one = small([[null, 'mum', ['Me']]]), l = layout(one.t, one.ids.Me, 'all');
   assert.strictEqual(l.nodes.get(one.ids.mum).zone, RIGHT);

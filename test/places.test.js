@@ -100,7 +100,36 @@ test('old counties, countries and names lead to where they were', () => {
   }
 });
 
+test('a hamlet with the name of a city is not taken for it', () => {
+  for (const [text, lat, lon, sure] of [
+    ['München, Bayern, Deutschland', 48.14, 11.58, 'choose'], ['Milano, Italy', 45.46, 9.19, 'choose'], ['Frankfurt, Germany', 50.12, 8.68, 'choose'], ['Roma, Italy', 41.89, 12.51, 'choose'], ['Newcastle, England', 54.97, -1.61, 'choose'],
+    ['New York, New York, USA', 40.71, -74.01, 'exact'], ['New York, New York County, New York, USA', 40.71, -74.01, 'exact'], ['Manhattan, New York, USA', 40.78, -73.97, 'exact'], ['San Juan, Puerto Rico, USA', 18.47, -66.11, 'exact'],
+    ['Cuques, France', 43.35, 5.46, 'choose'], // a small place close to a larger one that is also called this: both are offered
+    ['Heidelberg, Baden, Germany', 49.41, 8.69, 'choose'], ['Karlsruhe, Baden, Germany', 49.01, 8.4, 'exact'], ['Stettin, Pommern, Germany', 53.43, 14.55, 'check'], ['Franklin, Ohio, USA', 39.56, -84.3, 'choose'], ['Baden, Austria', 48.01, 16.23, 'exact'], ['Baden, Switzerland', 47.47, 8.31, 'exact'],
+  ]) {
+    const r = world.find(text);
+    assert.ok(r.at && km(r.at, { lat, lon }) < 15, text + ': ' + JSON.stringify(r.at));
+    assert.strictEqual(r.sure, sure, text);
+  }
+});
+
+test('Ireland is all of the island, and countries that were larger are looked through too', () => {
+  for (const [text, lat, lon, sure] of [
+    ['Belfast, Antrim, Ireland', 54.6, -5.93, 'exact'], ['Bangor, County Down, Ireland', 54.65, -5.67, 'exact'], ['Strabane, Tyrone, Ireland', 54.83, -7.46, 'exact'], ['Omagh, Ulster, Ireland', 54.6, -7.3, 'exact'], ['Newry, Ireland', 54.18, -6.34, 'choose'], ['Cork, Ireland', 51.9, -8.47, 'exact'],
+    ['Kiev, Russia', 50.45, 30.52, 'choose'], ['Minsk, Minsk, Russia', 53.9, 27.57, 'choose'], ['Vilna, Russia', 54.69, 25.28, 'check'], ['Odessa, Kherson, Russia', 46.48, 30.73, 'check'], ['Danzig, Germany', 54.35, 18.65, 'check'], ['St Mary, Kiev, Russia', 50.45, 30.52, 'in'],
+    ['Perm, Russia', 58.01, 56.25, 'choose'], ['Dresden, Germany', 51.05, 13.74, 'exact'], ['Nowhere at all, Russia', 60, 100, 'near'],
+  ]) {
+    const r = world.find(text);
+    assert.ok(r.at && km(r.at, { lat, lon }) < (r.sure === 'near' ? 400 : 15), text + ': ' + JSON.stringify(r.at));
+    assert.strictEqual(r.sure, sure, text);
+  }
+  assert.strictEqual(world.find('Ireland').sure, 'area');
+});
+
 test('everything the old names point to is in the list', () => {
+  for (const codes of [...Object.keys(Old.LARGER), ...Object.values(Old.LARGER).flat(), ...Object.values(Old.TERRITORIES).flat()]) assert.ok(world.countries.has(codes) || world.states.has(codes), codes);
+  for (const [cc, all] of Object.entries(Old.REGIONS)) for (const n of Object.values(all).flat()) assert.ok(world.list(cc).regions.some(r => r.known.has(n)), n);
+  for (const [town, counties] of Object.entries(Old.MAIN)) for (const c of counties) { const r = world.find(town + ', ' + c + ', United Kingdom'); assert.ok(Old.COUNTIES.GB[c] && r.at && ['exact', 'choose'].includes(r.sure), town + ', ' + c + ': ' + r.sure); }
   for (const codes of [...Object.values(Old.COUNTRIES), ...Object.values(Old.ALSO)].flat()) assert.ok(world.countries.has(codes) || world.states.has(codes), codes);
   for (const [cc, counties] of Object.entries(Old.COUNTIES)) {
     const known = new Set(world.list(cc).regions.flatMap(r => [...r.known]));

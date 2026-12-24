@@ -49,7 +49,7 @@
 
     const tree = h('div.desc.panel', h('ul', node(t.person(pid), 1, '')));
     el.appendChild(tree);
-    el.querySelector('.view-head h1').appendChild(h('span.muted', { style: { fontSize: '.7em', marginLeft: '10px' } }, count + ' people shown'));
+    el.querySelector('.view-head h1').appendChild(h('span.muted', { style: { fontSize: '.7em', marginLeft: '10px' } }, count + (count === 1 ? ' person' : ' people') + ' shown'));
   }
 
   function marriageYear(t, f) {

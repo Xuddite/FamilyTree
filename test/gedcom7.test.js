@@ -572,3 +572,43 @@ test('photo links in older files: read, main photo first, and written back the s
   t2.addPhotos(id, [{ file: 'media/a.jpg', form: 'image/jpeg' }]);
   assert.ok(exportGedcom(t2, { simplified: true, baseDir: 'B:\\Tree' }).includes(['1 OBJE', '2 FORM jpg', '2 FILE B:\\Tree\\media\\a.jpg', '2 _SCBK Y', '2 _PRIM Y', '2 _TYPE PHOTO'].join('\r\n')));
 });
+
+test('what is said about a private person on others goes with them, and only then', () => {
+  const { exportGedcom } = require('../src/js/gedcom-export.js');
+  const t = open(foreign('0 @I1@ INDI', '1 NAME Ann /Example/', '1 ASSO @I2@', '2 PHRASE Secret one', '2 ROLE FRIEND', '2 SOUR @S1@', '1 ALIA @I2@', '2 PHRASE Secret two', '1 ASSO @VOID@', '2 PHRASE Public friend', '2 ROLE FRIEND',
+    '1 BIRT', '2 DATE 1850', '2 ASSO @I2@', '3 PHRASE Secret three', '3 ROLE WITN', '3 NOTE Secret four', '1 FAMS @F1@', '2 NOTE Secret five', '1 FAMS @F2@', '2 NOTE Public note',
+    '0 @I2@ INDI', '1 RESN CONFIDENTIAL', '1 NAME Bob /Hidden/', '1 FAMS @F1@', '0 @I3@ INDI', '1 NAME Cat /Example/', '1 FAMS @F2@',
+    '0 @F1@ FAM', '1 WIFE @I1@', '1 HUSB @I2@', '0 @F2@ FAM', '1 WIFE @I1@', '1 HUSB @I3@', '0 @S1@ SOUR', '1 TITL Secret six', '0 @S2@ SOUR', '1 TITL Not cited'));
+  const before = JSON.stringify(t.data), text = exportGedcom7(t, { excludePrivate: true });
+  assert.doesNotMatch(text, /Secret|Hidden|@I2@/);
+  assert.deepStrictEqual(check7(text), []);
+  assert.ok(['Public friend', 'Public note', 'Not cited'].every(x => text.includes(x)));
+  for (const simplified of [true, false]) assert.doesNotMatch(exportGedcom(t, { simplified, excludePrivate: true }), /Secret|Hidden|@I2@/);
+  assert.strictEqual(JSON.stringify(t.data), before);
+  for (const x of ['one', 'two', 'three', 'four', 'five', 'six']) assert.ok(exportGedcom7(t).includes('Secret ' + x)); // a save keeps it all
+});
+
+test('map coordinates with no place name, and a time with no date, are kept', () => {
+  const { exportGedcom } = require('../src/js/gedcom-export.js');
+  const body = ['1 BIRT', '2 PLAC', '3 MAP', '4 LATI N1', '4 LONG E1', '1 BURI', '2 DATE', '3 TIME 10:00'], t = open(foreign('0 @I1@ INDI', '1 NAME Ann /Example/', ...body));
+  const { text, back } = roundTrip(t);
+  assert.ok(text.includes(body.join('\r\n')), text);
+  assert.deepStrictEqual(differences(t, back), []);
+  for (const simplified of [true, false]) {
+    const old = exportGedcom(t, { simplified });
+    assert.ok(old.includes(body.join('\r\n')), old);
+    assert.ok(exportGedcom7(new Tree(readTreeFile(old).data)).includes(body.join('\r\n')));
+  }
+});
+
+test('a source written out in full becomes a source, once', () => {
+  const t = open(foreign('0 @I1@ INDI', '1 NAME Ann /Example/', '1 SOUR Letter from Ann', '1 SOUR @VOID@', '2 PAGE 3', '1 SOUR @S2@', '1 BIRT', '2 DATE 1850', '2 SOUR Parish book', '3 CONT second line', '3 TEXT the entry', '1 DEAT', '2 DATE 1900', '2 SOUR Letter from Ann',
+    '0 @S1@ SOUR', '1 TITL Register'));
+  assert.deepStrictEqual(Object.values(t.data.sources).map(s => [s.id, s.title, s.text]).sort(), [['S1', 'Register', ''], ['S3', 'Letter from Ann', ''], ['S4', 'Parish book', 'Parish book\nsecond line']]);
+  assert.deepStrictEqual(t.person('I1').citations, [{ source: 'S3' }]); // S2 isn't in the file, so nothing else gets that number
+  assert.deepStrictEqual(t.person('I1').events.map(e => e.citations), [[{ source: 'S4', text: 'the entry' }], [{ source: 'S3' }]]);
+  const { text, back } = roundTrip(t);
+  assert.deepStrictEqual(check7(text), []);
+  assert.ok(text.includes('1 SOUR @VOID@\r\n2 PAGE 3'));
+  assert.strictEqual(exportGedcom7(back), text);
+});

@@ -184,7 +184,7 @@ test('the kind of source is kept in every format, and quality "U" is the same as
 });
 
 test('sources with every box another program has: read, shown and written back the same way', () => {
-  const t = open(['0 HEAD', '1 SOUR AncestQuest', '1 GEDC', '2 VERS 5.5.1', '0 @I1@ INDI', '1 NAME Ann /Example/', '1 BIRT', '2 DATE 1 JAN 1901',
+  const t = open(['0 HEAD', '1 SOUR OtherProgram', '1 GEDC', '2 VERS 5.5.1', '0 @I1@ INDI', '1 NAME Ann /Example/', '1 BIRT', '2 DATE 1 JAN 1901',
     '2 SOUR @S1@', '3 PAGE 1', '3 REFN 123', '3 NOTE A comment', '3 DATA', '4 TEXT The words', '4 DATE 1 JAN 1902', '3 QUAY 2',
     '0 @S1@ SOUR', '1 REPO @REPO1@', '2 CALN 456', '1 _TYPE Birth Record', '1 TITL Births 1901', '1 AUTH Elmsworth City Archives', '2 ABBR City Archives',
     '1 PUBL 1901', '1 _OTHER Water damage', '1 ABBR Births', '1 QUAY 2', '1 NOTE Remarks', '1 TEXT January', '0 @REPO1@ REPO', '1 NAME Archive', '0 TRLR'].join('\n'));

@@ -4,6 +4,7 @@
 'use strict';
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const { isUtf8 } = require('buffer');
 const { Readable } = require('stream');
 const { fileURLToPath } = require('url');
@@ -59,10 +60,24 @@ function decodeText(buf) {
  * make Windows put it physically on the disk, then swap it in. */
 function writeDurably(file, data) {
   const tmp = file + '.saving';
-  const fd = fs.openSync(tmp, 'w');
-  try { fs.writeFileSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-  fs.renameSync(tmp, file);
+  try {
+    const fd = fs.openSync(tmp, 'w');
+    try { fs.writeFileSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (x) { /* not there */ }
+    throw e;
+  }
 }
+
+/** Do something with a file the user chose: if Windows won't let it be used, the error says so in plain words */
+function withChosen(file, fn) {
+  try { return fn(); } catch (e) {
+    if (!['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e;
+    throw new Error(path.basename(file) + ' is open in another program or can\'t be changed. Close it and try again, or choose another name.', { cause: e });
+  }
+}
+const writeChosen = (file, data) => withChosen(file, () => writeDurably(file, data));
 
 function stamp() {
   const d = new Date(), p = (n) => String(n).padStart(2, '0');
@@ -70,12 +85,14 @@ function stamp() {
 }
 
 /** Copy file into dir as "<name> <date time>.ged", keeping only the newest `keep` copies of that same file
- * ("Smith" and "Smith family" in one folder each keep their own). Returns the copy's path. */
-function keepCopy(file, dir, keep) {
+ * ("Smith" and "Smith family" in one folder each keep their own). Returns the copy's path.
+ * before: the copy is of the version about to be replaced. After two saves in one second the first copy is the older version, so it stays. */
+function keepCopy(file, dir, keep, before) {
+  if (before) withChosen(file, () => fs.closeSync(fs.openSync(file, 'r'))); // some programs don't even let it be read
   fs.mkdirSync(dir, { recursive: true });
   const ext = path.extname(file), base = path.basename(file, ext);
   const copy = path.join(dir, `${base} ${stamp()}${ext}`);
-  fs.copyFileSync(file, copy);
+  if (!before || !fs.existsSync(copy)) fs.copyFileSync(file, copy);
   const isMine = (f) => f.length === base.length + 18 + ext.length && f.toLowerCase().startsWith(base.toLowerCase() + ' ')
     && f.toLowerCase().endsWith(ext.toLowerCase()) && /^\d{4}-\d\d-\d\d \d{6}$/.test(f.slice(base.length + 1, base.length + 18));
   const mine = fs.readdirSync(dir).filter(isMine).sort((a, b) => { const x = a.slice(base.length), y = b.slice(base.length); return x < y ? -1 : x > y ? 1 : 0; });
@@ -85,13 +102,25 @@ function keepCopy(file, dir, keep) {
   return copy;
 }
 
+/** The folder for one tree's copies in the second backup folder. Trees in different places can have the same file name,
+ * so it is named after the tree, the folder it is in, and a short code made from its whole path. */
+function backupFolderFor(file) {
+  const full = path.resolve(file), name = path.basename(full, path.extname(full)), parent = path.basename(path.dirname(full));
+  return `${name.slice(0, 60)}${parent ? ` (${parent.slice(0, 60)})` : ''} ${crypto.createHash('sha256').update(full.toLowerCase()).digest('hex').slice(0, 8)}`;
+}
+
 // ---------- settings ----------
-/** Read settings.json: { settings, problem }. A file that is damaged is put aside rather than written over, and `problem` says so. */
-function readSettings(file) {
+/** Read settings.json: { settings, problem }. A file that is damaged is put aside rather than written over, and `problem` says so.
+ * One that is there but can't be read, e.g. in use by a backup program, is tried a few times; `unread` is set if that didn't help. */
+function readSettings(file, tries = 10) {
   const fresh = { recent: [], prefs: {}, folders: {}, treeColors: {} };
   let text;
-  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
-    return { settings: fresh, problem: e.code === 'ENOENT' ? '' : 'Couldn\'t read your settings. Defaults will be used for now. ' + e.message };
+  for (let n = 1; text === undefined; n++) {
+    try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+      if (e.code === 'ENOENT') return { settings: fresh, problem: '' };
+      if (n >= tries) return { settings: fresh, problem: 'Couldn\'t read your settings. Defaults will be used for now. ' + e.message, unread: true };
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
   }
   const isObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x), isText = (x) => typeof x === 'string' && x !== '';
   try {
@@ -108,6 +137,14 @@ function readSettings(file) {
     try { fs.renameSync(file, aside); } catch (err) { kept = false; }
     return { settings: fresh, problem: 'Your settings file was damaged and has been reset to defaults. Your trees are not affected.\n\nCheck File > Settings, especially your second backup folder.' + (kept ? '\n\nThe damaged file was saved as:\n' + aside : '') };
   }
+}
+
+/** The settings from a file that couldn't be read at first, with what was changed since then */
+function mergeSettings(old, now) {
+  const all = { ...old, ...now };
+  for (const k of ['prefs', 'folders', 'treeColors']) all[k] = { ...old[k], ...now[k] };
+  all.recent = now.recent.concat(old.recent.filter(f => !now.recent.some(x => x.toLowerCase() === f.toLowerCase()))).slice(0, 10);
+  return all;
 }
 
 // ---------- photos and other files ----------
@@ -151,6 +188,31 @@ async function copyMedia(files, base) {
     out.push({ file: 'media/' + encodeURIComponent(name), form, title: path.basename(src, path.extname(src)) });
   }
   return out;
+}
+
+/** Bring the files in one media folder along to another: all of them, and those in folders inside it. Nothing already there is replaced.
+ * Returns the ones that can't be shown from there: { failed: not copied, clash: another file has that name }, as paths in the folder. */
+async function bringMedia(from, to) {
+  const all = [], failed = [], clash = [], usable = (f) => !!MediaFiles.formFor(f);
+  // Listed before anything is copied, because the new folder can be inside the old one
+  const list = (sub) => {
+    let entries;
+    try { entries = fs.readdirSync(path.join(from, sub), { withFileTypes: true }); } catch (e) { failed.push(sub || path.basename(from)); return; }
+    for (const e of entries) if (e.isDirectory()) list(path.join(sub, e.name)); else all.push(path.join(sub, e.name));
+  };
+  list('');
+  for (const f of all) {
+    const src = path.join(from, f), dest = path.join(to, f);
+    try {
+      if (fs.existsSync(dest)) { if (usable(f) && !(await sameFile(src, dest))) clash.push(f); continue; }
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      try { fs.copyFileSync(src, dest + '.saving'); fs.renameSync(dest + '.saving', dest); } catch (e) {
+        try { fs.unlinkSync(dest + '.saving'); } catch (x) { /* not there */ }
+        throw e;
+      }
+    } catch (e) { if (usable(f)) failed.push(f); } // the others can still be copied
+  }
+  return { failed, clash };
 }
 
 /** A file as the answer to a request from the window. range: the part asked for ("bytes=0-99"), so sound and video can start anywhere. */
@@ -198,4 +260,4 @@ function windowPlace(last, areas) {
   return reachable ? { x, y, width, height } : size;
 }
 
-module.exports = { readSettings, windowPlace, decodeText, writeDurably, stamp, keepCopy, photoPath, copyMedia, fileResponse, FILE_KINDS };
+module.exports = { readSettings, mergeSettings, windowPlace, decodeText, writeDurably, writeChosen, stamp, keepCopy, backupFolderFor, photoPath, copyMedia, bringMedia, fileResponse, FILE_KINDS };

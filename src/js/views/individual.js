@@ -155,7 +155,7 @@
       p.refn ? h('div.rel', h('span.lbl', 'ID #'), p.refn) : null,
       p.fsid ? h('div.rel', h('span.lbl', 'FamilySearch'), p.fsid) : null,
       p.tags && p.tags.length ? h('div.rel', h('span.lbl', 'Tags'), p.tags.map(x => h('span.tagpill', { style: { marginLeft: 0, marginRight: '4px' } }, x))) : null,
-      p.changed ? h('div.rel', h('span.lbl', 'Changed'), new Date(p.changed).toLocaleString()) : null,
+      p.changed ? h('div.rel', h('span.lbl', 'Changed'), /T00:00:00Z$/.test(p.changed) ? new Date(p.changed.slice(0, 10) + 'T12:00').toLocaleDateString() : new Date(p.changed).toLocaleString()) : null,
       p.uid ? h('div.rel.muted', { style: { fontSize: '.85em', wordBreak: 'break-all' } }, 'UID ' + p.uid) : null,
       p.extra && p.extra.length ? h('details', { style: { marginTop: '6px' } }, h('summary.muted', 'Other imported data (' + p.extra.length + ' lines)'),
         h('pre', { style: { fontSize: '.8em', whiteSpace: 'pre-wrap' } }, p.extra.join('\n'))) : null));

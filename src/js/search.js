@@ -49,7 +49,7 @@
    * blankOf: what "is blank" goes by, if not all of that. These keys are kept in people's settings. */
   const F = (group, label, kind, get, more) => Object.assign({ group, label, kind, get }, more);
   const FIELDS = {
-    name: F('Names', 'Any name', 'name', (t, p) => p.names.map(wholeName).concat(p.nicks || [])),
+    name: F('Names', 'Any name', 'name', (t, p) => p.names.flatMap(n => (n.surnameFirst ? [wholeName(n), M.formatName(n)] : [wholeName(n)])).concat(p.nicks || [])),
     given: F('Names', 'Given names', 'name', (t, p) => p.names.map(n => n.given), { blankOf: (t, p) => [t.primaryName(p).given] }),
     surname: F('Names', 'Surname', 'name', (t, p) => p.names.map(n => n.surname), { blankOf: (t, p) => [t.primaryName(p).surname] }),
     nick: F('Names', 'Nickname', 'name', (t, p) => p.nicks || []),
@@ -91,7 +91,7 @@
     refn: F('Record', 'ID #', 'text', (t, p) => [p.refn]),
     fsid: F('Record', 'FamilySearch ID', 'text', (t, p) => [p.fsid]),
     private: F('Record', 'Private', 'yesno', (t, p) => [!!p.private]),
-    changed: F('Record', 'Last changed', 'date', (t, p) => [(p.changed || '').slice(0, 10)]),
+    changed: F('Record', 'Last changed', 'date', (t, p) => [Dates.localDay(p.changed)]),
   };
 
   /** What to look for between, as [first, last] day; { problem } if what was typed isn't a date */

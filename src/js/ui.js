@@ -251,7 +251,7 @@
   /** Search text for a person: all names, nicknames, ID. */
   function searchText(tree, p) {
     const parts = [p.id, ...(p.nicks || []), p.title];
-    for (const n of p.names) parts.push(n.prefix, n.given, n.surname, n.suffix);
+    for (const n of p.names) parts.push(n.prefix, n.given, n.surname, n.suffix, n.surnameFirst ? FT.formatName(n) : ''); // some are shown without a space between the two
     return fold(parts.filter(Boolean).join(' '));
   }
 
@@ -299,7 +299,7 @@
       const render = () => {
         clear(list);
         results = findPeople(app.tree, input.value, 200).filter(p => !(opts.exclude || []).includes(p.id));
-        if (!input.value.trim()) { list.appendChild(h('div.item.muted', 'Start typing to search ' + app.tree.count + ' people')); return; }
+        if (!input.value.trim()) { list.appendChild(h('div.item.muted', 'Start typing to search ' + app.tree.count + (app.tree.count === 1 ? ' person' : ' people'))); return; }
         if (!results.length) list.appendChild(h('div.item.muted', 'No matches. Use "New person" to add someone new.'));
         results.forEach((p, i) => {
           list.appendChild(h('div.item' + (i === active ? '.active' : ''), { onclick: () => d.close({ id: p.id }) },
@@ -311,7 +311,7 @@
       input.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowDown') { active = Math.min(active + 1, results.length - 1); render(); e.preventDefault(); }
         if (e.key === 'ArrowUp') { active = Math.max(active - 1, 0); render(); e.preventDefault(); }
-        if (e.key === 'Enter' && results[active]) d.close({ id: results[active].id });
+        if (e.key === 'Enter' && results[active]) { e.preventDefault(); d.close({ id: results[active].id }); } // or the same key press also clicks the button that opened this
       });
       if (opts.hint) d.body.appendChild(h('p.muted', { style: { marginTop: 0 } }, opts.hint));
       d.body.append(input, list);

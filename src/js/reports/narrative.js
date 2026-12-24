@@ -39,7 +39,7 @@
     const start = who || [he], was = !who && many ? ' were ' : ' was ', whose = who ? [...who, '’s '] : [his + ' '];
     if (second && ONCE.has(e.type)) return when || place ? ['Another record gives ' + his.toLowerCase() + ' ' + eventLabel(e).toLowerCase() + ' as' + when + place] : null;
     if (e.type === 'DEAT') {
-      const age = born ? ageText(born.date, e.date).replace('abt', 'about').replace(/ 0$/, ' under 1') : '';
+      const age = born ? ageText(born.date, e.date).replace('abt', 'about').replace(/( about)? 0$/, ' under 1') : '';
       if (!when && !place) return [...start, ' died', ...(value ? [' (' + value + ')'] : ['; the date and place are not recorded'])];
       return [...start, ' died' + when + place + (age ? ', ' + age : '') + (value ? ' (' + value + ')' : '')];
     }

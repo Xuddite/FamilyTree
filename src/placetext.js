@@ -7,7 +7,7 @@ const Old = require('./oldplaces.js');
 const { distance } = require('./js/match.js');
 
 const TOWN = 'sxh';
-const title = (s) => s.replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/\b(And|Of|The|On|Upon)\b/g, w => w.toLowerCase());
+const title = (s) => s.replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/\b(And|Of|The|On|Upon)\b/g, w => w.toLowerCase()).replace(/ Shire$/, '-shire');
 const split = (text) => String(text || '').split(',').map(s => s.trim()).filter(s => fold(s));
 
 // ---------- how this tree writes places ----------
@@ -33,27 +33,34 @@ function style(P, places) {
 }
 
 // ---------- writing a place ----------
-const NOT_USUAL = new Set([...Object.keys(Old.CREATED), 'west riding of yorkshire', 'north riding of yorkshire', 'devonshire', 'salop', 'forfarshire', 'argyllshire', 'buteshire', 'edinburghshire', 'haddingtonshire', 'linlithgowshire', 'invernessshire',
+const NOT_USUAL = new Set([...Object.keys(Old.CREATED), ...Object.keys(Old.SHORT), 'west riding of yorkshire', 'east riding of yorkshire', 'north riding of yorkshire', 'devonshire', 'salop', 'forfarshire', 'argyllshire', 'buteshire', 'edinburghshire', 'haddingtonshire', 'linlithgowshire', 'invernessshire',
   'elginshire', 'morayshire', 'zetland', 'ross shire', 'cromarty', 'breconshire', 'caernarvonshire', 'carnarvonshire', 'glamorganshire', 'derry', 'east sussex', 'kinrossshire', 'leix', 'london', 'kings', 'queens']);
 // Districts of today with land from a county that isn't in the list there: Oxfordshire has some of Berkshire, but is mostly itself
 const MIXED = ['oxfordshire', 'stockport', 'moray', 'clackmannanshire', 'perth and kinross', 'isle of wight', 'sandwell', 'sheffield'];
-/** The one old county a place in Britain or Ireland was in, or '' if that isn't certain */
-function oldCounty(p) {
-  const all = Old.COUNTIES[p.country], main = Old.MAIN[fold(p.name)];
+// Districts of today that are old counties too, or near enough to be written as one, and large cities, for their suburbs. The rest were made in 1965 or later.
+const REAL = new Set([...Object.keys(Old.COUNTIES.GB).filter(c => !Old.CREATED[c]), 'cornwall', 'oxfordshire', 'norfolk', 'suffolk', 'isle of wight', 'isles of scilly', 'anglesey', 'carmarthenshire', 'pembrokeshire', 'fife', 'moray', 'clackmannanshire',
+  'birmingham', 'manchester', 'bristol', 'sheffield', 'cardiff', 'glasgow', 'edinburgh', 'aberdeen', 'belfast']);
+/** The one old county a place in Britain or Ireland was in, or '' if that isn't certain. rest: what was typed after its name, which may say which. */
+function oldCounty(p, rest = []) {
+  const all = Old.COUNTIES[p.country];
   if (!all) return '';
-  if (main && all[main] && all[main].some(n => p.known.has(n))) return title(main); // Wigan itself, but not everywhere in its borough
-  if (MIXED.some(n => p.known.has(n))) return '';
+  const main = (Old.MAIN[fold(p.name)] || []).find(c => all[c] && all[c].some(n => p.known.has(n)));
+  if (main) return title(main); // Wigan itself, but not everywhere in its borough
   const could = Object.keys(all).filter(c => !NOT_USUAL.has(c) && all[c].some(n => p.known.has(n)));
-  return could.length === 1 ? title(could[0]) : '';
+  const said = could.filter(c => rest.some(w => w.length > 2 && c.startsWith(w)));
+  if (said.length === 1) return title(said[0]);
+  return could.length === 1 && !MIXED.some(n => p.known.has(n)) ? title(could[0]) : '';
 }
 const plainRegion = (s) => s.replace(/^(?:(?:Royal|Metropolitan|City|London|County|and) )*(?:Borough|City|County) of (?=\p{Lu})/u, '');
 const MODERN = /\b(?:Regional|Municipal|Planning|Division|Census|No\.)/; // districts that people don't write
-/** What comes after the name: ["Yorkshire", "England"]. name: as it is written */
-function after(P, p, st, name) {
+/** A British district made in 1965 or later, to write as a county: only if the tree or what is typed has it. Otherwise ''. */
+const newer = (district, st, rest) => { const d = bare(fold(district)); return REAL.has(d) || REAL.has(fold(district)) || [d, fold(district)].some(x => st.parts.includes(x) || rest.some(w => w && x.startsWith(w))) ? district : ''; };
+/** What comes after the name: ["Yorkshire", "England"]. name: as it is written; rest: what was typed after it */
+function after(P, p, st, name, rest = []) {
   const [cc, a1, a2] = p.region.split('.'), state = P.states.get(cc + '.' + a1), far = state ? state.name : p.areas[p.areas.length - 1], near = a2 && fold(p.areas[0] || '') !== fold(far || '') ? p.areas[0] : '', country = (P.countries.get(p.country) || {}).name;
   let areas;
   if (p.country === 'GB') {
-    const london = p.known.has('greater london'), county = p.name === 'London' ? '' : london ? 'London' : oldCounty(p) || (near && !near.includes(',') ? plainRegion(near) : '');
+    const london = p.known.has('greater london'), county = p.name === 'London' ? '' : london ? 'London' : oldCounty(p, rest) || (near && !near.includes(',') ? newer(plainRegion(near), st, rest) : '');
     areas = [county, far];
   } else if (p.country === 'IE') areas = [near || far];
   else if (p.country === 'US' || p.country === 'CA') areas = [!near || MODERN.test(near) ? '' : st.county ? near : near.replace(/ County$/, ''), far];
@@ -62,7 +69,7 @@ function after(P, p, st, name) {
   return [...areas, end].filter((x, i, a) => x && fold(x) !== fold(name || p.name) && fold(x) !== fold(a[i - 1] || ''));
 }
 const EMPTY = { ends: {}, order: [], parts: [], county: true };
-const write = (P, p, st, name) => [name || p.name, ...after(P, p, st || EMPTY, name)].join(', ');
+const write = (P, p, st, name, rest) => [name || p.name, ...after(P, p, st || EMPTY, name, rest)].join(', ');
 
 // ---------- suggestions ----------
 /** Up to `most` places for what is typed so far: [{ text, note }]. st: from style. note: what the place is called today, or what it is, if that helps. */
@@ -74,12 +81,22 @@ function suggest(P, typed, st, most) {
     const open = from === raw.length - 1, first = words[from], rest = words.slice(from + 1).filter(Boolean);
     if (from && (P.wide.has(first) || Object.values(Old.COUNTIES).some(o => o[first]))) return []; // a county, not a town
     if (first.length < (open ? 3 : 2)) return [];
-    const got = matches(P, first, open, rest, st).slice(0, most);
+    const got = matches(P, raw[from].trim(), first, open, rest, st).slice(0, most);
     if (got.length || open) return got.map(x => ({ text: [...raw.slice(0, from).map(s => s.trim()), x.text].join(', '), note: x.note }));
   }
   return [];
 }
-function matches(P, first, open, rest, st) {
+/** Another name of a place, spelt as it was typed: the list has "Munchen" and "G'oteborg", so accents are right as typed. Capitals are as in the list. */
+function asTyped(typed, listed) {
+  typed = typed.replace(/\s+/g, ' ');
+  if (!typed.includes("'")) listed = listed.replace(/(?<=\p{L})'(?=\p{Ll})/gu, ''); // it stands for an accent
+  const plain = typed.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (!/\p{Lu}/u.test(listed)) return typed.replace(/^\p{Ll}/u, c => c.toUpperCase()); // "nyc"
+  if (plain.length === typed.length && plain.toLowerCase() === listed.toLowerCase()) typed = [...typed].map((c, i) => (listed[i] === listed[i].toUpperCase() ? c.toUpperCase() : c.toLowerCase())).join('');
+  else if (!/[^\x00-\x7f]/.test(typed)) typed = listed; // no accents were typed, only other punctuation: "st etienne"
+  return typed.replace(/^\p{Ll}/u, c => c.toUpperCase());
+}
+function matches(P, typed, first, open, rest, st) {
   const used = new Set(st.parts), boost = new Map(st.order.map((cc, i) => [cc, Math.max(30, 60 - i * 10)]));
   // Look in the countries of this tree, in any that is written, and among the larger towns of the world
   const said = rest.flatMap(r => P.wide.get(r) || []).map(c => c.slice(0, 2)), codes = [...new Set([...said.slice(0, 4), ...st.order.slice(0, 4)])];
@@ -107,13 +124,13 @@ function matches(P, first, open, rest, st) {
       best.push([list.size[i] + (whole ? 40 : 0) + (main ? 0 : -45) + (kind === 'x' ? -25 : kind === 'h' ? -20 : 0) + (boost.get(cc) || 0) + ([...list.regions[list.region[i]].known].some(k => used.has(k)) ? 25 : 0), i, main]);
     }
     best.sort((a, b) => b[0] - a[0]);
-    for (const [score, i, main] of best.slice(0, 40)) found.push([score, list.place(i), main ? '' : list.namesOf(i).find(n => fold(n) === first) || '']);
+    for (const [score, i, main] of best.slice(0, 40)) found.push([score, list.place(i), main ? '' : asTyped(typed.normalize('NFC'), list.namesOf(i).find(n => fold(n) === first) || typed)]);
   }
   found.sort((a, b) => b[0] - a[0]);
   const out = [];
   for (const [, p, other] of found) {
     if (/\(historical\)/.test(p.name)) continue;
-    const text = write(P, p, st, other), notes = [], now = p.areas.length > 1 ? plainRegion(p.areas[0]) : '';
+    const text = write(P, p, st, other, rest), notes = [], now = p.areas.length > 1 ? plainRegion(p.areas[0]) : '';
     if (out.some(o => o.text === text || (km(o.p, p) < 4 && fold(o.p.name) === fold(p.name)))) continue;
     if (other) notes.push('also ' + p.name);
     if (['GB', 'IE'].includes(p.country) && now && !fold(text).includes(fold(now)) && fold(now) !== 'greater london') notes.push('now in ' + now);
@@ -159,10 +176,12 @@ function check(P, text, year, st) {
     if (!['near', 'check'].includes(full.sure)) break;
     if (!['exact', 'choose'].includes(got.sure) || got.others.length > 2) continue;
     const all = [got.at, ...got.others].map(whole), word = fold(raw[i]);
-    const has = (p) => p.known.has(word) || p.known.has(bare(word)) || (P.wide.get(word) || []).some(c => c === p.country || p.region === c || p.region.startsWith(c + '.') || (Old.LARGER[c] || []).includes(p.country));
+    const has = (p) => p.known.has(word) || p.known.has(bare(word)) || (P.wide.get(word) || []).some(c => c === p.country || p.region === c || p.region.startsWith(c + '.') || (Old.LARGER[c] || []).some(x => x === p.country || x === p.region.split('.').slice(0, 2).join('.')));
     if (all.some(p => !p || !'sx'.includes(p.kind) || has(p) || (!p.size && fold(raw[from]).startsWith('saint ')))) continue; // (parishes everywhere have the same saints)
     const close = full.sure === 'check' ? all.filter(p => km(p, full.at) < 5) : [], use = close.length ? close : all, kind = whatIs(P, word, use[0]);
     if (!kind) continue; // perhaps an old county that the list doesn't have
+    // A town that is in the country written isn't in another one because of a county there: "Reading, Berks, England". A province is different: "Paris, Ontario, USA".
+    if (full.sure === 'check' && i === raw.length - 1 && full.part === 0 && 'sx'.includes(full.at.kind) && !raw.slice(from + 1, i).some(s => P.wide.has(fold(s)))) continue;
     const why = kind === 'slip' ? 'unknown' : kind === 'maybe' || (kind === 'county' && close.length) ? 'moved' : 'far';
     const areas = after(P, use[0], st || EMPTY, raw[from]);
     let now = (kind === 'slip' && areas.find(a => distance(fold(a), word) <= 2)) || areas[0] || '';

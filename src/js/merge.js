@@ -204,7 +204,18 @@
     }
     for (const id of b.children) {
       const c = t.person(id), was = c.famc.find(x => x.fam === drop), has = c.famc.find(x => x.fam === keep);
-      if (has) { c.famc = c.famc.filter(x => x !== was); joinLink(has, was); } else was.fam = keep;
+      if (has) {
+        const x = has.pedi || 'birth', y = was.pedi || 'birth', main = (t.primaryParents(id) || {}).fam;
+        if (x !== y && ask({ key: 'pedi:' + keep + ':' + id, label: 'Link to parents: ' + t.displayName(id), a: x, b: y, pick: y === 'birth' ? 'b' : 'a', options: [{ value: 'a', side: 'a' }, { value: 'b', side: 'b' }] }) === 'b') {
+          if (y === 'birth') delete has.pedi; else has.pedi = y;
+          setLines(has, 'pediExtra', was.pediExtra || []);
+        }
+        c.famc = c.famc.filter(x => x !== was);
+        joinLink(has, was);
+        // Their main parents stay the main ones, also when nothing marked them as that
+        for (const x of c.famc) { if (c.famc.length > 1 && x.fam === (main === drop ? keep : main)) x.primary = true; else delete x.primary; }
+        M.orderParents(c);
+      } else was.fam = keep;
       if (!a.children.includes(id)) { a.children.push(id); t._sortChildren(a); }
       t.touch(c);
     }
@@ -276,7 +287,9 @@
   function problem(t, keep, drop) {
     const a = t.person(keep), b = t.person(drop), [A, B] = [keep, drop].map(id => t.displayName(id));
     if (!a || !b || a === b) return 'Choose two different people.';
-    for (const f of Object.values(t.data.families)) {
+    // (going through every family is slow in a large tree, and most pairs have none in common)
+    const near = [...a.fams, ...b.fams].some(id => { const f = t.family(id); return f && [keep, drop].every(x => f.husband === x || f.wife === x || f.children.includes(x)); });
+    if (near) for (const f of Object.values(t.data.families)) {
       const both = [f.husband, f.wife];
       if (both.includes(keep) && both.includes(drop)) return `${A} and ${B} are a couple, so they can't be the same person.`;
       for (const [x, y] of [[keep, drop], [drop, keep]]) if (both.includes(x) && f.children.includes(y)) return `${t.displayName(x)} is a parent of ${t.displayName(y)}, so they can't be the same person.`;

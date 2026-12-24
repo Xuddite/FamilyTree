@@ -31,6 +31,8 @@
 
   let browserHandle = null; // File System Access handle when the browser supports it
 
+  let treePath = null, treeCount = 0; // the open tree's file, and how many there have been (see photoUrl)
+
   const Storage = {
     isNative: !!native,
 
@@ -85,7 +87,10 @@
 
     // ---------- photos and other files ----------
     /** Tell the program which tree file is open (photo paths are relative to its folder). */
-    setTreePath(p) { if (native) native.setTreePath(p || null); },
+    setTreePath(p) {
+      if ((p || null) !== treePath) { treePath = p || null; treeCount++; }
+      if (native) native.setTreePath(treePath);
+    },
     /** Let the person pick photos or other files; they're copied beside the tree. Resolves { files:[{file,form,title}] }, { error } or null. */
     async addPhotos(treePath, many) {
       if (native) return native.addPhotos(treePath, many !== false);
@@ -100,10 +105,11 @@
       const url = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.readAsDataURL(f); });
       return { files: [{ file: url, form: FT.MediaFiles.formFor(f.name), title: f.name.replace(/\.[^.]+$/, '') }] };
     },
-    /** An address the page can show or play a file from (null if it can't be shown here). */
+    /** An address the page can show or play a file from (null if it can't be shown here). It is different for each tree opened:
+     * the page keeps pictures by their address, and would show the last tree's picture for a file of the same name. */
     photoUrl(file) {
       if (/^(data|blob):/i.test(file || '')) return file;
-      return native && file ? 'ftmedia://photo/' + encodeURIComponent(file) : null;
+      return native && file ? 'ftmedia://photo/' + encodeURIComponent(file) + '?t=' + treeCount : null;
     },
     async openPhoto(treePath, file) { if (native) return native.openPhoto(treePath, file); return null; },
 

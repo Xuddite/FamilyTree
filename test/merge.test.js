@@ -224,3 +224,59 @@ test('places that look alike, and correcting them everywhere in one step', () =>
   assert.strictEqual(JSON.stringify(t.data), before);
   assert.deepStrictEqual([t.renamePlaces(right, ''), t.renamePlaces(right, right), JSON.stringify(t.data) === before], [0, 0, true]);
 });
+
+test('merging two families: a child who is in both keeps the link by birth and their main parents', () => {
+  const start = (inOne, inTwo) => {
+    const [t, a, b] = pair({ sex: 'M' }, { sex: 'M' }), mum = t.addPerson({ sex: 'F' }), kid = t.addPerson(person({})), one = t.addFamily(a, mum), two = t.addFamily(b, mum);
+    t.addChild(one, kid, inOne);
+    t.addChild(two, kid, inTwo);
+    return { t, a, b, kid, one, two, key: 'pedi:' + one + ':' + kid };
+  };
+  for (const [x, y, pick] of [['step', 'birth', 'b'], ['birth', 'adopted', 'a'], ['step', 'foster', 'a']]) {
+    const { t, a, b, kid, one, two, key } = start(x, y);
+    assert.deepStrictEqual(asked(t, a, b), [['family:' + one + ':' + two, 'one'], [key, pick]]);
+    Merge.people(t, a, b);
+    assert.deepStrictEqual([t.childPedi(kid, one), t.person(kid).famc.length, t.checkLinks()], [pick === 'a' ? x : y, 1, []]);
+    t.undo();
+    Merge.people(t, a, b, { [key]: pick === 'a' ? 'b' : 'a' });
+    assert.strictEqual(t.childPedi(kid, one), pick === 'a' ? y : x);
+  }
+  assert.ok(!asked(...(({ t, a, b }) => [t, a, b])(start('birth', 'birth'))).some(([k]) => k.startsWith('pedi:')));
+
+  const { t, a, b, kid, one, two } = start('birth', 'birth'), other = t.addFamily(t.addPerson({}), null);
+  t.person(kid).famc = [{ fam: two, primary: true }, { fam: other }, { fam: one }];
+  t.family(other).children.push(kid);
+  Merge.people(t, a, b);
+  assert.deepStrictEqual([t.primaryParents(kid).fam, t.person(kid).famc], [one, [{ fam: one, primary: true }, { fam: other }]]);
+
+  // Parents that were added in the program aren't marked: the main ones are then the first by birth
+  for (const [order, main] of [['two other one', 'one'], ['one:step other two', 'other']]) {
+    const [t, a, b] = pair({ sex: 'M' }, { sex: 'M' }), mum = t.addPerson({ sex: 'F' }), kid = t.addPerson(person({}));
+    const fams = { one: t.addFamily(a, mum), two: t.addFamily(b, mum), other: t.addFamily(t.addPerson({}), null) };
+    for (const x of order.split(' ')) { const [f, pedi] = x.split(':'); t.addChild(fams[f], kid, pedi); }
+    Merge.people(t, a, b);
+    assert.deepStrictEqual([t.primaryParents(kid).fam, t.checkLinks()], [fams[main], []], order);
+  }
+});
+
+test('uncertain dates that can be the same are not taken for different people', () => {
+  const level = (type, x, y) => {
+    const same = type === 'BIRT' ? { type: 'DEAT', date: '3 MAY 1900' } : { type: 'BIRT', date: '3 MAY 1840' };
+    const [t] = pair({ events: [{ type, date: x }, same] }, { events: [{ type, date: y }, same] });
+    return Match.duplicates(t).map(d => d.level).join();
+  };
+  for (const [x, y] of [['BEF 1870', 'BEF 1850'], ['BEF 1870', 'ABT 1855'], ['BEF 1870', 'AFT 1850'], ['BEF 1870', '1855']]) assert.strictEqual(level('BIRT', x, y), 'Likely', x + ' ' + y);
+  assert.strictEqual(level('DEAT', 'AFT 1881', 'BEF 1901'), 'Likely');
+  assert.strictEqual(level('BIRT', 'BEF 1870', 'BEF 1870'), 'Very likely', 'and the same date still counts for more');
+  assert.deepStrictEqual([level('BIRT', 'ABT 1870', 'ABT 1850'), level('BIRT', 'BEF 1870', 'BEF 1810'), level('BIRT', 'BEF 1850', 'AFT 1870'), level('BIRT', 'AFT 1870', 'BEF 1850')], ['', '', '', '']);
+});
+
+test('who can\'t be the same person is found without going through every family', () => {
+  const t = open(TEXT), f = t.familyIds().map(id => t.family(id)).find(x => x.husband && x.wife && x.children.length);
+  const looked = [], families = t.data.families, stranger = t.personIds().find(id => !t.person(id).fams.length && !t.person(id).famc.length);
+  t.data.families = new Proxy(families, { ownKeys: (x) => { looked.push(1); return Reflect.ownKeys(x); } });
+  assert.strictEqual(Merge.problem(t, stranger, f.husband), '');
+  assert.strictEqual(looked.length, 0);
+  assert.match(Merge.problem(t, f.husband, f.wife), /are a couple/);
+  assert.match(Merge.problem(t, f.children[0], f.wife), /is a parent of/);
+});

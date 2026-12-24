@@ -81,10 +81,11 @@
   const bigBox = (value, placeholder, rows) => h('textarea.f', { spellcheck: 'true', rows: rows || 3, placeholder: placeholder || '' }, value || '');
 
   /** A dialog whose typing is protected like every other form's. read(): what would be saved; save(value): return false to stay open.
+   * existing: it changes something in the tree already, so with nothing typed there is nothing to save.
    * help(key): what to say about the box the cursor is in, for the rows that were given a key. */
-  function formDialog(app, { title, what, okLabel, body, read, save, focus, extra, help }) {
+  function formDialog(app, { title, what, okLabel, body, read, save, focus, extra, help, existing }) {
     const original = JSON.stringify(read());
-    const finish = () => { if (FT.unansweredDate(d.body)) return; if (save(read()) !== false) d.close(); };
+    const finish = () => { if (FT.unansweredDate(d.body)) return; if ((existing && !entry.changed()) || save(read()) !== false) d.close(); };
     const entry = app.addForm({ what, changed: () => JSON.stringify(read()) !== original, save: finish, discard: () => d.close() });
     const cancel = async (close) => { if (await FT.PersonEditor.okToDiscard(entry)) close(); };
     const d = dialog({ title, cancel, onEnter: finish, onClose: () => app.removeForm(entry),
@@ -126,7 +127,7 @@
     };
     const drawPreview = () => {
       const s = Object.assign(FT.blankSource(''), Templates.apply(tpl, templateValues)), held = [s.repoName, s.callno].filter(Boolean).join(', ');
-      clear(preview).append(h('div.lab', 'Preview'), s.title ? h('div', footnote({ sourceTitle: (x) => x.title }, s), '.', held ? ' ' + held + '.' : '') : h('div.muted', 'Fill in the fields to see the reference.'));
+      clear(preview).append(h('div.lab', 'Preview'), s.title && Templates.started(tpl, templateValues) ? h('div', footnote({ sourceTitle: (x) => x.title }, s), '.', held ? ' ' + held + '.' : '') : h('div.muted', 'Fill in the fields to see the reference.'));
     };
     const drawSide = () => {
       clear(side);
@@ -186,18 +187,22 @@
     const repoName = textBox(repo.name, 'Archive, library, website or person');
     repoName.setAttribute('list', 'ft-repos');
     const repoAddress = textBox(repo.address, 'Address (optional)');
-    repoName.addEventListener('change', () => { const r = Object.values(t.data.repositories).find(x => x.name === repoName.value.trim()); if (r) repoAddress.value = r.address || ''; });
+    // The one in the tree with this name; two may have the same, and then the source stays with its own
+    const repoCalled = (name) => { const called = (r) => !!r && (r.name || '').trim() === name, own = t.repository(s.repo); return !name ? null : called(own) ? own : Object.values(t.data.repositories).find(called); };
+    repoName.addEventListener('change', () => { const r = repoCalled(v(repoName)); if (r) repoAddress.value = r.address || ''; });
     const callno = textBox(s.callno, 'Reference number, shelf mark or film number');
     const text = bigBox(s.text, 'Full text, if short', 3);
     const other = textBox(s.other, 'Other details');
     const quality = qualityBox(s.quality);
-    const notes = FT.V.noteBox(t, s.notes.length > 1 ? s.notes.join('\n\n') : s.notes[0], { label: 'Comments about the source', placeholder: 'Reliability, missing parts, how you obtained it…', rows: 2,
+    const notes = FT.V.noteBox(t, s.notes.length > 1 ? s.notes.join('\n\n') : s.notes[0], { label: 'Comments about the source', placeholder: 'Reliability, missing parts, how you obtained it…', rows: 2, was: s.notes,
       lines: s.notes.length > 1 ? s.notes.flatMap((x, i) => [...(i ? [{ list: '', runs: [] }] : []), ...(t.noteLines(x) || FT.RichText.fromText(x))]) : null });
     const v = (x) => x.value.trim();
     // A template fills in these boxes. What was typed in it is there again if it is opened again from this form
     const filled = { title, author, publ, other, repoName, repoAddress, callno };
     let used = { key: '', values: {} };
     const useTemplate = () => templateForm(app, used, async (boxes, now) => {
+      const held = repoCalled((boxes.repoName || '').trim());
+      if (held && !boxes.repoAddress) boxes.repoAddress = (held.address || '').replace(/[\r\n]+/g, ''); // as the box shows it: a template doesn't ask for the address, and leaving it empty would remove it
       const over = Object.keys(filled).filter(k => v(filled[k]) && v(filled[k]) !== boxes[k] && v(filled[k]) !== (used.boxes || {})[k]);
       if (over.length && !(await FT.UI.confirm('Replace what is in the form?', 'The type, title, author, publisher and repository will be replaced. The quality, text and comments are kept.', 'Replace'))) return;
       type.value = boxes.type;
@@ -206,7 +211,7 @@
       title.focus();
     });
     formDialog(app, {
-      title: sid ? 'Edit source' : 'New source', what: sid ? 'this source' : 'the new source', okLabel: sid ? 'Save' : 'Add source', focus: title,
+      title: sid ? 'Edit source' : 'New source', what: sid ? 'this source' : 'the new source', okLabel: sid ? 'Save' : 'Add source', focus: title, existing: !!sid,
       help: (key) => HELP[key](sortOfSource(type.value)),
       body: [names,
         h('div.src-tpl', h('button.btn', { type: 'button', onclick: useTemplate }, 'Use a template…'), h('span.muted', 'Fills in the boxes below for a census, certificate, headstone, book and so on.')),
@@ -302,7 +307,7 @@
     };
     formDialog(app, {
       title: opts.note ? 'Move note to a source' : changing ? 'Edit source details' : 'Add a source for ' + ownerText(t, pid),
-      what: 'this source', okLabel: opts.note ? 'Move to source' : changing ? 'Save' : 'Add source', focus: chosen ? page : find,
+      what: 'this source', okLabel: opts.note ? 'Move to source' : changing ? 'Save' : 'Add source', focus: chosen ? page : find, existing: changing,
       body: [row('Evidence for', target), h('div.src-row', h('span.lab', 'Source'), pickWrap),
         h('div.src-two', row('Volume / page / film number', page), row('Reference', refn)), entry.el, h('div.src-two', row('Entry date', date.el), row('Quality', quality)),
         row(opts.note ? 'Actual text (from the note)' : 'Actual text', text), noteRow('Comments', note),

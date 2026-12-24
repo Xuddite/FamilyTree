@@ -52,6 +52,17 @@
     return b[0] - a[0] - (b[1] < a[1] || (b[1] === a[1] && b[2] < a[2]) ? 1 : 0);
   }
 
+  /** The second year of a pair as written: "1680/81" -> 1681, "1699/00" -> 1700 */
+  function secondYear(first, second) {
+    const year = parseInt(first, 10), size = Math.pow(10, second.length);
+    let y2 = parseInt(second, 10);
+    if (second.length < first.length) {
+      y2 += Math.floor(year / size) * size;
+      if (y2 < year) y2 += size;
+    }
+    return y2;
+  }
+
   /** Parse one simple date "[day] [month] year[/yy]" (already upper-cased tokens). */
   function parseSimple(tokens) {
     let day = null, month = null, year = null, dual = null;
@@ -64,14 +75,9 @@
       // A trailing number is the year ("14 MAY" has no year: its last token is a month)
       year = parseInt(m[1], 10);
       if (m[2]) {
-        let y2 = parseInt(m[2], 10);
-        if (m[2].length < m[1].length) {
-          // "1680/81" -> 1681; "1699/00" -> 1700
-          const base = Math.floor(year / Math.pow(10, m[2].length)) * Math.pow(10, m[2].length);
-          y2 = base + y2;
-          if (y2 < year) y2 += Math.pow(10, m[2].length);
-        }
-        dual = y2;
+        dual = secondYear(m[1], m[2]);
+        // Old Style and New Style are never more than a year apart: "5/1990", "1850/05" and "1914/18" are something else
+        if (m[1].length < 3 || (dual !== year + 1 && dual !== year)) return null;
       }
       t.pop();
     }
@@ -113,12 +119,23 @@
   /** A year as people write it: 1850, or "44 BCE" for -44. */
   function yearText(y) { return y < 0 ? -y + ' BCE' : String(y); }
 
+  const SAME_DAY = new RegExp('\\b(\\d{1,2})\\/\\1(?= +(?:' + MONTHS.join('|') + '))', 'g');
   function tokenize(s) {
     return s.toUpperCase()
       .replace(/(\d)(ST|ND|RD|TH)\b/g, '$1')
       .replace(/[.,]/g, ' ')
-      .replace(/\b(\d{1,2})\/\1\b(?!\/)/g, '$1') // some programs write "11/11 FEB 1680/1681" (but "5/5/1959" is something else)
+      .replace(SAME_DAY, '$1') // some programs write "11/11 FEB 1680/1681" (but "5/5/1959" and "5/5" are something else)
       .trim().split(/\s+/).filter(Boolean);
+  }
+
+  /** Both ends of a range or period; null if either isn't a date. In "5 AND 10 MAY 1850" the 5 is a day, not the year 5. */
+  function parseEnds(first, second) {
+    const a = parseSimple(first), b = parseSimple(second);
+    if (!a || !b) return null;
+    if (first.length === 1 && /^\d{1,2}$/.test(first[0]) && b.day && a.year >= 1 && a.year <= 31) {
+      return a.year <= b.day ? [Object.assign({}, b, { day: a.year }), b] : null; // "30 AND 2 MAY": which month the 30 is in isn't said
+    }
+    return [a, b];
   }
 
   /**
@@ -155,15 +172,14 @@
     if (toks[0] === 'BET' || toks[0] === 'BETWEEN') {
       const i = toks.indexOf('AND');
       if (i > 1) {
-        const a = parseSimple(toks.slice(1, i)), b = parseSimple(toks.slice(i + 1));
-        if (a && b) { out.kind = 'range'; out.d1 = a; out.d2 = b; finish(out); return out; }
+        const ends = parseEnds(toks.slice(1, i), toks.slice(i + 1));
+        if (ends) { out.kind = 'range'; [out.d1, out.d2] = ends; finish(out); return out; }
       }
     }
     if (toks[0] === 'FROM') {
       const i = toks.indexOf('TO');
-      const a = parseSimple(toks.slice(1, i > 0 ? i : undefined));
-      const b = i > 0 ? parseSimple(toks.slice(i + 1)) : null;
-      if (a && (i < 0 || b)) { out.kind = 'period'; out.d1 = a; out.d2 = b; finish(out); return out; }
+      const ends = i > 0 ? parseEnds(toks.slice(1, i), toks.slice(i + 1)) : [parseSimple(toks.slice(1)), null];
+      if (ends && ends[0]) { out.kind = 'period'; [out.d1, out.d2] = ends; finish(out); return out; }
     }
     if (toks[0] === 'TO' && toks.length > 1) {
       const b = parseSimple(toks.slice(1));
@@ -175,8 +191,8 @@
     if (QUAL_WORDS[toks[0]]) { qual = QUAL_WORDS[toks.shift()]; }
     else if (/^C\d{3,4}$/.test(toks[0])) { qual = 'ABT'; toks[0] = toks[0].slice(1); }
 
-    // "1904/1920": two full years that aren't consecutive = a range
-    if (toks.length === 1) {
+    // "1904/1920": two full years that aren't consecutive = a range (but "before 1850-1860" says more than the range does: text)
+    if (toks.length === 1 && qual !== 'BEF' && qual !== 'AFT') {
       const m = /^(\d{3,4})\/(\d{3,4})$/.exec(toks[0]);
       if (m && Math.abs(+m[2] - +m[1]) > 1) {
         out.kind = 'range'; out.qual = qual;
@@ -312,6 +328,8 @@
   const MONTH_FIRST = new RegExp('(?<!\\d,? )\\b' + MONTH_WORD + '\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:, ?(?=\\d)| (?=\\d{3,4}\\b)|(?= (?:and|to)\\b|$))', 'gi');
   const YEAR_FIRST = /(?<![\d/.-])(\d{4})([/.-])(\d{1,2})\2(\d{1,2})(?![\d/.-])/g;
   const NUMBERS = /(?<![\d/.-])(\d{1,2})([/.-])(\d{1,2})\2(\d{3,4})(?![\d/.-])/g;
+  // "5/1990", at the start or after a word like "about" or "to" (not in "October 5/1990", nor "5 and 7/1990")
+  const MONTH_YEAR = new RegExp('(?<=^|\\b(?:' + Object.keys(QUAL_WORDS).filter(w => w !== '~').join('|') + '|BET|BETWEEN|AND|FROM|TO)\\b\\.? *|~ *)(?<!\\b\\d{1,2} +(?:AND|TO) +)(\\d{1,2})\\/(\\d{4})(?![\\d/.-])', 'gi');
   /**
    * A date as someone typed it -> { date, ask }. date: as it is stored. Reads everything display() can show, and dates in
    * numbers. ask: for one like 5/10/1959, the two dates it could be, when the settings say to ask (date is then as typed).
@@ -327,6 +345,7 @@
           const [d, m] = +b > 12 || (!dayFirst && +a <= 12) ? [+b, +a] : [+a, +b];
           return m >= 1 && m <= 12 ? d + ' ' + MONTHS[m - 1] + ' ' + y : all;
         })
+        .replace(MONTH_YEAR, (all, m, y) => (+m >= 1 && +m <= 12 ? MONTHS[m - 1] + ' ' + y : all))
         .replace(MONTH_FIRST, (all, m, d) => (+d >= 1 && +d <= 31 ? d + ' ' + m + ' ' : all))
         .replace(new RegExp('\\b' + MONTH_WORD + '\\b\\.?', 'gi'), (all, m) => m.slice(0, 3).toUpperCase()).replace(/ +/g, ' ');
       return parse(s).kind === 'text' ? normalize(raw) : normalize(s); // not a date: exactly as it was typed
@@ -411,6 +430,13 @@
     return dayNumber(effectiveYear(b.d1), b.d1.month, b.d1.day) - dayNumber(effectiveYear(a.d1), a.d1.month, a.d1.day);
   }
 
+  /** The day of a time as it is kept ("2026-07-11T04:15:00Z"), where the computer is: "2026-07-10". '' if there is none. */
+  function localDay(time) {
+    const s = String(time || ''), d = new Date(s), pad = (n) => String(n).padStart(2, '0');
+    if (/T00:00:00Z$/.test(s) || isNaN(d)) return s.slice(0, 10); // a date in a file that gave no time is that day everywhere
+    return String(d.getFullYear()).padStart(4, '0') + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
   function today() {
     const n = new Date();
     return n.getDate() + ' ' + MONTHS[n.getMonth()] + ' ' + n.getFullYear();
@@ -449,7 +475,7 @@
     if (p.kind !== 'text' && p.valid && ds.length && ds.every(d => d.year != null)) {
       if (ds.some(d => d.dual)) {
         // "11 FEB 1680/81" -> DATE 11 FEB 1681 (the New Style year), PHRASE keeps how it was written
-        const ns = (d) => simpleToGed(Object.assign({}, d, { year: d.dual, dual: null }));
+        const ns = (d) => simpleToGed(Object.assign({}, d, { year: d.dual || d.year, dual: null })); // (one end of a range may have only one year)
         let date;
         if (p.kind === 'range') date = 'BET ' + ns(p.d1) + ' AND ' + ns(p.d2);
         else if (p.kind === 'period') date = p.d1 && p.d2 ? 'FROM ' + ns(p.d1) + ' TO ' + ns(p.d2) : p.d1 ? 'FROM ' + ns(p.d1) : 'TO ' + ns(p.d2);
@@ -459,18 +485,34 @@
       if (isGed7Date(norm)) return { date: norm, phrase: '' };
     }
     const up = norm.toUpperCase();
-    if ((p.kind === 'text' || p.kind === 'other') && isGed7Date(up)) return { date: up, phrase: '' }; // e.g. "JULIAN 1700"
+    const unclear = /^(BET|FROM) \d{1,2} (AND|TO) \d{1,2} [A-Z]{3} \d/.test(up); // "BET 30 AND 2 MAY 1850" would be from the year 30 (see parseEnds)
+    if ((p.kind === 'text' || p.kind === 'other') && !unclear && isGed7Date(up)) return { date: up, phrase: '' }; // e.g. "JULIAN 1700"
     return { date: '', phrase: norm };
+  }
+
+  /** Is this the DATE that versions up to 1.2.1 wrote for a phrase with a slash in it, and got wrong? They took any two numbers for
+   * an Old Style pair ("7/91" -> 91, "1850/05" -> 1905), and left the year out of an end without one ("BET 1701 AND "). */
+  function misreadBefore(date, phrase) {
+    if (!/\d\/\d/.test(phrase) || /\/\d{3}/.test(phrase)) return false; // (they wrote two numbers at most: 1991 with "7/1991" is someone else's, and right)
+    const wrote = (second) => phrase.replace(/\b(\d+)(?:\/(\d+))?(?= (?:AND|TO) |$)/g, (all, a, b) => (b ? second(a, b) : '')).replace(/\s+/g, ' ').trim();
+    return [wrote(secondYear), wrote((a, b) => +b)].includes(date.replace(/\s+/g, ' '));
+  }
+
+  /** A date and its original wording as we store them. One that can only be written in words has just that one place in a
+   * GEDCOM 7 file, so the two go together: "1914/18 (the war)". Otherwise the date would be gone after saving. */
+  function withPhrase(date, phrase) {
+    return date && phrase && !toGed7(date).date ? { date: date + ' (' + phrase + ')', phrase: '' } : { date, phrase };
   }
 
   /** A GEDCOM 7 DATE (and optional PHRASE) -> { date, phrase } as we store it. The phrase is kept
    * separately only if it says more than the date (otherwise it becomes the date itself). */
   function fromGed7(date, phrase) {
     date = (date || '').trim(); phrase = (phrase || '').trim();
+    if (isGed7Date(date)) date = date.replace(/\bGREGORIAN /g, ''); // the usual calendar needn't be named (but words in an invalid date stay)
     if (!phrase) return { date: normalize(date), phrase: '' };
     const back = toGed7(phrase);
-    if (!date || (back && back.date === date && back.phrase)) return { date: normalize(phrase), phrase: '' };
-    return { date: normalize(date), phrase };
+    if (!date || (back && back.date === date && back.phrase) || misreadBefore(date, phrase)) return { date: normalize(phrase), phrase: '' };
+    return withPhrase(normalize(date), phrase);
   }
 
   // ---------- GEDCOM 5.5.1 ----------
@@ -484,7 +526,7 @@
     const int = /^INT (.+?) ?\((.*)\)$/i.exec(s);
     if (int) { s = int[1]; phrase = int[2].trim(); }
     s = s.replace(/@#D([A-Z ]+)@ ?/gi, (all, c) => (c.toUpperCase() in CAL_551 ? (CAL_551[c.toUpperCase()] + ' ').trimStart() : all));
-    return { date: normalize(s), phrase };
+    return withPhrase(normalize(s), phrase);
   }
   /** Our stored date as GEDCOM 5.5.1 text. */
   function to551(date, phrase) {
@@ -495,7 +537,7 @@
     return phrase && s ? 'INT ' + s + ' (' + phrase + ')' : s;
   }
 
-  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, read, setFormat, setTyped, normalize, display, compare, sortKey, span, monthDay, possible, wholeYears, year, ageBetween, daysBetween, today, dayNumber, toGed7, fromGed7, isGed7Date };
+  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, read, setFormat, setTyped, normalize, display, compare, sortKey, span, monthDay, possible, wholeYears, year, ageBetween, daysBetween, today, localDay, dayNumber, toGed7, fromGed7, isGed7Date };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Dates = api; }
 })(typeof window !== 'undefined' ? window : globalThis);

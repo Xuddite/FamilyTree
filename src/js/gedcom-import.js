@@ -20,8 +20,9 @@
 
   /** Split text into a tree of {level, xref, tag, value, children}. Joins CONC/CONT.
    * A line that isn't GEDCOM (often a note's second line, from a program that didn't mark it) doesn't stop the file
-   * opening: its text joins the note above it, or becomes a note on the same record, and is counted in roots.damaged. */
-  function parseLines(text) {
+   * opening: its text joins the note above it, or becomes a note on the same record, and is counted in roots.damaged.
+   * older: the file is GEDCOM 5.5.1 or before, where every "@" in text is doubled. In GEDCOM 7 only one that starts a line's value is. */
+  function parseLines(text, older) {
     text = text.replace(/^﻿/, '');
     const lines = text.split(/\r\n|\r|\n/);
     const roots = [];
@@ -43,9 +44,8 @@
         continue;
       }
       let level = parseInt(m[1], 10);
-      // A line value starting with "@@" is an escaped "@" (both GEDCOM 5.5.1 and 7)
       let value = m[4] != null ? m[4] : '';
-      if (value.startsWith('@@')) value = value.slice(1);
+      if (!older && value.startsWith('@@')) value = value.slice(1);
       const node = { level, xref: m[2] || null, tag: m[3].toUpperCase(), value, children: [], line: lineNo };
       if (node.tag === 'CONC' || node.tag === 'CONT') {
         const parent = stack[level - 1];
@@ -59,6 +59,12 @@
       stack[level] = node;
       stack.length = level + 1;
     }
+    // Only now that split lines are joined, as a pair may have been split. Text that would then look like a link stays as it is
+    const undouble = (n) => {
+      if (n.value.includes('@@')) { const v = n.value.replace(/@@/g, '@'); if (!/^@[^@]+@$/.test(v.trim())) n.value = v; }
+      n.children.forEach(undouble);
+    };
+    if (older) roots.forEach(undouble);
     return roots;
   }
 
@@ -73,19 +79,59 @@
     return out;
   }
 
-  /** Put the text of shared notes where they are used. Notes are kept as plain text on each person, event,
-   * source citation and so on, so nothing is left pointing at a note record. */
-  function inlineNotes(roots) {
-    const notes = new Map();
-    for (const r of roots) if ((r.tag === 'NOTE' || r.tag === 'SNOTE') && r.xref) notes.set(r.xref, r.value);
-    if (!notes.size) return;
-    const walk = (n) => {
+  /** Put each shared note where it is used, with its language, translations and sources: notes are kept with the
+   * person or event they are about. Returns { shared: how many were used in several places, unused: the records nobody uses }. */
+  function inlineSharedNotes(roots) {
+    const notes = new Map(), uses = new Map();
+    for (const r of roots) if ((r.tag === 'SNOTE' || r.tag === 'NOTE') && r.xref) notes.set(r.xref, r);
+    const move = (n, by) => Object.assign({}, n, { level: n.level + by, children: n.children.map(c => move(c, by)) });
+    const walk = (n, inside) => {
       for (const c of n.children) {
-        if ((c.tag === 'NOTE' || c.tag === 'SNOTE') && notes.has(c.value.trim())) { c.value = notes.get(c.value.trim()); c.tag = 'NOTE'; }
-        walk(c);
+        const x = c.value.trim(), r = (c.tag === 'NOTE' || c.tag === 'SNOTE') && notes.get(x);
+        if (!r) { walk(c, inside); continue; }
+        uses.set(x, (uses.get(x) || 0) + 1);
+        c.tag = 'NOTE'; c.value = r.value;
+        // (a note whose source has that same note under it would go on for ever)
+        c.children = inside.includes(x) ? [] : r.children.filter(k => ['MIME', 'LANG', 'TRAN', 'SOUR'].includes(k.tag)).map(k => move(k, c.level));
+        walk(c, inside.concat(x));
       }
     };
-    roots.forEach(walk);
+    for (const r of roots) if (notes.get(r.xref) !== r) walk(r, []);
+    const unused = [...notes.values()].filter(r => !uses.has(r.xref));
+    for (const r of unused) walk(r, [r.xref]);
+    return { shared: [...uses.values()].filter(n => n > 1).length, unused };
+  }
+
+  /** Two records of one kind with the same number (two files pasted together, say) would become one, and so would all those with
+   * none: give each but the first a number of its own. Returns how many. Links go on meaning the first. */
+  function numberRecords(roots, text) {
+    const PREFIX = { INDI: 'I', FAM: 'F', SOUR: 'S', REPO: 'R', NOTE: 'N', SNOTE: 'N', OBJE: 'M' }, seen = new Set(), next = {};
+    let count = 0, taken = null;
+    for (const r of roots) {
+      const prefix = PREFIX[r.tag], key = prefix + r.xref;
+      if (!prefix || (r.xref && !seen.has(key))) { if (prefix) seen.add(key); continue; }
+      // (a note or photo record nothing links to may have none: nothing is wrong, and it must not be said at every opening)
+      if (r.xref || !['NOTE', 'SNOTE', 'OBJE'].includes(r.tag)) count++;
+      // (a photo record nothing links to isn't saved: without a number it is kept as it is instead, like other unknown records)
+      if (r.tag === 'OBJE') { r.xref = null; continue; }
+      taken = taken || new Set((text.match(/@[^@\s]+@/g) || []).map(x => x.toUpperCase()));
+      do { next[prefix] = (next[prefix] || 0) + 1; r.xref = '@' + prefix + next[prefix] + '@'; } while (taken.has(r.xref));
+      seen.add(prefix + r.xref);
+    }
+    return count;
+  }
+  /** What to say about them */
+  const numberedText = (n) => `${n} ${n === 1 ? 'record' : 'records'} had no number, or the same number as another record. ${n === 1 ? 'It was' : 'They were'} kept, but the family links may be wrong.`;
+
+  /** Records that are kept as they are have numbers too, and a link may be to a record that isn't in the file: nothing new may get
+   * those numbers. used: { I: Set of 'I1'..., F: ... } */
+  function reserveIds(roots, text, used) {
+    const isOurs = (r) => ['INDI', 'FAM', 'OBJE', 'SOUR', 'REPO'].includes(r.tag), ours = new Set(roots.filter(isOurs).map(r => r.xref));
+    for (const [x, id, prefix] of text.matchAll(/@(([IFMSR])\d+)@/g)) if (!ours.has(x)) used[prefix].add(id);
+    for (const r of roots) {
+      const m = !isOurs(r) && /^@(([IFMSR])\d+)@$/.exec(r.xref || '');
+      if (m) used[m[2]].add(m[1]);
+    }
   }
 
   function child(node, tag) { return node.children.find(c => c.tag === tag) || null; }
@@ -172,6 +218,23 @@
     return c;
   }
 
+  /** Older files may write a source out in full ("2 SOUR Parish register") instead of pointing at a record: make it one.
+   * (Also in GEDCOM 7, where earlier versions of this program kept such lines as they were.) */
+  function writtenOut(c, data, sMap, sUsed) {
+    const v = c.value.trim();
+    if (!v || /^@[^@]+@$/.test(v)) return;
+    const key = 'text:' + v;
+    if (!sMap.has(key)) {
+      let n = sUsed.size + 1;
+      while (sUsed.has('S' + n)) n++;
+      const id = 'S' + n, line = v.split('\n')[0], short = line.length <= 200 ? line : line.slice(0, 200) + '…';
+      sUsed.add(id);
+      sMap.set(key, id);
+      data.sources[id] = Object.assign(M.blankSource(id), { uid: M.newUid(), title: short, text: short === v ? '' : v });
+    }
+    c.value = key;
+  }
+
   /** What a record's "last changed" lines hold besides the date (notes about the change) */
   function keepChange(r, rec) {
     const c = child(r, 'CHAN'), more = c ? c.children.filter(x => x.tag !== 'DATE') : [];
@@ -226,7 +289,8 @@
     const renum = new Map();
     for (const map of maps) for (const [x, id] of map) if (x !== `@${id}@`) renum.set(x, `@${id}@`);
     if (!renum.size) return;
-    const fix = (l) => l.replace(/^(\d+ (?:@[^@ ]+@ )?\S+ )(@[^@ ]+@)$/, (all, a, x) => a + (renum.get(x) || x));
+    // (a submitter may have had the same number as a source, say)
+    const fix = (l) => l.replace(/^(\d+ (?:@[^@ ]+@ )?(\S+) )(@[^@ ]+@)$/, (all, a, tag, x) => a + (!/^(SUBM|SUBN|ANCI|DESI|NOTE|SNOTE)$/.test(tag) && renum.get(x) || x));
     const walk = (o) => {
       for (const [k, v] of Object.entries(o)) {
         if (Array.isArray(v) && /extra$/i.test(k)) o[k] = v.map(fix);
@@ -234,6 +298,21 @@
       }
     };
     walk(data);
+  }
+
+  /** For the exports: tree data without what is kept about the people in "skip" on those who stay: an association with them, or
+   * a note on a marriage to them. A copy, so the open tree is not changed. */
+  function leaveOut(data, skip) {
+    if (!skip.size) return data;
+    const d = JSON.parse(JSON.stringify(data)), gone = new Set(skip);
+    for (const f of Object.values(d.families)) {
+      const all = [f.husband, f.wife, ...f.children].filter(Boolean);
+      if (all.length && all.every(x => skip.has(x))) gone.add(f.id);
+      if (f.members) f.members = f.members.filter(x => !skip.has(x.id));
+    }
+    M.unlinkRaw(d, (l) => M.linksTo(l, gone));
+    for (const p of Object.values(d.people)) if (p.famLinks) p.famLinks = p.famLinks.filter(x => { const f = d.families[x.fam]; return f && !skip.has(f.husband) && !skip.has(f.wife); });
+    return d;
   }
 
   /** RESN: confidential or privacy is our "private" switch; locked is only kept */
@@ -249,8 +328,8 @@
       const d = Dates.from551(dn.value);
       ev.date = d.date;
       if (d.phrase) ev.datePhrase = d.phrase;
-      if (dn.children.length) ev.dateExtra = under(dn);
     }
+    if (dn && dn.children.length) ev.dateExtra = under(dn);
     const sd = child(node, 'SDATE') || child(node, '_SDATE'); // not in the standard until GEDCOM 7, but several programs write it
     if (sd && sd.value.trim()) {
       ev.sortDate = Dates.from551(sd.value).date;
@@ -258,10 +337,8 @@
     }
     const resn = child(node, 'RESN');
     if (resn) readRestriction(resn, ev);
-    if (pn && pn.value.trim()) {
-      ev.place = pn.value.trim();
-      if (pn.children.length) ev.placeExtra = under(pn); // map coordinates and so on
-    }
+    if (pn && pn.value.trim()) ev.place = pn.value.trim();
+    if (pn && pn.children.length) ev.placeExtra = under(pn); // map coordinates and so on, even with no name
     if (node.value && node.value !== 'Y') ev.value = node.value;
     const type = child(node, 'TYPE');
     let keepType = false;
@@ -275,7 +352,8 @@
     const caus = node.children.find(c => c.tag === 'CAUS' && !c.children.length);
     if (caus && caus.value) ev.cause = caus.value;
     const cited = cite(node, ev);
-    const extra = node.children.filter(c => !cited.has(c) && !['DATE', 'PLAC', 'NOTE'].includes(c.tag) && c !== resn && (c !== sd || !ev.sortDate) && (c.tag !== 'TYPE' || (c === type && keepType)) && c !== caus && !SKIP_TAGS.has(c.tag));
+    for (const n of node.children) if (n.tag === 'NOTE') cite(n, ev); // a note's source becomes the event's
+    const extra = node.children.filter(c => !cited.has(c) && c !== dn && c !== pn && c.tag !== 'NOTE' && (!['DATE', 'PLAC'].includes(c.tag) || c.value || c.children.length) && c !== resn && (c !== sd || !ev.sortDate) && (c.tag !== 'TYPE' || (c === type && keepType)) && c !== caus && !SKIP_TAGS.has(c.tag));
     if (extra.length) ev.extra = extra.flatMap(c => nodeToLines(c, node.level + 1));
     return ev;
   }
@@ -292,12 +370,15 @@
    */
   function importGedcom(text, opts) {
     opts = opts || {};
-    const roots = parseLines(text);
-    inlineNotes(roots);
+    const roots = parseLines(text, true);
+    const renumbered = numberRecords(roots, text);
+    const sharedNotes = inlineSharedNotes(roots);
     const damaged = roots.damaged;
     const data = M.Tree.emptyData(opts.title || 'Family Tree');
-    const report = { people: 0, families: 0, notes: 0, skipped: {}, warnings: [], source: '', damaged };
+    const report = { people: 0, families: 0, notes: 0, skipped: {}, warnings: [], source: '', damaged, lost: renumbered ? [numberedText(renumbered)] : [] };
     const skip = (tag) => { report.skipped[tag] = (report.skipped[tag] || 0) + 1; };
+    // (the text of a shared note goes where it is used, and there is no place there for its number)
+    for (const r of roots) if (r.tag === 'NOTE' && !sharedNotes.unused.includes(r)) for (const c of r.children) if (c.tag === 'REFN') skip('shared note REFN');
 
     const head = roots.find(r => r.tag === 'HEAD');
     if (head) report.source = childVal(child(head, 'SOUR') || { children: [] }, 'NAME') || childVal(head, 'SOUR');
@@ -308,6 +389,7 @@
     const pMap = new Map(), fMap = new Map(), mMap = new Map(), sMap = new Map(), rMap = new Map();
     const pUsed = new Set(), fUsed = new Set(), mUsed = new Set(), sUsed = new Set(), rUsed = new Set();
     // Assign IDs first so references can be resolved in any order
+    reserveIds(roots, text, { I: pUsed, F: fUsed, M: mUsed, S: sUsed, R: rUsed });
     for (const r of roots) {
       if (r.tag === 'INDI' && r.xref) idFromXref(r.xref, 'I', pMap, pUsed);
       if (r.tag === 'FAM' && r.xref) idFromXref(r.xref, 'F', fMap, fUsed);
@@ -319,27 +401,12 @@
     const addEvent = (x, ev) => { if (!M.isBlankAttribute(ev)) x.events.push(ev); };
 
     // ---- sources
-    /** Older files may write a source out in full ("2 SOUR Parish register") instead of pointing at a record: make it one. */
-    const writtenOut = (c) => {
-      const v = c.value.trim();
-      if (!v || /^@[^@]+@$/.test(v)) return;
-      const key = 'text:' + v;
-      if (!sMap.has(key)) {
-        let n = sUsed.size + 1;
-        while (sUsed.has('S' + n)) n++;
-        const id = 'S' + n, line = v.split('\n')[0], short = line.length <= 200 ? line : line.slice(0, 200) + '…';
-        sUsed.add(id);
-        sMap.set(key, id);
-        data.sources[id] = Object.assign(M.blankSource(id), { uid: M.newUid(), title: short, text: short === v ? '' : v });
-      }
-      c.value = key;
-    };
     /** Put the citations under a line onto the thing it became. Returns the lines that were used. */
     const cite = (node, thing) => {
       const used = new Set();
       for (const c of node.children) {
         if (c.tag !== 'SOUR') continue;
-        writtenOut(c);
+        writtenOut(c, data, sMap, sUsed);
         const x = readCitation(c, sMap, (d) => Dates.from551(d.value), mediaLink);
         if (x) { used.add(c); thing.citations = (thing.citations || []).concat(x); }
       }
@@ -358,8 +425,11 @@
       const path = file ? file.value : '';
       const m = { id, file: MF.fromPath(path), form: formOf(path, (file && childVal(file, 'FORM')) || childVal(r, 'FORM')),
         title: (file && childVal(file, 'TITL')) || childVal(r, 'TITL'), changed: chanToIso(r) || M.nowStamp() };
-      const extra = r.children.filter(c => !['FILE', 'FORM', 'TITL', 'CHAN'].includes(c.tag)).flatMap(c => nodeToLines(c, 1));
+      // Another file in the same record (the back of a photo, say) is kept, written the way GEDCOM 7 does
+      const another = (f) => Object.assign({}, f, { value: MF.fromPath(f.value), children: f.children.map(c => (c.tag === 'FORM' ? Object.assign({}, c, { value: formOf(f.value, c.value) || c.value }) : c)) });
+      const extra = r.children.filter(c => c !== file && !['FORM', 'TITL', 'CHAN'].includes(c.tag)).flatMap(c => nodeToLines(c.tag === 'FILE' && c.value ? another(c) : c, 1));
       if (extra.length) m.extra = extra;
+      keepChange(r, m);
       data.media[id] = m;
       if (m.file) byFile.set(m.file, m);
     }
@@ -381,7 +451,7 @@
         report.photos = (report.photos || 0) + 1;
       }
       const l = { id: m.id };
-      const extra = node.children.filter(c => !['FILE', 'FORM'].includes(c.tag) && !(c.tag === 'TITL' && c.value === m.title))
+      const extra = node.children.filter(c => c !== child(node, 'FILE') && c.tag !== 'FORM' && !(c.tag === 'TITL' && c.value === m.title))
         .flatMap(c => nodeToLines(c, node.level + 1));
       if (extra.length) l.extra = extra;
       return l;
@@ -396,12 +466,19 @@
       const p = M.blankPerson(id);
       p.names = [];
       p.changed = chanToIso(r) || p.changed;
+      keepChange(r, p);
       for (const c of r.children) {
         switch (c.tag) {
           case 'NAME': {
-            const n = splitName(c.value, childVal(c, 'GIVN'));
-            const nsfx = childVal(c, 'NSFX'), npfx = childVal(c, 'NPFX');
-            const type = (childVal(c, 'TYPE') || '').toLowerCase();
+            const nsfx = childVal(c, 'NSFX'), npfx = childVal(c, 'NPFX'), givn = childVal(c, 'GIVN').trim();
+            let n = splitName(c.value, givn);
+            // "Dr. John /Smith/" with NPFX Dr.: the title is on the NAME line as well, and isn't part of the given name
+            const starts = (s, pre) => s === pre || s.startsWith(pre + ' '), title = npfx.trim().replace(/\//g, '-');
+            if (title && starts(n.given, title) && !starts(givn, npfx.trim())) {
+              n.given = n.given.slice(title.length).trim();
+              if (!n.given && givn) n = splitName(c.value.trim().slice(title.length), givn); // "Dr. /Lam/ Mei-ling"
+            }
+            const typeNode = child(c, 'TYPE'), type = (typeNode ? typeNode.value : '').trim().toLowerCase();
             const nameType = p.names.length === 0 ? 'birth' : (type === 'married' ? 'married' : 'aka');
             const rec = { type: nameType, given: n.given, surname: n.surname, prefix: npfx || '', suffix: n.suffix || nsfx || '' };
             if (n.surnameFirst || /^SURNAME_FIRST$/i.test(childVal(c, '_NAMEORDER'))) rec.surnameFirst = true;
@@ -413,6 +490,13 @@
             if (nsfx.includes('/') && nsfx.replace(/\//g, '-') === rec.suffix) rec.suffix = nsfx;
             if (!n.given && childVal(c, 'GIVN')) rec.given = childVal(c, 'GIVN');
             if (!n.surname && childVal(c, 'SURN') && !/\//.test(c.value)) rec.surname = childVal(c, 'SURN');
+            // A kind of name the program has no word for (immigrant, maiden...) is kept, the way GEDCOM 7 writes it
+            if (type && type !== (nameType === 'birth' ? 'birth' : nameType)) {
+              const std = ['aka', 'birth', 'immigrant', 'maiden', 'married', 'professional', 'other'].includes(type);
+              rec.extra = ['0 TYPE ' + (std ? type.toUpperCase() : 'OTHER'), ...(std ? [] : ['1 PHRASE ' + typeNode.value.trim()]), ...typeNode.children.flatMap(x => nodeToLines(x, 2))];
+            }
+            // "van der" and "Berg", for as long as the surname is unchanged (see nameLines in gedcom7.js)
+            if (childVal(c, 'SPFX').trim()) rec.pieces = [{ of: 'surname', text: rec.surname.trim(), extra: ['SPFX', 'SURN'].flatMap(tag => c.children.filter(s => s.tag === tag && s.value.trim())).flatMap(s => nodeToLines(s, 2)) }];
             p.names.push(rec);
             // Every nickname, from any of the names, is kept as one of the person's nicknames
             for (const s of c.children) if (s.tag === 'NICK' && s.value.trim() && !p.nicks.includes(s.value.trim())) p.nicks.push(s.value.trim());
@@ -428,7 +512,7 @@
                 if (more.length) fr.extra = more.flatMap(x => nodeToLines(x, 3));
                 p.names.push(fr);
               }
-              else if (!['NSFX', 'NPFX', 'NICK', 'TYPE', 'GIVN', 'SURN', '_NAMEORDER'].includes(s.tag)) {
+              else if (!['NSFX', 'NPFX', 'NICK', 'TYPE', 'GIVN', 'SPFX', 'SURN', '_NAMEORDER'].includes(s.tag)) {
                 rec.extra = (rec.extra || []).concat(nodeToLines(s, 2));
               }
             }
@@ -442,13 +526,17 @@
             break;
           case 'RESN': readRestriction(c, p); break;
           case '_TAG': p.tags = (p.tags || []).concat(c.value); break;
-          case 'FAMS': if (fMap.has(c.value)) p.fams.push(fMap.get(c.value)); else report.warnings.push(`${id}: spouse family ${c.value} not found`); break;
+          case 'FAMS':
+            if (fMap.has(c.value) && c.children.length) p.famLinks = (p.famLinks || []).concat({ fam: fMap.get(c.value), extra: under(c) });
+            if (fMap.has(c.value)) p.fams.push(fMap.get(c.value)); else report.warnings.push(`${id}: spouse family ${c.value} not found`); break;
           case 'FAMC': {
             if (!fMap.has(c.value)) { report.warnings.push(`${id}: parent family ${c.value} not found`); break; }
             const fc = { fam: fMap.get(c.value) };
             const pedi = childVal(c, 'PEDI').toLowerCase();
             if (pedi && !/^(birth|natural|biological)$/.test(pedi)) fc.pedi = pedi;
             if (/^y/i.test(childVal(c, '_PRIMARY'))) fc.primary = true;
+            const more = c.children.filter(x => !['PEDI', '_PRIMARY'].includes(x.tag)); // notes on it, and whether it is proven
+            if (more.length) fc.extra = more.flatMap(x => nodeToLines(x, 2));
             p.famc.push(fc);
             break;
           }
@@ -496,6 +584,7 @@
       const id = fMap.get(r.xref);
       const f = M.blankFamily(id);
       f.changed = chanToIso(r) || f.changed;
+      keepChange(r, f);
       for (const c of r.children) {
         switch (c.tag) {
           // Some programs write a same-sex couple as two HUSB (or two WIFE) lines: use the other slot
@@ -515,7 +604,7 @@
             if (cid && rel && rel !== 'natural' && rel !== 'birth') f._rel = Object.assign(f._rel || {}, { [cid]: rel });
             break;
           }
-          case 'NOTE': { const t = noteText(c, notesByXref); if (t) { f.notes.push(t); report.notes++; } break; }
+          case 'NOTE': { const t = noteText(c, notesByXref); if (t) { f.notes.push(t); report.notes++; } cite(c, f); break; }
           case 'SOUR': if (!cite({ children: [c] }, f).size) f.extra.push(...nodeToLines(c, 1)); break;
           case 'RESN': readRestriction(c, f); break;
           case '_UID': if (!f.uid) f.uid = c.value; else f.extra.push(...nodeToLines(c, 1)); break;
@@ -586,7 +675,8 @@
     // Other top-level records are kept as they are
     report.sources = Object.keys(data.sources).length;
     report.photos = Object.keys(data.media).length;
-    const otherTop = roots.filter(r => !['HEAD', 'TRLR', 'INDI', 'FAM', 'NOTE'].includes(r.tag) && !(['OBJE', 'SOUR', 'REPO'].includes(r.tag) && r.xref));
+    for (const r of sharedNotes.unused) r.tag = 'SNOTE'; // what GEDCOM 7 calls a note record. The others are where they were used
+    const otherTop = roots.filter(r => !['HEAD', 'TRLR', 'INDI', 'FAM', 'NOTE'].includes(r.tag) && !(r.tag === 'SNOTE' && !sharedNotes.unused.includes(r)) && !(['OBJE', 'SOUR', 'REPO'].includes(r.tag) && r.xref));
     if (otherTop.length) {
       data.meta.gedcomExtra = otherTop.flatMap(r => nodeToLines(r, 0));
       for (const r of otherTop) skip(r.tag + ' record (kept)');
@@ -603,7 +693,7 @@
     return { data, report };
   }
 
-  const api = { readCitation, readSource, readRepository, fixLinks, inlineNotes, importGedcom, parseLines, splitName, nodeToLines, child, childVal, idFromXref, chanToIso, EVENT_TAGS, SKIP_TAGS };
+  const api = { readCitation, readSource, readRepository, fixLinks, inlineSharedNotes, numberRecords, numberedText, reserveIds, writtenOut, leaveOut, importGedcom, parseLines, splitName, nodeToLines, child, childVal, idFromXref, chanToIso, EVENT_TAGS, SKIP_TAGS };
   if (isNode) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Gedcom = Object.assign(root.FT.Gedcom || {}, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

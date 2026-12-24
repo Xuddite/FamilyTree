@@ -6,12 +6,17 @@
   const M = isNode ? require('../model.js') : root.FT;
   const Dates = isNode ? require('../dates.js') : root.FT.Dates;
   const D = isNode ? require('./doc.js') : root.FT.Doc;
-  const { sorry, join, bold, pageSize } = D;
+  const { sorry, join, bold, pageSize, plain } = D;
   const { eventLabel, happened, lifeEvents, ageText, pediLabel } = M;
   const { isParentPedi } = M.Tree;
 
   const thisYear = (rep) => +rep.opts.today.split(' ').pop();
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
+  /** Is this child someone's own (or adopted), and not only a step- or foster child? */
+  const ownChild = (t, c, id) => c.famc.some(fc => { const f = isParentPedi(fc.pedi) && t.family(fc.fam); return !!f && (f.husband === id || f.wife === id); });
+  /** For a spreadsheet: the numbers of these sources, and a sheet with the list of them */
+  const sourceNos = (cites) => cites.map(c => c.note).sort((a, b) => a - b).join(', ');
+  const sourceSheet = (rep) => (rep.notes.length ? [{ name: 'Sources', cols: [{ title: 'No.', width: 8 }, { title: 'Source', width: 110 }], rows: rep.notes.map(x => [x.n, plain(x.runs)]) }] : []);
 
   // ---------- family group sheet ----------
   /** The families someone's sheet can be about: [{ fam, label }] */
@@ -81,7 +86,7 @@
       deepest = Math.max(deepest, gen);
       if (again) { // their own children are already listed
         blocks.push({ k: 'item', level: gen - 1, runs: [...main, ' (see ', { t: again, to: 'd' + again }, ')'] });
-        rows.push([number, gen, rep.name(p), p.sex, '', '', '', '', 'See ' + again]);
+        rows.push([number, gen, rep.name(p), p.sex, '', '', '', '', 'See ' + again, '']);
         return;
       }
       numberOf.set(p.id, number);
@@ -89,23 +94,27 @@
       const b = t.birth(p), d = t.death(p);
       rows.push([number, gen, rep.name(p), p.sex, year(b), (b && b.place) || '', year(d), (d && d.place) || '',
         fams.map(sf => rep.spouseName(sf) + (rep.marriage(sf.family) ? ' (' + rep.marriageMark(sf) + ')' : '')).join('; ')]);
+      const row = rows[rows.length - 1], used = [...cites];
       let n = 0;
       for (const sf of fams) {
         const e = rep.marriage(sf.family), own = sf.spouse ? rep.vitals(sf.spouse, o.places) : '', when = o.places ? rep.datePlace(e) : rep.date(e);
         if (o.spouses) {
+          const its = rep.cite((e && e.citations) || [], sf.family.citations || []);
+          used.push(...its.filter(x => !used.some(y => y.note === x.note)));
           blocks.push({ k: 'item', level: gen - 1, spouse: true, runs: [rep.marriageMark(sf, true).split(' ')[0] + ' ', bold(rep.spouseName(sf)), when ? ' (' + when + ')' : '', own ? ', ' + own : '',
-            t.event(sf.family, 'DIV') ? '; divorced' : '', ...rep.cite((e && e.citations) || [], sf.family.citations || [])] });
+            t.events(sf.family, 'DIV').some(happened) ? '; divorced' : '', ...its] });
         }
         const kids = rep.kids(p.id, sf.fam);
         if (gen < o.gens) for (const c of kids) visit(c, number + '.' + (++n), gen + 1, pediLabel(t.childPedi(c.id, sf.fam)));
         else if (kids.length) blocks.push({ k: 'item', level: gen, runs: [plural(kids.length, 'child', 'children') + ' not shown'], muted: true });
       }
+      row.push(sourceNos(used));
     };
     visit(t.person(pid), '1', 1, '');
     blocks.push(...rep.sourceList());
     return { title: 'Descendants of ' + rep.name(t.person(pid)), subtitle: t.lifespan(pid), blocks,
       info: `${plural(numberOf.size, 'person', 'people')}, ${plural(deepest, 'generation')}`,
-      sheets: [{ name: 'Descendants', cols: [['No.', 12], ['Generation', 11], ['Name', 34], ['Sex', 6], ['Born', 18], ['Birthplace', 34], ['Died', 18], ['Place of death', 34], ['Spouses', 50]].map(([title, width]) => ({ title, width })), rows }] };
+      sheets: [{ name: 'Descendants', cols: [['No.', 12], ['Generation', 11], ['Name', 34], ['Sex', 6], ['Born', 18], ['Birthplace', 34], ['Died', 18], ['Place of death', 34], ['Spouses', 50], ...(rep.notes.length ? [['Sources', 12]] : [])].map(([title, width]) => ({ title, width })), rows: rep.notes.length ? rows : rows.map(r => r.slice(0, -1)) }, ...sourceSheet(rep)] };
   }
 
   // ---------- timeline ----------
@@ -125,7 +134,8 @@
     for (const r of rows) {
       r.from = year(t.birth(r.p));
       const d = year(t.death(r.p)), open = t.hasDied(r.p) || !t.isLiving(r.p, nowYear);
-      r.to = d || (r.from && !open ? nowYear : null);
+      // Died, but that is private: only their birth is marked, as neither a bar up to now nor one for a death would be right
+      r.to = d || (r.from && !open ? (t.dead && t.dead.has(r.p.id) ? r.from : nowYear) : null);
       r.vague = !!r.from && !r.to; // died, but nobody knows when
       if (r.vague) r.to = r.from + 5;
     }
@@ -166,7 +176,7 @@
       for (const x of pf ? [pf.father, pf.mother] : []) if (x) add(x, 'father', ['DEAT']);
       for (const s of t.siblingList(pid)) if (s.kind === 'full' || s.kind === 'half') add(s.person, 'brother', ['BIRT', 'DEAT']);
       for (const sf of t.spouseFamilies(pid)) if (sf.spouse) add(sf.spouse, 'husband', ['DEAT']);
-      for (const c of t.allChildren(pid)) add(c, 'son', ['BIRT', 'DEAT']);
+      for (const c of t.allChildren(pid)) if (ownChild(t, c, pid)) add(c, 'son', ['BIRT', 'DEAT']);
       rows.forEach((x, i) => { x.i = i; });
       rows.sort((a, b) => (a.key === b.key ? a.i - b.i : a.key < b.key ? -1 : 1));
     }
@@ -180,8 +190,10 @@
         rows: rows.map(x => [[rep.date(x.e)], [ageAt(x)], { paras: [[x.own ? bold(x.what) : x.what, ...rep.cite(x.own ? x.e.citations || [] : [])], ...(x.more ? [[x.more]] : []), ...(o.notes && x.own && x.e.note ? [rep.noteRuns(x.e.note, '\n').map(r => ({ t: r.t || r, i: true, b: r.b }))] : [])] }, [x.e.place || '']]) });
     } else blocks.push({ k: 'p', cls: 'muted', runs: ['No events recorded.'] });
     blocks.push(...rep.sourceList());
+    const notes = o.notes, cited = rep.notes.length > 0;
     return { title: 'Timeline of ' + rep.name(p), subtitle: t.lifespan(p), blocks, info: plural(rows.length, 'event'),
-      sheets: [{ name: 'Timeline', cols: [['Date', 20], ['Age', 8], ['Event', 44], ['Details', 30], ['Place', 40]].map(([title, width]) => ({ title, width })), rows: rows.map(x => [rep.date(x.e), ageAt(x), x.what, x.more, x.e.place || '']) }] };
+      sheets: [{ name: 'Timeline', cols: [['Date', 20], ['Age', 8], ['Event', 44], ['Details', 30], ['Place', 40], ...(notes ? [['Notes', 50]] : []), ...(cited ? [['Sources', 12]] : [])].map(([title, width]) => ({ title, width })),
+        rows: rows.map(x => [rep.date(x.e), ageAt(x), x.what, x.more, x.e.place || '', ...(notes ? [x.own && x.e.note ? plain(rep.noteRuns(x.e.note, '\n')) : ''] : []), ...(cited ? [x.own ? sourceNos(rep.cite(x.e.citations || [])) : ''] : [])]) }, ...sourceSheet(rep)] };
   }
 
   // ---------- calendar ----------
@@ -189,8 +201,8 @@
   function kin(t, pid, own) {
     const found = new Set(own ? [pid] : t._ancestry(pid, false).keys()), todo = [...found];
     while (todo.length) {
-      const id = todo.pop(), theirs = (fc) => { const f = isParentPedi(fc.pedi) && t.family(fc.fam); return f && (f.husband === id || f.wife === id); }; // not step-children
-      for (const c of t.allChildren(id)) if (!found.has(c.id) && c.famc.some(theirs)) { found.add(c.id); todo.push(c.id); }
+      const id = todo.pop();
+      for (const c of t.allChildren(id)) if (!found.has(c.id) && ownChild(t, c, id)) { found.add(c.id); todo.push(c.id); }
     }
     return found;
   }
@@ -200,14 +212,14 @@
     const t = rep.t, out = [], who = o.who === 'all' ? null : kin(t, pid, o.who === 'descendants');
     const day = (e) => e && Dates.monthDay(e.date);
     const wanted = (id) => !who || who.has(id) || t.spouseFamilies(id).some(sf => sf.spouse && who.has(sf.spouse.id));
-    const alive = new Map(), living = (p) => { if (!alive.has(p.id)) alive.set(p.id, t.isLiving(p, thisYear(rep))); return alive.get(p.id); };
+    const alive = new Map(), living = (p) => { if (!alive.has(p.id)) alive.set(p.id, !(t.dead && t.dead.has(p.id)) && t.isLiving(p, thisYear(rep))); return alive.get(p.id); };
     if (o.birthdays) for (const p of t.people()) {
       const d = day(t.event(p, 'BIRT'));
       if (d && (!o.living || living(p)) && wanted(p.id)) out.push(Object.assign(d, { what: 'birth', people: [p] }));
     }
     if (o.anniversaries) for (const id of t.familyIds()) {
       const f = t.family(id), a = t.person(f.husband), b = t.person(f.wife), d = day(t.event(f, 'MARR'));
-      if (!d || !a || !b || ['DIV', 'ANUL', 'SEP'].some(type => t.event(f, type)) || (o.living && !(living(a) && living(b))) || !(wanted(a.id) || wanted(b.id))) continue;
+      if (!d || !a || !b || ['DIV', 'ANUL', 'SEP'].some(type => t.events(f, type).some(happened)) || (o.living && !(living(a) && living(b))) || !(wanted(a.id) || wanted(b.id))) continue;
       out.push(Object.assign(d, { what: 'marriage', people: [a, b] }));
     }
     return out.filter(x => x.year == null || x.year <= o.year);

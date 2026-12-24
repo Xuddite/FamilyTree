@@ -114,3 +114,14 @@ test('formatted notes: a note\'s language and source stay, and a translation is 
   const old = open(file('1 NOTE Born in May', '2 TRAN <p>Born in <b>June</b></p>', '3 MIME text/html'));
   assert.deepStrictEqual([old.person('I1').notes, old.noteLines('Born in May')], [['Born in May'], null]);
 });
+
+test('formatted notes: the numbers of Windows for curly quotes and dashes', () => {
+  assert.strictEqual(text('<p>She didn&#146;t say &#147;yes&#148; &#150; ever&#133; &#x92;tis &#128;5 &#159;</p>'), 'She didn’t say “yes” – ever… ’tis €5 Ÿ');
+  assert.strictEqual(text('a&#129;&#141;&#143;&#144;&#157;b&#160;c'), 'ab c'); // these five mean nothing
+  // The note itself may have those characters as they were
+  assert.ok(R.sameWords('She didn\u0092t', 'She didn’t'));
+  assert.ok(!R.sameWords('She didnt', 'She didn’t'));
+  const file = ['0 HEAD', '1 GEDC', '2 VERS 7.0', '0 @I1@ INDI', '1 NAME Ann /Example/', '1 NOTE Don\u0092t <', '2 TRAN <p><b>Don&#146;t</b> &lt;</p>', '3 MIME text/html', '0 TRLR'].join('\n');
+  const t = new Tree(readTreeFile(file).data);
+  assert.deepStrictEqual(R.toText(t.noteLines(t.person('I1').notes[0]) || []), 'Don’t <');
+});

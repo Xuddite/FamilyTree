@@ -13,11 +13,13 @@
   const isNode = typeof module !== 'undefined' && module.exports;
   const M = isNode ? require('./model.js') : root.FT;
   const Dates = isNode ? require('./dates.js') : root.FT.Dates;
+  const G = isNode ? require('./gedcom-import.js') : root.FT.Gedcom;
 
   const MAX = 200; // split long values with CONC well under GEDCOM's 255-character limit
 
-  /** GEDCOM doubles an "@" that starts a value, so it isn't taken for a link to a record */
-  const escAt = (s) => (s.startsWith('@') ? '@' + s : s);
+  /** GEDCOM doubles an "@" that starts a value, so it isn't taken for a link to a record. Two together are doubled too, or they
+   * would be read as one. (Any other is left single: not every program turns "ann@@example.com" back.) */
+  const escAt = (s) => s.replace(/@{2,}|^@/g, (x) => x + x);
 
   function textLines(level, tag, text, xref) {
     const out = [];
@@ -29,7 +31,9 @@
         let chunk = rest.slice(0, MAX);
         // don't split just before or after a space (some readers trim CONC values)
         if (rest.length > MAX) {
-          while (chunk.length > 1 && (chunk.endsWith(' ') || rest[chunk.length] === ' ')) chunk = chunk.slice(0, -1);
+          // or in the middle of an emoji, which is two characters here
+          while (chunk.length > 1 && (chunk.endsWith(' ') || rest[chunk.length] === ' ' || /[\uD800-\uDBFF]$/.test(chunk))) chunk = chunk.slice(0, -1);
+          if (/[\uD800-\uDBFF]$/.test(chunk)) chunk = rest.slice(0, 2);
         }
         rest = rest.slice(chunk.length);
         let line;
@@ -78,8 +82,19 @@
     });
   }
 
+  /** What else is kept about a name. GEDCOM 7's "TYPE OTHER" with the words under it is just the words here */
+  function nameExtra(n) {
+    const isType = (l) => /^0 TYPE\b/.test(l), type = M.rawBlocks(n.extra || [], 0).find(b => isType(b[0]));
+    if (!type) return relevel(n.extra, 0, 2);
+    const words = type.find(l => l.startsWith('1 PHRASE '));
+    return [`2 TYPE ${words ? words.slice(9) : type[0].slice(7).toLowerCase()}`, ...relevel(M.dropRaw(n.extra, isType), 0, 2)];
+  }
+
   /** RESN: 5.5.1 has room for one word */
   const restriction = (level, x) => (x.private ? [`${level} RESN confidential`] : (x.resn || []).includes('LOCKED') ? [`${level} RESN locked`] : []);
+
+  /** GEDCOM 7's codes for how an associated person is related, in words (that ROLES in gedcom7.js knows) */
+  const ROLE_WORDS = { CHIL: 'Child', FATH: 'Father', GODP: 'Godparent', HUSB: 'Husband', MOTH: 'Mother', MULTIPLE: 'Multiple birth', NGHBR: 'Neighbour', SPOU: 'Spouse', WITN: 'Witness' };
 
   /** Structures GEDCOM 7 has instead of GEDCOM 5.5.1's, turned back (see modernise in gedcom7.js) */
   function older(list) {
@@ -90,10 +105,10 @@
       if (type) { out.push(`${level} ${type[1]} ${type[1] === 'RFN' && type[2] ? type[2] + ':' : ''}${id[1]}`); i++; continue; }
       const role = /^\d+ ROLE (\S+)$/.exec(l);
       let up = out.length - 1;
-      while (up >= 0 && parseInt(out[up], 10) >= level) up--;
+      if (role) while (up >= 0 && parseInt(out[up], 10) >= level) up--;
       if (role && up >= 0 && / ASSO @/.test(out[up])) {
         const words = next.startsWith(`${level + 1} PHRASE `) ? next.slice(`${level + 1} PHRASE `.length) : '';
-        out.push(`${level} RELA ${words || role[1].charAt(0) + role[1].slice(1).toLowerCase()}`);
+        out.push(`${level} RELA ${words || ROLE_WORDS[role[1]] || role[1].charAt(0) + role[1].slice(1).toLowerCase()}`);
         if (words) i++;
         continue;
       }
@@ -105,21 +120,23 @@
   function eventLines(ev, simplified, photos) {
     const out = [];
     if (M.isBlankAttribute(ev)) return out;
-    const hasDetail = ev.date || ev.place || ev.cause || ev.note || (ev.citations && ev.citations.length) || (ev.extra && ev.extra.length);
+    // (a place can have map coordinates and no name, and a date only a time)
+    const hasDate = ev.date || (ev.dateExtra || []).length, hasPlace = ev.place || (ev.placeExtra || []).length;
+    const hasDetail = hasDate || hasPlace || ev.cause || ev.note || (ev.citations && ev.citations.length) || (ev.extra && ev.extra.length);
     let value = ev.value || '';
     // Older programs write "1 DIV Y" but a bare "1 MARR" / "1 DEAT" when there are no details
     if (!value && !hasDetail && ev.type === 'DIV') value = 'Y';
     const asType = !simplified && ev.value && ev.value !== 'Y' && !ATTRS.has(ev.type);
     // An event with no date or place needs a "Y" to say it happened
-    const yes = !simplified && !ATTRS.has(ev.type) && !ev.date && !ev.place && !ev.unsure && !M.isNotMarriedMarker(ev);
+    const yes = !simplified && !ATTRS.has(ev.type) && !hasDate && !hasPlace && !ev.unsure && !M.isNotMarriedMarker(ev);
     out.push(...textLines(1, ev.type, asType || !value ? (yes ? 'Y' : '') : value));
     if (asType) out.push(...textLines(2, 'TYPE', ev.value));
     if (ev.kind && (ev.type === 'EVEN' || ev.type === 'FACT')) out.push(...textLines(2, 'TYPE', ev.kind));
     // Not every program knows "INT date (wording)": the simplified form has the wording as a note
-    if (ev.date) out.push(`2 DATE ${Dates.to551(ev.date, simplified ? '' : ev.datePhrase)}`, ...relevel(ev.dateExtra, 0, 3));
+    if (hasDate) out.push(`2 DATE ${ev.date ? Dates.to551(ev.date, simplified ? '' : ev.datePhrase) : ''}`.trimEnd(), ...relevel(ev.dateExtra, 0, 3));
     if (ev.sortDate) out.push(`2 SDATE ${Dates.to551(ev.sortDate)}`, ...relevel(ev.sortExtra, 0, 3));
     out.push(...restriction(2, ev));
-    if (ev.place) out.push(...textLines(2, 'PLAC', ev.place), ...relevel(ev.placeExtra, 0, 3));
+    if (hasPlace) out.push(...textLines(2, 'PLAC', ev.place), ...relevel(ev.placeExtra, 0, 3));
     if (ev.cause) out.push(...textLines(2, 'CAUS', ev.cause));
     const note = [simplified && ev.datePhrase ? 'Date: ' + ev.datePhrase : '', ev.note].filter(Boolean).join('\n');
     if (note) out.push(...textLines(2, 'NOTE', note));
@@ -155,17 +172,6 @@
     return g ? ['1 CHAN', `2 DATE ${g.date}`, `3 TIME ${g.time}`] : [];
   }
 
-  /** Take out kept lines (an association, say) that point at people who were left out, with everything under them. */
-  function dropLinksTo(lines, ids) {
-    let under = Infinity;
-    return lines.filter(l => {
-      const m = /^(\d+) \S+(?: @([^@ ]+)@)?/.exec(l);
-      if (+m[1] > under) return false;
-      under = m[2] && /^\d+ [^@\s]+ @[^@ ]+@$/.test(l) && ids.has(m[2]) ? +m[1] : Infinity;
-      return under === Infinity;
-    });
-  }
-
   /**
    * opts.excludePrivate: leave out people, families and events marked private
    * opts.simplified (default true): the plainest form, for programs with an incomplete reader
@@ -174,9 +180,10 @@
     opts = Object.assign({ simplified: true, excludePrivate: false, filename: 'export.ged' }, opts || {});
     const all = tree.data;
     if (opts.excludePrivate) tree = tree.withoutPrivateParts();
+    const whole = tree.data, skip = new Set(opts.excludePrivate ? Object.values(whole.people).filter(p => p.private).map(p => p.id) : []);
+    if (skip.size) tree = new M.Tree(G.leaveOut(whole, skip));
     const d = tree.data;
     const gone = [...Object.keys(all.families).filter(id => !d.families[id]), ...Object.keys(all.media || {}).filter(id => !d.media[id])];
-    const skip = new Set(opts.excludePrivate ? Object.values(d.people).filter(p => p.private).map(p => p.id) : []);
     const xi = (id) => `@${id}@`;
     const now = new Date();
     const out = [
@@ -232,7 +239,7 @@
         } else if (opts.simplified) out.push(`2 ${n.type === 'married' ? '_MARNM' : '_AKA'} ${plain(n)}`);
       }
       out.push(...citationLines(2, main, photoLinks));
-      out.push(...surnamePrefix(main, 2), ...relevel(main.extra, 0, 2));
+      out.push(...surnamePrefix(main, 2), ...nameExtra(main));
       if (!opts.simplified) {
         for (const n of names) {
           if (n === main || sounds.includes(n)) continue;
@@ -241,7 +248,7 @@
           out.push(...nameOrderLines(n, false, 2));
           if (n.prefix) out.push(`2 NPFX ${n.prefix}`);
           out.push(...citationLines(2, n, photoLinks));
-          out.push(...surnamePrefix(n, 2), ...relevel((n.extra || []).filter((l, i, all) => !/^0 TYPE\b/.test(l)), 0, 2));
+          out.push(...surnamePrefix(n, 2), ...relevel(M.dropRaw(n.extra, (l) => /^0 TYPE\b/.test(l)), 0, 2));
         }
         out.push(...restriction(1, p));
         for (const x of p.tags || []) out.push(...textLines(1, '_TAG', x));
@@ -301,7 +308,7 @@
     // Sources that are only about people left out go with them
     const src = { sources: Object.assign({}, d.sources), repositories: Object.assign({}, d.repositories) };
     if (skip.size) {
-      M.dropSources(src, M.sourcesOnlyFor(d, [...Object.values(d.people).filter(p => !skip.has(p.id)), ...Object.values(d.families)
+      M.dropSources(src, M.sourcesOnlyFor(whole, [...Object.values(d.people).filter(p => !skip.has(p.id)), ...Object.values(d.families)
         .filter(f => [f.husband, f.wife, ...f.children].some(x => x && !skip.has(x))).map(f => M.sharedFamily(f, skip))]));
     }
     const inOrder = (coll) => Object.values(coll).sort((a, b) => M.idNum(a.id) - M.idNum(b.id));
@@ -339,7 +346,7 @@
     if (d.meta.gedcomExtra) out.push(...relevel(d.meta.gedcomExtra.map(l => l.replace(/^(0 @[^@ ]+@) SNOTE\b/, '$1 NOTE')), 0, 0));
     out.push('0 TRLR');
     const left = new Set([...skip, ...gone]);
-    return M.allowedText(older(left.size ? dropLinksTo(out, left) : out).join('\r\n')) + '\r\n';
+    return M.allowedText(older(left.size ? M.dropLinksTo(out, left) : out).join('\r\n')) + '\r\n';
   }
 
   const api = { exportGedcom };

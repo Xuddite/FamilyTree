@@ -95,3 +95,113 @@ test('every field another program may fill in is read, and written back the same
   assert.deepStrictEqual(again.snapshot().people.I670, Object.assign(t.snapshot().people.I670, { changed: again.snapshot().people.I670.changed }));
 });
 function FT_name(n) { return require('../src/js/model.js').formatName(n); }
+
+const { exportGedcom7, readTreeFile } = require('../src/js/gedcom7.js');
+const old = (...body) => ['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '1 CHAR UTF-8', ...body, '0 TRLR'].join('\n');
+const flat = (text) => text.replace(/\r\n/g, '\n');
+/** The tree in a 5.5.1 file, and the GEDCOM 7 file it is saved as */
+const convert = (...body) => { const r = importGedcom(old(...body)), t = new Tree(r.data); return { t, report: r.report, text: flat(exportGedcom7(t)) }; };
+
+test('the time a GEDCOM 5.5.1 export takes grows with the tree, not with its square', () => {
+  const t = new Tree();
+  t.change('Add', () => { for (let i = 0; i < 6000; i++) t.addPerson({ names: [{ type: 'birth', given: 'Ann', surname: 'Example' }], events: [{ type: 'BIRT', date: '1850' }] }); });
+  const start = Date.now();
+  exportGedcom(t, { simplified: false });
+  assert.ok(Date.now() - start < 1500, (Date.now() - start) + ' ms');
+});
+
+test('how an associated person is related is written in words, and read back', () => {
+  const t = new Tree(readTreeFile(['0 HEAD', '1 GEDC', '2 VERS 7.0', '0 @I1@ INDI', '1 NAME Ann /Example/', ...['GODP', 'NGHBR', 'WITN', 'MULTIPLE', 'CLERGY'].flatMap(x => ['1 ASSO @I2@', '2 ROLE ' + x]),
+    '1 ASSO @I2@', '2 ROLE GODP', '3 PHRASE Godmother', '0 @I2@ INDI', '1 NAME Bob /Example/', '0 TRLR'].join('\n')).data);
+  const text = exportGedcom(t, { simplified: false });
+  assert.deepStrictEqual(text.match(/(?<=2 RELA ).+(?=\r)/g), ['Godparent', 'Neighbour', 'Witness', 'Multiple birth', 'Clergy', 'Godmother']);
+  assert.deepStrictEqual(exportGedcom7(new Tree(importGedcom(text).data)).match(/(?<=2 ROLE ).+(?=\r)/g), ['GODP', 'NGHBR', 'WITN', 'MULTIPLE', 'CLERGY', 'GODP']);
+});
+
+test('an emoji where a long line is split is not lost', () => {
+  for (const note of ['x'.repeat(199) + '\u{1F600}zz', 'x'.repeat(196) + '\u{1F600}\u{1F600}    zz', '\u{1F600} '.repeat(150) + 'end', 'x' + '\u{1F600}'.repeat(300)]) {
+    const t = new Tree(), id = t.addPerson({ names: [{ type: 'birth', given: 'A', surname: 'B' }], notes: [note] });
+    for (const simplified of [true, false]) assert.strictEqual(new Tree(importGedcom(exportGedcom(t, { simplified })).data).person(id).notes[0], note);
+  }
+});
+
+test('a title on the NAME line as well as in NPFX is only read once', () => {
+  const name = (...lines) => { const n = convert('0 @I1@ INDI', ...lines).t.person('I1').names[0]; return [n.prefix, n.given, n.surname, n.suffix, !!n.surnameFirst]; };
+  assert.deepStrictEqual(name('1 NAME Rev. Tom /Oak/ Jr', '2 NPFX Rev.', '2 GIVN Tom', '2 SURN Oak', '2 NSFX Jr'), ['Rev.', 'Tom', 'Oak', 'Jr', false]);
+  assert.deepStrictEqual(name('1 NAME Dr. /Oak/', '2 NPFX Dr.'), ['Dr.', '', 'Oak', '', false]);
+  assert.deepStrictEqual(name('1 NAME Dr. /Oak/ Jr', '2 NPFX Dr.'), ['Dr.', '', 'Oak', 'Jr', false]);
+  assert.deepStrictEqual(name('1 NAME Dr. /Lam/ Mei-ling', '2 NPFX Dr.', '2 GIVN Mei-ling'), ['Dr.', 'Mei-ling', 'Lam', '', true]);
+  assert.deepStrictEqual(name('1 NAME Rev. Ann-Anna /Oak/', '2 NPFX Rev.', '2 GIVN Ann/Anna'), ['Rev.', 'Ann/Anna', 'Oak', '', false]);
+  // not on the NAME line, or part of the given name: as before
+  assert.deepStrictEqual(name('1 NAME Tom /Oak/', '2 NPFX Rev.'), ['Rev.', 'Tom', 'Oak', '', false]);
+  assert.deepStrictEqual(name('1 NAME Drew /Oak/', '2 NPFX Dr'), ['Dr', 'Drew', 'Oak', '', false]);
+  assert.deepStrictEqual(name('1 NAME Dean Paul /Oak/', '2 NPFX Dean', '2 GIVN Dean Paul'), ['Dean', 'Dean Paul', 'Oak', '', false]);
+});
+
+test('every "@" that is doubled in a 5.5.1 file is read as one', () => {
+  const { t, text } = convert('0 @I1@ INDI', '1 NAME Kim /Example/', '1 RESI', '2 EMAIL kim@@example.com', '1 NOTE @@home, a@', '2 CONC @b.org', '2 CONT @@c', '1 NOTE @@I1@@');
+  assert.deepStrictEqual(t.person('I1').notes, ['@home, a@b.org\n@c', '@@I1@@']); // the last must not become a link
+  assert.match(text, /^2 EMAIL kim@example\.com$/m);
+  // whatever is typed here comes back from a 5.5.1 export
+  const all = ['a@b.org', '@home', 'a@@b', '@@x', '@@@', 'x'.repeat(199) + '@@y', 'x'.repeat(200) + '@y'], t2 = new Tree(), id = t2.addPerson({ names: [{ type: 'birth', given: 'A', surname: 'B' }], notes: all });
+  assert.deepStrictEqual(new Tree(importGedcom(exportGedcom(t2, { simplified: false })).data).person(id).notes, all);
+  // GEDCOM 7 only doubles the first
+  assert.deepStrictEqual(new Tree(readTreeFile(exportGedcom7(t2)).data).person(id).notes, all);
+});
+
+test('details of a 5.5.1 file the program has no box for are kept', () => {
+  const { t, report, text } = convert('0 @I1@ INDI', '1 NAME Jan /van der Berg/', '2 SPFX van der', '2 SURN Berg', '1 NAME John /Berg/', '2 TYPE immigrant', '1 NAME Jack /Berg/', '2 TYPE stage name',
+    '1 BIRT', '2 DATE 1850', '2 PLAC Elmsworth', '2 PLAC Oakham', '2 NOTE Born at home', '3 SOUR @S1@', '1 FAMS @F1@', '2 NOTE spouse link note', '1 CHAN', '2 DATE 1 JAN 2020', '2 NOTE change note',
+    '0 @I2@ INDI', '1 NAME Kit /Berg/', '1 FAMC @F1@', '2 PEDI adopted', '2 _PRIMARY Y', '2 STAT proven', '2 NOTE child link note', '1 NOTE @N1@',
+    '0 @F1@ FAM', '1 HUSB @I1@', '1 CHIL @I2@', '1 NOTE Family note', '2 SOUR @S2@', '1 CHAN', '2 DATE 1 JAN 2020', '2 NOTE family change note',
+    '0 @N1@ NOTE Shared note', '1 SOUR @S3@', '1 REFN 77', '0 @N2@ NOTE Unused note', '0 @S1@ SOUR', '1 TITL One', '0 @S2@ SOUR', '1 TITL Two', '0 @S3@ SOUR', '1 TITL Three',
+    '0 @M1@ OBJE', '1 FILE a.jpg', '2 FORM jpg', '1 FILE b.jpg', '2 FORM jpg', '0 @I3@ INDI', '1 NAME Pat /Berg/', '1 OBJE @M1@');
+  for (const part of ['1 NAME Jan /van der Berg/\n2 SPFX van der\n2 SURN Berg\n', '1 NAME John /Berg/\n2 TYPE IMMIGRANT\n', '1 NAME Jack /Berg/\n2 TYPE OTHER\n3 PHRASE stage name\n', '2 PLAC Oakham\n', '1 FAMS @F1@\n2 NOTE spouse link note\n',
+    '1 FAMC @F1@\n2 PEDI ADOPTED\n2 STAT PROVEN\n2 NOTE child link note\n', '2 NOTE change note\n', '2 NOTE family change note\n', '0 @N2@ SNOTE Unused note\n', '1 FILE b.jpg\n2 FORM image/jpeg\n']) assert.ok(text.includes(part), part);
+  assert.strictEqual(text.match(/SPFX/g).length, 1);
+  assert.deepStrictEqual([t.event(t.person('I1'), 'BIRT'), t.family('F1'), t.person('I2')].map(x => x.citations.map(c => c.source)), [['S1'], ['S2'], ['S3']]);
+  assert.deepStrictEqual(report.skipped, { 'SNOTE record (kept)': 1, 'shared note REFN': 1 }); // there is no place for that number, so it is said
+  // and nothing changes once it is a GEDCOM 7 file; 5.5.1 has the usual words again
+  assert.strictEqual(flat(exportGedcom7(new Tree(readTreeFile(text).data))), text);
+  const back = flat(exportGedcom(t, { simplified: false }));
+  assert.ok(back.includes('0 @N2@ NOTE Unused note\n') && back.includes('1 NAME Jack /Berg/\n2 TYPE aka\n1 BIRT') && !back.includes('PHRASE'), back);
+});
+
+test('the kind of the main name is written the 5.5.1 way', () => {
+  for (const [type, out] of [['stage name', 'stage name'], ['Immigrant', 'immigrant'], ['married', 'married']]) {
+    const { t, text } = convert('0 @I1@ INDI', '1 NAME Ann /Berg/', '2 TYPE ' + type, '2 _X kept');
+    for (const simplified of [true, false]) {
+      const back = flat(exportGedcom(t, { simplified }));
+      assert.ok(back.includes('1 NAME Ann /Berg/\n2 TYPE ' + out + '\n2 _X kept\n') && !back.includes('PHRASE'), back);
+      assert.strictEqual(flat(exportGedcom7(new Tree(importGedcom(back).data))).match(/1 NAME[^]*?_X/)[0], text.match(/1 NAME[^]*?_X/)[0]);
+    }
+  }
+});
+
+test('two records with the same number, or none, are all kept', () => {
+  for (const version of ['5.5.1', '7.0']) {
+    const r = readTreeFile(['0 HEAD', '1 GEDC', '2 VERS ' + version, '0 @I1@ INDI', '1 NAME Ann /One/', '1 FAMS @F1@', '0 @I1@ INDI', '1 NAME Ben /Two/', '0 INDI', '1 NAME Cat /Three/', '0 INDI', '1 NAME Dan /Four/', '0 @I2@ INDI', '1 NAME Eve /Five/',
+      '0 @F1@ FAM', '1 WIFE @I1@', '0 @S1@ SOUR', '1 TITL First', '0 @S1@ SOUR', '1 TITL Second', '0 @M1@ OBJE', '1 FILE a.jpg', '0 @M1@ OBJE', '1 FILE b.jpg', '0 TRLR'].join('\n')), t = new Tree(r.data);
+    assert.deepStrictEqual(t.people().map(p => p.names[0].given).sort(), ['Ann', 'Ben', 'Cat', 'Dan', 'Eve']);
+    assert.deepStrictEqual([t.displayName('I1'), t.displayName('I2'), t.family('F1').wife], ['Ann One', 'Eve Five', 'I1']); // the first keeps its number and its links
+    assert.deepStrictEqual(Object.values(t.data.sources).map(s => s.title), ['First', 'Second']);
+    assert.ok(t.data.meta.gedcomExtra.includes('1 FILE b.jpg'));
+    assert.match(r.report.lost.join(), /^5 records had no number, or the same number/);
+    const text = exportGedcom7(t), again = readTreeFile(text);
+    assert.strictEqual(new Tree(again.data).count, 5);
+    assert.deepStrictEqual(again.report.lost, []); // said once, not each time the saved file is opened
+    const xrefs = text.match(/^0 @[^@]+@/gm);
+    assert.strictEqual(new Set(xrefs).size, xrefs.length);
+  }
+});
+
+test('a source is never given the number of a submitter that is kept', () => {
+  const { t, text } = convert('1 SUBM @S1@', '0 @S1@ SUBM', '1 NAME Ann Example', '0 @I1@ INDI', '1 NAME Bob /Example/', '1 SOUR @SRC1@', '0 @SRC1@ SOUR', '1 TITL Register', '0 @S4@ SOUR', '1 TITL Letter');
+  assert.deepStrictEqual(Object.values(t.data.sources).map(s => [s.id, s.title]).sort(), [['S2', 'Register'], ['S4', 'Letter']].sort());
+  assert.match(text, /^1 SUBM @S1@$/m);
+  // the same number for both in the file: the submitter keeps it, and so do the links to them
+  const both = convert('1 SUBM @S1@', '0 @S1@ SUBM', '1 NAME Ann Example', '0 @I1@ INDI', '1 NAME Bob /Example/', '1 SOUR @S1@', '0 @S1@ SOUR', '1 TITL Register');
+  assert.match(both.text, /^1 SUBM @S1@$/m);
+  assert.strictEqual(both.t.source(both.t.person('I1').citations[0].source).title, 'Register');
+  assert.strictEqual(both.text.match(/^0 @S1@/gm).length, 1);
+});

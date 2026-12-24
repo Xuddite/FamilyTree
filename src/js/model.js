@@ -156,8 +156,20 @@
       this.edits = 0; // goes up with every change, undo and redo
       this._seq = 0;
       this._savedMark = 0;   // id of the undo step that matches the saved file
+      this._base = 0;        // id of the last undo step that was dropped to save memory: where undoing everything ends
       this._forceDirty = false;
       this._depth = 0;
+      this._lastId = {}; // the highest number each kind of record has had: see nextId
+      for (const prefix of 'IFMSR') this._lastId[prefix] = this._highestId(prefix);
+      // Nor may a new record get the number of one that is only kept as it was ("0 @S1@ SUBM"), or that lines from the file point at though it isn't there
+      const kept = (o) => {
+        for (const [k, v] of Object.entries(o)) {
+          if (!v || typeof v !== 'object') continue;
+          if (!Array.isArray(v) || !/extra$/i.test(k)) { kept(v); continue; }
+          for (const l of v) { const m = /^\d+ (?:\S+ )?@([IFMSR])(\d{1,9})@(?: |$)/.exec(l); if (m) this._lastId[m[1]] = Math.max(this._lastId[m[1]], +m[2]); }
+        }
+      };
+      kept(this.data);
     }
 
     static emptyData(title) {
@@ -615,10 +627,10 @@
     // ---------- changes & undo ----------
     /** True when the tree differs from the last save (undoing back to the saved state clears it). */
     get dirty() {
-      const top = this.undoStack.length ? this.undoStack[this.undoStack.length - 1].id : 0;
-      return this._forceDirty || top !== this._savedMark;
+      return this._forceDirty || this._topStep() !== this._savedMark;
     }
-    set dirty(v) { this._forceDirty = !!v; if (!v) this._savedMark = this.undoStack.length ? this.undoStack[this.undoStack.length - 1].id : 0; }
+    set dirty(v) { this._forceDirty = !!v; if (!v) this._savedMark = this._topStep(); }
+    _topStep() { return this.undoStack.length ? this.undoStack[this.undoStack.length - 1].id : this._base; }
 
     onChange(cb) { this.listeners.push(cb); return () => { this.listeners = this.listeners.filter(x => x !== cb); }; }
     _emit(kind) { this.edits++; for (const cb of this.listeners) { try { cb(kind); } catch (e) { console.error(e); } } }
@@ -648,9 +660,10 @@
     /** Keep at most UNDO_STEPS steps, and drop the oldest once they take more than UNDO_MAX_CHARS of memory
      * (each step is a full copy of the tree, so a very large tree keeps fewer steps). The newest step is always kept. */
     _trimUndo() {
-      while (this.undoStack.length > Tree.UNDO_STEPS) this.undoStack.shift();
+      const drop = () => { const s = this.undoStack.shift(); this._base = s.id; return s.snap.length; };
+      while (this.undoStack.length > Tree.UNDO_STEPS) drop();
       let total = this.undoStack.reduce((n, s) => n + s.snap.length, 0);
-      while (this.undoStack.length > 1 && total > Tree.UNDO_MAX_CHARS) total -= this.undoStack.shift().snap.length;
+      while (this.undoStack.length > 1 && total > Tree.UNDO_MAX_CHARS) total -= drop();
     }
     canUndo() { return this.undoStack.length > 0; }
     canRedo() { return this.redoStack.length > 0; }
@@ -679,11 +692,18 @@
     /** The same for whatever owner(id) gives. A use of a source has no date of its own: the person or family it is on does. */
     _touchOwner(id) { this.touch(this.owner(id && id.ref ? id.ref.owner : id)); }
 
+    /** An ID that no record has had since the tree was opened, even one that is deleted: lines kept from other programs
+     * may still point at that one ("ASSO @I3@", its godparent), and must not come to mean someone new. */
     nextId(prefix) {
+      const n = Math.max(this._lastId[prefix] || 0, this._highestId(prefix)) + 1;
+      this._lastId[prefix] = n;
+      return prefix + n;
+    }
+    _highestId(prefix) {
       const coll = this.data[{ F: 'families', M: 'media', S: 'sources', R: 'repositories' }[prefix] || 'people'];
       let max = 0;
       for (const id of Object.keys(coll)) max = Math.max(max, idNum(id));
-      return prefix + (max + 1);
+      return max;
     }
 
     // ---------- photos ----------
@@ -891,9 +911,14 @@
         const name = (fields.repoName || '').trim(), repos = this.data.repositories, was = s.repo;
         let r = null;
         if (name) {
-          r = Object.values(repos).find(x => x.name === name);
+          // (two may have the same name: then it stays with the one it has)
+          const called = (x) => !!x && (x.name || '').trim() === name, had = repos[was], address = fields.repoAddress || '';
+          r = called(had) ? had : Object.values(repos).find(called);
+          // Going to one that is already there, an address that is empty or still the last one's doesn't say what this one's is
+          const other = r && r !== had, flat = (x) => (x || '').replace(/[\r\n]+/g, '').trim(); // (a box of one line has no line breaks)
           if (!r) { const id = this.nextId('R'); r = repos[id] = { id, name, address: '', extra: [], changed: nowStamp() }; }
-          if ('repoAddress' in fields && r.address !== fields.repoAddress) { r.address = fields.repoAddress; this.touch(r); }
+          const unsaid = other && (!flat(address) || (had && flat(address) === flat(had.address)));
+          if ('repoAddress' in fields && !unsaid && flat(r.address) !== flat(address)) { r.address = address; this.touch(r); }
         }
         s.repo = r ? r.id : null;
         if (was !== s.repo) {
@@ -1006,7 +1031,9 @@
             this.touch(o);
           }
         }
+        const repo = this.source(id).repo, rec = this.repository(repo);
         delete this.data.sources[id];
+        if (rec && !(rec.extra || []).length && !Object.values(this.data.sources).some(s => s.repo === repo)) delete this.data.repositories[repo];
         unlinkRaw([this.data.people, this.data.families, this.data.media, this.data.meta.noteDetails], (l) => new RegExp('^\\d+ SOUR @' + id + '@').test(l));
         this._pruneMedia();
       });
@@ -1024,14 +1051,25 @@
       });
       return RichText.isPlain(lines) ? null : lines;
     }
-    /** Remember how notes that were just typed look. formats: { text: HTML, or '' for one that is only text } */
+    /** Remember how notes that were just typed look. formats: { text: HTML, or '' for one that is only text }.
+     * Instead of the HTML it can be { html, was }, where `was` is the text the note had before (or a list, if it was several notes):
+     * then its language and sources go on with the new text. */
     setNoteFormats(formats) {
       return this.change('Edit note', () => {
-        for (const [text, html] of Object.entries(formats || {})) {
+        for (const [text, x] of Object.entries(formats || {})) {
+          const { html, was } = x && typeof x === 'object' ? { html: x.html || '', was: [].concat(x.was || []) } : { html: x, was: [text] };
           const list = this.data.meta.noteDetails || [], at = list.findIndex(x => x.text === text), blocks = at < 0 ? [] : noteBlocks(list[at]);
-          if (!html && !blocks.some(b => b.html)) continue;
-          const others = [];
-          for (const x of blocks.flatMap(b => b.others)) if (!others.some(y => y.join('\n') === x.join('\n') || (x[0].startsWith('1 LANG ') && y[0].startsWith('1 LANG ')))) others.push(x);
+          const others = [], add = (more) => { for (const x of more) if (!others.some(y => y.join('\n') === x.join('\n') || (x[0].startsWith('1 LANG ') && y[0].startsWith('1 LANG ')))) others.push(x); };
+          add(blocks.flatMap(b => b.others));
+          // (copied, not moved: another note may still have the old text. A translation of the old text is out of date)
+          const own = others.length;
+          add(was.filter(w => w !== text).flatMap(w => list.filter(x => x.text === w)).flatMap(noteBlocks).flatMap(b => b.others).filter(x => !/^1 (TRAN|MIME)\b/.test(x[0])));
+          if (at >= 0 && !html && !was.includes(text)) {
+            // Another note that says the same is there already: typing this one without formatting doesn't change how that looks
+            if (others.length > own) list[at].extra = list[at].extra.concat(...others.slice(own));
+            continue;
+          }
+          if (!html && others.length === own && !blocks.some(b => b.html)) continue;
           const extra = [...text.split('\n').map((l, i) => (i ? '1 CONT ' : '0 NOTE ') + (l.startsWith('@') ? '@' + l : l)), ...others.flat(), ...(html ? ['1 TRAN ' + html, '2 MIME text/html'] : [])];
           if (at >= 0) list.splice(at, 1);
           if (html || others.length) list.push({ text, extra });
@@ -1262,10 +1300,7 @@
       const inOrder = ids.every((id, i) => i === 0 || Dates.compare(this._bdate(ids[i - 1]), this._bdate(id)) <= 0);
       const last = f.children[f.children.length - 1];
       if (inOrder && this._bdate(last) && Dates.sortKey(this._bdate(last)) != null) {
-        f.children.sort((a, b) => {
-          const c = Dates.compare(this._bdate(a), this._bdate(b));
-          return c !== 0 ? c : ids.indexOf(a) - ids.indexOf(b);
-        });
+        f.children.sort((a, b) => Dates.compare(this._bdate(a), this._bdate(b))); // with the same date (twins), the new one stays last
       }
     }
 
@@ -1295,13 +1330,13 @@
       if (!keepEmpty) this._dropIfEmpty(fid);
     }
 
-    // A family with nobody in it (or one parent and no children and no events) is removed
+    // A family with nobody in it (or one parent and no children, events, notes, photos or sources) is removed
     _dropIfEmpty(fid) {
       const f = this.family(fid);
       if (!f) return;
       if (f.extra.some(l => NAMED_ONLY.test(l))) return; // it still says who else was in it
       const members = (f.husband ? 1 : 0) + (f.wife ? 1 : 0) + f.children.length;
-      if (members === 0 || (members === 1 && !f.children.length && !f.events.length && !f.notes.length)) {
+      if (members === 0 || (members === 1 && !f.children.length && ![f.events, f.notes, f.media, f.citations].some(x => x && x.length))) {
         for (const role of ['husband', 'wife']) {
           const p = this.person(f[role]);
           if (p) p.fams = p.fams.filter(x => x !== fid);
@@ -1435,6 +1470,9 @@
         f.extra = dropRaw(f.extra, (l) => NAMED_ONLY.test(l));
         if (f.members) f.members = f.members.filter(x => !living.has(x.id));
       }
+      // What was kept about someone who has died can be about the living too: an association with them, or a note on a marriage to them
+      unlinkRaw([data.people, data.families], (l) => linksTo(l, living));
+      for (const p of Object.values(data.people)) if (p.famLinks) p.famLinks = p.famLinks.filter(x => { const f = data.families[x.fam]; return f && !living.has(f.husband) && !living.has(f.wife); });
       dropSources(data, sourcesOnlyFor(this.data, [...Object.values(data.people), ...Object.values(data.families)]));
       dropSubmitter(data);
       data.bookmarks = (data.bookmarks || []).filter(id => !living.has(id));
@@ -1447,8 +1485,9 @@
      * themselves). Sources that were only about those go too. The original tree is not changed. */
     withoutPrivateParts() {
       const hidden = (m) => (m.extra || []).some(l => /^0 RESN .*(CONFIDENTIAL|PRIVACY)/i.test(l));
+      const hiddenLine = (l) => /^1 RESN .*(CONFIDENTIAL|PRIVACY)/i.test(l); // on something kept from another program, like a description
       const owners = [...Object.values(this.data.people), ...Object.values(this.data.families)];
-      if (!Object.values(this.data.families).some(f => f.private) && !Object.values(this.data.media).some(hidden) && !owners.some(o => o.events.some(e => e.private))) return this;
+      if (!Object.values(this.data.families).some(f => f.private) && !Object.values(this.data.media).some(hidden) && !owners.some(o => o.events.some(e => e.private) || (o.extra || []).some(hiddenLine))) return this;
       const data = JSON.parse(JSON.stringify(this.data));
       for (const f of Object.values(data.families)) if (f.private) delete data.families[f.id];
       for (const p of Object.values(data.people)) {
@@ -1458,7 +1497,13 @@
       }
       for (const m of Object.values(data.media)) if (hidden(m)) delete data.media[m.id];
       const left = [...Object.values(data.people), ...Object.values(data.families)];
-      for (const o of left) o.events = o.events.filter(e => !e.private);
+      for (const o of left) {
+        o.events = o.events.filter(e => !e.private);
+        if ((o.extra || []).some(hiddenLine)) o.extra = rawBlocks(o.extra, 0).filter(b => !b.some(hiddenLine)).flat();
+        if (o.famLinks) o.famLinks = o.famLinks.filter(x => data.families[x.fam]);
+      }
+      const gone = new Set([...Object.keys(this.data.families).filter(id => !data.families[id]), ...Object.keys(this.data.media).filter(id => !data.media[id])]);
+      if (gone.size) unlinkRaw([data.people, data.families, data.sources], (l) => linksTo(l, gone));
       for (const o of [...left, ...Object.values(data.sources)]) o.media = (o.media || []).filter(l => data.media[l.id]);
       dropSources(data, sourcesOnlyFor(this.data, left));
       const copy = new Tree(data);
@@ -1539,6 +1584,11 @@
       return under === Infinity;
     });
   }
+
+  /** Is this line a link to one of these records? ids: a Set of 'I2', 'F1'... */
+  function linksTo(line, ids) { const m = /^\d+ [^@\s]+ @([^@ ]+)@$/.exec(line); return !!m && ids.has(m[1]); }
+  /** Lines without the links (an association, say) to records that were left out, or anything under them. */
+  function dropLinksTo(lines, ids) { return dropRaw(lines, (l) => linksTo(l, ids)); }
 
   /** Kept raw lines as blocks: each line at this level with everything under it. */
   function rawBlocks(lines, level) {
@@ -1802,7 +1852,7 @@
     return 'aged ' + (a.approx ? 'abt ' : '') + a.years;
   }
 
-  const api = { lifeEvents, pediLabel, ageText, program, MAX_AGE, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, capitals, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, clean, fold, soundex, rawBlocks, joinRaw, dropRaw, relinkRaw, sameContent };
+  const api = { lifeEvents, pediLabel, ageText, program, MAX_AGE, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, capitals, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, clean, fold, soundex, rawBlocks, joinRaw, dropRaw, dropLinksTo, linksTo, relinkRaw, unlinkRaw, sameContent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

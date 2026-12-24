@@ -47,7 +47,7 @@ FamilyTree has no account, no cloud and no tracking. Everything stays in the `.g
 
 ## Building from source
 
-You'll need [Node.js](https://nodejs.org/) (version 20 or newer).
+You'll need [Node.js](https://nodejs.org/) (version 22.12 or newer).
 
 ```sh
 git clone https://github.com/Xuddite/FamilyTree.git

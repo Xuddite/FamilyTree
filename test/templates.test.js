@@ -38,6 +38,11 @@ test('what a template writes, with some fields left empty', () => {
   assert.strictEqual(T.fill('{a}[ {b}]', { a: '{b} [x]', b: '$& $1' }), '{b} [x] $& $1', 'what is typed is never a pattern');
 });
 
+test('a template is started once one of its own fields has something in it', () => {
+  const census = T.TEMPLATES.find(x => x.key === 'census');
+  assert.deepStrictEqual([{}, { year: ' ' }, { cemetery: 'Old Yard' }, { year: '1881' }].map(v => T.started(census, v)), [false, false, false, true]);
+});
+
 test('templates are found by other words for the same thing', () => {
   const first = (q) => T.search(q, fold).map(x => x.key);
   for (const [q, key] of [['grave', 'headstone'], ['obituary', 'newspaper'], ['BAPTISM', 'parish'], ['ship', 'passengers'], ['email', 'letter'], ['electoral roll', 'voters'], ['birth cert', 'birthCertificate']]) assert.ok(first(q).includes(key), q);

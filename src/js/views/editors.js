@@ -11,7 +11,8 @@
   function dateInput(value, asking, placeholder) {
     // Text whose meaning is known: what was in the box to start with, so a date nobody touches never changes, and what was chosen since
     const known = new Map();
-    const start = (v) => { const text = Dates.display(v || ''); if (!asking) known.set(text.trim(), v || ''); return text; };
+    let old = null, was; // the text the box started with, if that isn't a date: typed again from nothing, it is read like any other
+    const start = (v) => { const text = Dates.display(v || ''); if (!asking) { known.set(text.trim(), v || ''); old = Dates.parse(v || '').kind === 'text' ? text.trim() : null; was = v; } return text; };
     const inp = h('input.f', { type: 'text', value: start(value), placeholder: placeholder || 'e.g. ' + Dates.display('17 SEP 1947') + ', abt 1850' });
     const hint = h('div.hint');
     const read = () => { const v = inp.value.trim(); return known.has(v) ? { date: known.get(v), ask: null } : Dates.read(v); };
@@ -40,7 +41,13 @@
       else if (!p.valid) say('This date doesn\'t exist');
       else say(shown === v ? '' : '= ' + shown);
     };
-    inp.addEventListener('input', update);
+    inp.addEventListener('input', (e) => {
+      // One character left is someone typing over all of it. Any other change could be a slip that is put right again
+      const v = inp.value.trim();
+      if (v === old && e.inputType === 'historyUndo') known.set(old, was); // Ctrl+Z brings back what was there, not a date
+      else if (old !== null && v !== old && v.length < 2) known.delete(old);
+      update();
+    });
     inp.addEventListener('blur', () => {
       const r = read(), p = Dates.parse(r.date), text = Dates.display(r.date);
       if (!r.ask && p.kind !== 'text' && p.kind !== 'empty') { known.set(text.trim(), r.date); inp.value = text; }
@@ -256,7 +263,9 @@
   function buildForm(app, person, defaults) {
     const src = person ? JSON.parse(JSON.stringify(person)) : Object.assign(FT.blankPerson(''), JSON.parse(JSON.stringify(defaults || {})));
     if (!src.names || !src.names.length) src.names = [{ type: 'birth', given: '', surname: '', prefix: '', suffix: '' }];
+    // Other names that came with only a prefix, a source and so on. The form can't show all of that, so they stay until their ✕ is pressed
     let names = src.names.map(n => Object.assign({ type: 'birth', given: '', surname: '', prefix: '', suffix: '' }, n));
+    const bare = new Set(names.filter(n => !n.given && !n.surname && (n.prefix || [n.citations, n.pieces, n.extra].some(x => x && x.length))));
 
     const namesWrap = h('div');
     const drawNames = () => {
@@ -329,7 +338,7 @@
       focus: () => { const i = el.querySelector('input[placeholder="Given names"]'); if (i) i.focus(); },
       getFields: () => ({
         names: names.map(n => ({ type: n.type, given: (n.given || '').trim(), surname: (n.surname || '').trim(), prefix: (n.prefix || '').trim(), suffix: (n.suffix || '').trim(), surnameFirst: !!n.surnameFirst, pieces: n.pieces, citations: n.citations, extra: n.extra }))
-          .filter((n, i) => i === 0 || n.given || n.surname),
+          .filter((n, i) => i === 0 || n.given || n.surname || n.suffix || bare.has(names[i])),
         sex: sexSel.value, nicks: splitList(nick.value, src.nicks), title: title.value.trim(), private: priv.checked,
         refn: refn.value.trim(), fsid: fsid.value.trim(), description: descr.value.trim(), neverMarried: never.checked, living: living.get(),
         tags: splitList(tags.value, src.tags),

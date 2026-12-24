@@ -32,8 +32,9 @@
       const x = cellOf(c), tag = x.th ? 'th' : 'td', body = linesOf(c).map(runs => inline(runs, ids));
       return `<${tag}${x.span ? ` colspan="${x.span}"` : ''}${x.cls ? ` class="${x.cls}"` : ''}>${body.length > 1 ? body.map(s => `<div>${s}</div>`).join('') : body[0] || ''}</${tag}>`;
     };
-    const row = (cells) => `<tr${b.rowHeight ? ` style="height:${b.rowHeight.toFixed(1)}mm"` : ''}>${cells.map(cell).join('')}</tr>`;
-    return `<table class="${b.cls}"><colgroup>${b.cols.map(c => `<col style="width:${(c / total * 100).toFixed(2)}%"/>`).join('')}</colgroup>${b.head ? `<thead><tr>${b.head.map(cell).join('')}</tr></thead>` : ''}<tbody>${b.rows.map(row).join('')}</tbody></table>`;
+    // The rows of a month share the height of the table, so that a busy week takes its room from the others
+    const row = (cells) => `<tr${b.rowHeight ? ` style="height:${(100 / b.rows.length).toFixed(2)}%"` : ''}>${cells.map(cell).join('')}</tr>`;
+    return `<table class="${b.cls}"${b.rowHeight ? ` style="height:${(b.rowHeight * b.rows.length + 5).toFixed(1)}mm"` : ''}><colgroup>${b.cols.map(c => `<col style="width:${(c / total * 100).toFixed(2)}%"/>`).join('')}</colgroup>${b.head ? `<thead><tr>${b.head.map(cell).join('')}</tr></thead>` : ''}<tbody>${b.rows.map(row).join('')}</tbody></table>`;
   }
   function blockHtml(b, ids) {
     const id = b.id ? ` id="${b.id}"` : '';
@@ -147,7 +148,8 @@ ol.notes { padding-left: 7mm; font-size: 9pt; } ol.notes li { margin: 0 0 1mm; }
 
   // ---------------- Word ----------------
   async function toDocx(doc, footer) {
-    const { w, h, margin, pw } = pageSize(doc.page), twips = (mm) => Math.round(mm / 25.4 * 1440), ids = new Map();
+    // Word has no pages longer than 22 inches
+    const paper = pageSize(doc.page), small = Math.min(1, 558.8 / Math.max(paper.w, paper.h)), { w, h, margin, pw, ph } = pageSize({ paper: [paper.w * small, paper.h * small], margin: paper.margin }), twips = (mm) => Math.round(mm / 25.4 * 1440), ids = new Map();
     const mark = (id) => { if (!ids.has(id)) ids.set(id, ids.size + 1); return ids.get(id); };
     const run = (text, props) => text.split('\n').map((s, i) => `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}${i ? '<w:br/>' : ''}<w:t xml:space="preserve">${esc(s)}</w:t></w:r>`).join('');
     const runs = (list) => [].concat(list || []).map((r, i, all) => {
@@ -156,14 +158,25 @@ ol.notes { padding-left: 7mm; font-size: 9pt; } ol.notes li { margin: 0 0 1mm; }
       const s = run(r.t, (r.b ? '<w:b/>' : '') + (r.i ? '<w:i/>' : ''));
       return isLink(r) ? `<w:hyperlink w:anchor="${anchor(r.to)}">${s}</w:hyperlink>` : s;
     }).join('');
-    const anchor = (id) => 'a_' + id.replace(/[^A-Za-z0-9]/g, '_').slice(0, 30);
+    const anchor = (id) => 'a_' + mark('to ' + id); // a name can't be long, and two must not be the same
     const named = (name, s) => `<w:bookmarkStart w:id="${mark(name)}" w:name="${name}"/>${s}<w:bookmarkEnd w:id="${mark(name)}"/>`;
     const para = (list, style, more, id) => `<w:p><w:pPr>${style ? `<w:pStyle w:val="${style}"/>` : ''}${more || ''}</w:pPr>${id ? named(id, runs(list)) : runs(list)}</w:p>`;
+    /** How high the weeks of a month are at least: all the same, unless one needs more. The others give it theirs, to stay on the page. */
+    const weekHeights = (b) => {
+      const one = b.rowHeight * (ph - 24) / (paper.ph - 24) * 0.94, col = pw / 7 - 3.4, need = b.rows.map(r => Math.max(...r.map(c => linesOf(c).reduce((n, l) => n + Charts.wrap(plain(l), col, 2.65, false, 99).length, 0))) * 3.6);
+      const full = new Set();
+      let share = one;
+      for (let i = 0; i < need.length && need.some((n, k) => n > share && !full.has(k)); i++) {
+        need.forEach((n, k) => { if (n > share) full.add(k); });
+        share = full.size < need.length ? Math.max(0, (one * need.length - need.reduce((sum, n, k) => sum + (full.has(k) ? n : 0), 0)) / (need.length - full.size)) : 0;
+      }
+      return need.map((n, k) => (full.has(k) ? n : share));
+    };
     const tableXml = (b) => {
-      const total = b.cols.reduce((a, c) => a + c, 0), widths = b.cols.map(c => Math.round(twips(pw) * c / total));
-      const row = (cells, head) => {
+      const total = b.cols.reduce((a, c) => a + c, 0), widths = b.cols.map(c => Math.round(twips(pw) * c / total)), heights = b.rowHeight ? weekHeights(b) : [];
+      const row = (cells, head, i) => {
         let at = 0;
-        return `<w:tr><w:trPr><w:cantSplit/>${b.rowHeight && !head ? `<w:trHeight w:val="${twips(b.rowHeight * 0.94)}"/>` : ''}${head ? '<w:tblHeader/>' : ''}</w:trPr>${cells.map(c => {
+        return `<w:tr><w:trPr><w:cantSplit/>${b.rowHeight && !head ? `<w:trHeight w:val="${twips(heights[i])}"/>` : ''}${head ? '<w:tblHeader/>' : ''}</w:trPr>${cells.map(c => {
           const x = cellOf(c), span = x.span || 1, width = widths.slice(at, at + span).reduce((a, v) => a + v, 0);
           at += span;
           const fill = x.cls === 'who' ? 'E4DFD6' : x.th ? 'F1EFEB' : x.cls === 'off' ? 'F5F5F5' : '', lines = linesOf(c);
@@ -171,7 +184,7 @@ ol.notes { padding-left: 7mm; font-size: 9pt; } ol.notes li { margin: 0 0 1mm; }
         }).join('')}</w:tr>`;
       };
       const line = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(s => `<w:${s} w:val="single" w:sz="4" w:space="0" w:color="A9A9A9"/>`).join('');
-      return `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, v) => a + v, 0)}" w:type="dxa"/><w:tblBorders>${line}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="85" w:type="dxa"/><w:right w:w="85" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map(v => `<w:gridCol w:w="${v}"/>`).join('')}</w:tblGrid>${b.head ? row(b.head, true) : ''}${b.rows.map(r => row(r)).join('')}</w:tbl>`;
+      return `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, v) => a + v, 0)}" w:type="dxa"/><w:tblBorders>${line}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="85" w:type="dxa"/><w:right w:w="85" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map(v => `<w:gridCol w:w="${v}"/>`).join('')}</w:tblGrid>${b.head ? row(b.head, true) : ''}${b.rows.map((r, i) => row(r, false, i)).join('')}</w:tbl>`;
     };
     const blocks = undrawn(doc), body = [];
     if (!doc.noTitle || doc.blocks.some(b => b.k === 'chart')) { // a chart has its title in the drawing
@@ -248,7 +261,7 @@ ol.notes { padding-left: 7mm; font-size: 9pt; } ol.notes li { margin: 0 0 1mm; }
       const last = `${COLUMN(widths.length - 1)}${rows.length}`;
       return `${XML}<worksheet ${X}><sheetViews><sheetView workbookViewId="0">${top ? '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' : ''}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${widths.map((v, i) => `<col min="${i + 1}" max="${i + 1}" width="${v}" customWidth="1"/>`).join('')}</cols><sheetData>${data}</sheetData>${top && rows.length > 1 ? `<autoFilter ref="A1:${last}"/>` : ''}${merged.length ? `<mergeCells count="${merged.length}">${merged.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : ''}<pageSetup orientation="landscape" fitToHeight="0"/></worksheet>`;
     });
-    const nameOf = (s) => esc(s.replace(/[\\/?*[\]:]/g, ' ').replace(/^'+|'+$/g, '').trim().slice(0, 31).trim() || 'Report');
+    const nameOf = (s) => esc(s.replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 31).replace(/^['\s]+|['\s]+$/g, '') || 'Report');
     const wrapped = '<alignment vertical="top" wrapText="1"/>';
     return zip([
       ['[Content_Types].xml', contentTypes([['/xl/workbook.xml', 'officedocument.spreadsheetml.sheet.main'], ['/xl/styles.xml', 'officedocument.spreadsheetml.styles'], ...xml.map((_, i) => [`/xl/worksheets/sheet${i + 1}.xml`, 'officedocument.spreadsheetml.worksheet']), ['/docProps/core.xml', 'package.core-properties']])],

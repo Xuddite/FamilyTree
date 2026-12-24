@@ -90,24 +90,30 @@
     if (colors === 'sex') return p.sex === 'M' ? '#dfeaf6' : p.sex === 'F' ? '#f8e3eb' : '#ececec';
     return colors === 'branch' && branch >= 0 ? BRANCH[branch % BRANCH.length] : PLAIN;
   }
-  /** Someone's ancestors: { p, kids: [father's, mother's], branch, side }. A person above themselves (a mistake in the tree) is left out. */
+  /** Someone's ancestors: { p, kids: [father's, mother's], branch, side }. A person above themselves (a mistake in the tree) is left out.
+   * info.up: where to keep whose ancestors are drawn already, to show them once. Without it (a fan) they are repeated. */
   function ancestorTree(t, pid, gens, info, branch, path) {
     const p = t.person(pid), node = { p, branch: branch === undefined ? -1 : branch, kids: [] }, line = (path || []).concat(pid);
-    info.count++; info.depth = Math.max(info.depth, line.length);
-    const pf = gens > 1 ? t.primaryParents(pid) : null;
+    info.people.add(pid); info.depth = Math.max(info.depth, line.length);
+    // Drawn before, and as far up as there is room for here
+    if (info.up && info.up.get(pid) >= gens) { node.again = true; node.cut = info.up.get(pid) < Infinity; return node; }
+    const known = t.primaryParents(pid), pf = gens > 1 ? known : null;
+    node.cut = !pf && !!known && !!(known.father || known.mother); // there are more generations than asked for
     for (const [i, x] of pf ? [pf.father, pf.mother].entries() : []) {
       if (!x || line.includes(x.id)) continue;
       // Coloured by grandparent: the parents have a colour each too, that of their own father
       const kid = ancestorTree(t, x.id, gens - 1, info, line.length === 1 ? i * 2 : line.length === 2 ? branch + i : branch, line);
       kid.side = i;
+      node.cut = node.cut || kid.cut;
       node.kids.push(kid);
     }
+    if (info.up) info.up.set(pid, node.cut ? gens : Infinity);
     return node;
   }
   /** Someone's descendants: { p, spouses: [family], kids, branch }. Someone who is there twice has their children shown once. */
   function descendantTree(rep, pid, gens, info, spouses, branch) {
     const t = rep.t, p = t.person(pid), node = { p, branch: branch === undefined ? -1 : branch, spouses: [], kids: [] }, depth = info.at;
-    info.count++; info.depth = Math.max(info.depth, depth);
+    info.people.add(pid); info.depth = Math.max(info.depth, depth);
     if (info.seen.has(pid)) { node.again = true; return node; }
     info.seen.add(pid);
     const fams = t.spouseFamilies(pid);
@@ -157,8 +163,8 @@
 
   /** Draws box charts. o: { type, gens, up, across, detail, colors, spouses } */
   function boxChart(rep, pid, o) {
-    const W = { names: 44, years: 44, full: 56 }[o.detail], shapes = [], info = { count: 0, depth: 0, at: 1, seen: new Set() };
-    const up = o.type === 'descendants' ? null : ancestorTree(rep.t, pid, o.up, info), upCount = info.count;
+    const W = { names: 44, years: 44, full: 56 }[o.detail], shapes = [], info = { people: new Set(), depth: 0, at: 1, seen: new Set(), up: new Map() };
+    const up = o.type === 'descendants' ? null : ancestorTree(rep.t, pid, o.up, info);
     const down = o.type === 'descendants' || o.type === 'hourglass' ? descendantTree(rep, pid, o.gens, info, o.spouses) : null;
     const marks = (s) => rep.marriageMark(s.sf, true);
     let H = 0;
@@ -200,19 +206,19 @@
       // Ancestors go up the page, or to the right; in an hourglass across the page they go to the left
       if (up) { settle(up, size, gap); draw(up, 0, 0, across && !down ? 1 : -1, !!down); }
     }
-    return { shapes, info, count: info.count - (up && down ? 1 : 0), depth: info.depth, upCount };
+    return { shapes, info, count: info.people.size, depth: info.depth };
   }
 
   // ---------- fan charts ----------
   const FAN = 10; // each ring has twice as many pieces as the last, so after a few more a fan would be metres across
   function fanChart(rep, pid, o) {
-    const t = rep.t, info = { count: 0, depth: 0 }, tree = ancestorTree(t, pid, Math.min(o.up, FAN), info), shapes = [], total = o.angle, start = -90 - total / 2;
+    const t = rep.t, info = { people: new Set(), depth: 0 }, tree = ancestorTree(t, pid, Math.min(o.up, FAN), info), shapes = [], total = o.angle, start = -90 - total / 2;
     const rad = (deg) => deg * Math.PI / 180, at = (r, deg) => [r * Math.cos(rad(deg)), r * Math.sin(rad(deg))];
     // The rings nearest the middle are far enough out for a piece of the next one to hold a name
     const least = (g) => 15 / Math.sin(rad(total / 2 ** g / 2)), R0 = Math.max(17, least(1)), RING = o.detail === 'full' ? 27 : 21, radii = [R0];
     for (let g = 1; g < info.depth; g++) {
       // A ring far out is wide enough for a line of text on every piece of it
-      const turned = g >= 4, need = (o.detail === 'names' ? 4.2 : 7.4) * (2 ** g) / rad(total);
+      const turned = g >= 4, need = { names: 4.2, years: 7.4, full: 11 }[o.detail] * (2 ** g) / rad(total);
       radii.push(Math.max(radii[g - 1] + (turned ? 44 : RING), turned ? need + 44 : g < 3 ? least(g + 1) : 0));
     }
     const ring = (r1, r2, a, b) => {
@@ -236,7 +242,7 @@
         const r1 = radii[g - 1], r2 = radii[g], mid = (a + b) / 2, r = (r1 + r2) / 2, [x, y] = at(r, mid), chord = 2 * r1 * Math.sin(rad(Math.min(b - a, 170)) / 2);
         shapes.push({ k: 'path', d: ring(r1, r2, a, b), fill: fillFor(node.p, o.colors, node.branch), stroke: LINE, sw: 0.25, box: room(r1, r2, a, b) });
         if (g < 4) { const turn = (mid + 90 + 720) % 360, flip = turn > 90 && turn < 270; put(words(node.p, chord - 3, 3), x, y, flip ? turn + 180 : turn); }
-        else { const turn = (mid + 720) % 360, flip = turn > 90 && turn < 270, tall = rad(b - a) * r1; put(words(node.p, r2 - r1 - 3, tall > 11 ? 2 : 1), x, y, flip ? turn - 180 : turn); }
+        else { const turn = (mid + 720) % 360, flip = turn > 90 && turn < 270, tall = rad(b - a) * r1; put(words(node.p, r2 - r1 - 3, tall > (o.detail === 'full' ? 14.5 : 11) ? 2 : 1), x, y, flip ? turn - 180 : turn); }
       }
       const half = (a + b) / 2;
       for (const kid of node.kids) if (kid.side === 0) visit(kid, g + 1, a, half); else visit(kid, g + 1, half, b);
@@ -245,7 +251,7 @@
     shapes.push({ k: 'path', d: `M${-R0} 0A${R0} ${R0} 0 1 1 ${R0} 0A${R0} ${R0} 0 1 1 ${-R0} 0Z`, fill: fillFor(tree.p, o.colors, -1), stroke: LINE, sw: 0.35, box: [-R0, -R0, R0, R0] });
     put(words(tree.p, R0 * 1.55, 3), 0, 0, 0);
     const [x1, y1, x2, y2] = boundsOf(shapes), wide = Math.max(-x1, x2); // the first person in the middle, under the title
-    return { shapes, count: info.count, depth: info.depth, bounds: [-wide, y1, wide, y2], say: info.depth === FAN && o.up > FAN ? `A fan shows up to ${FAN} generations` : '' };
+    return { shapes, count: info.people.size, depth: info.depth, bounds: [-wide, y1, wide, y2], say: info.depth === FAN && o.up > FAN ? `A fan shows up to ${FAN} generations` : '' };
   }
 
   // ---------- fitting a drawing on paper ----------
@@ -314,32 +320,36 @@
         [pf && pf.father, pf && pf.mother].forEach((x, i) => { ids[n * 2 + i] = x ? x.id : null; nos[n * 2 + i] = nos[n] * 2 + i; });
       }
       const head = 13, colW = pw / per, slot = (ph - head) / last, shapes = [], sizes = slot > 15 ? [3.5, 2.8] : slot > 9.5 ? [3, 2.3] : [2.6, 2];
+      // The last name has only half a slot below it, so the chart ends a little higher if the lines under a name need more
+      const high = sizes[1] * 1.25, most = slot > 15 ? Math.floor((slot - sizes[0] * 1.5) / high) : 1, foot = Math.max(0, Math.min(most, 6) * high + sizes[1] * 0.3 + 1 - slot / 2) * 2 * last / (2 * last - 1);
       shapes.push({ k: 'text', x: 0, y: 5.5, size: 5, text: 'Pedigree Chart of ' + rep.name(t.person(pid)), bold: true, max: pw - 40 }, { k: 'text', x: pw, y: 5.5, size: 3.4, text: 'Chart ' + (c + 1), anchor: 'end', bold: true });
       if (chart.from) shapes.push({ k: 'text', x: 0, y: 10, size: 2.8, text: `No. 1 on this chart is no. ${chart.from.no} on chart ${chart.from.chart}`, fill: SOFT });
-      const yOf = (n) => { const g = Math.floor(Math.log2(n)), rowsHere = 2 ** g; return head + (n - rowsHere + 0.5) * (ph - head) / rowsHere; };
+      const yOf = (n) => { const g = Math.floor(Math.log2(n)), rowsHere = 2 ** g; return head + (n - rowsHere + 0.5) * (ph - head - foot) / rowsHere; };
+      // Someone at the edge whose parents are known goes on with a chart of their own, and has its number above their name
+      const goesOn = (n) => { const pf = n >= last && ids[n] && chart.gen + per - 1 < o.gens && t.primaryParents(ids[n]); return !!pf && !!(pf.father || pf.mother); };
       for (let n = 1; n < last * 2; n++) {
         const g = Math.floor(Math.log2(n)), x = g * colW, y = yOf(n), p = t.person(ids[n]), w = colW - 5, more = g === per - 1 ? 0 : 1;
         shapes.push({ k: 'line', x1: x, y1: y, x2: x + w, y2: y, stroke: LINE, sw: 0.3 });
         if (n > 1) { const px = x - 5, py = yOf(n >> 1); shapes.push({ k: 'path', d: `M${num(px)} ${num(py)}L${num(px + 2.5)} ${num(py)}L${num(px + 2.5)} ${num(y)}L${num(x)} ${num(y)}`, stroke: LINE, sw: 0.3, box: [px, Math.min(y, py), x, Math.max(y, py)] }); }
         shapes.push({ k: 'text', x, y: y - 1, size: sizes[1], text: String(n), fill: SOFT });
-        const inset = widthOf('00', sizes[1]) + 1, small = (i) => y + sizes[1] * 1.25 * (i + 1);
+        const inset = widthOf('00', sizes[1]) + 1, small = (i) => y + high * (i + 1);
         if (p) shapes.push({ k: 'text', x: x + inset, y: y - 1, size: sizes[0], text: rep.name(p), bold: true, max: w - inset });
-        // As many lines as there is room for between this one and the next name
-        const place = slot > 15 || more, b = p && t.birth(p), d = p && t.death(p), facts = [], add = (mark, e) => { if (!e && p) return; facts.push(mark + ' ' + (e ? rep.date(e) : '')); if (place) facts.push(e && e.place ? '   ' + e.place : ''); };
+        const place = slot > 15 || more, b = p && t.birth(p), d = p && t.death(p), facts = [], add = (mark, e) => { if (!e && p) return; facts.push({ is: mark, text: mark + ' ' + (e ? rep.date(e) : '') }); if (e && e.place) facts.push({ is: mark + 'place', text: '   ' + e.place }); };
         const spouse = p && n % 2 === 0 && ids[n + 1], sf = spouse && t.spouseFamilies(p.id).find(z => z.spouse && z.spouse.id === spouse), wed = sf && rep.marriage(sf.family);
         const dates = place ? null : [b && 'b. ' + rep.date(b), d && 'd. ' + rep.date(d)].filter(Boolean).join('  ');
-        if (p && dates) facts.push(dates);
+        if (p && dates) facts.push({ text: dates });
         if (place) { add('b.', b); if (wed) add('m.', wed); if (!p || !t.isLiving(p, +rep.opts.today.split(' ').pop()) || d) add('d.', d); }
-        const roomFor = Math.floor((more ? (yOf(2 ** (g + 1) + 1) - yOf(2 ** (g + 1))) * 0.9 : slot - sizes[0] * 1.5) / (sizes[1] * 1.25));
-        facts.filter(Boolean).slice(0, Math.max(roomFor, 1)).forEach((text, i) => shapes.push({ k: 'text', x, y: small(i), size: sizes[1], text, fill: SOFT, max: w }));
+        // As many lines as there is room for between this one and the next name: places go first, then the marriage
+        const roomFor = Math.max(1, more ? Math.floor((ph - head) / 2 ** (g + 1) * 0.9 / high) : most);
+        for (const is of ['m.place', 'd.place', 'b.place', 'm.']) if (facts.length > roomFor && facts.some(f => f.is === is)) facts.splice(facts.findIndex(f => f.is === is), 1);
+        const beside = (i) => !more && goesOn(n + 1) && small(i) > yOf(n + 1) - 1 - sizes[0] * 1.05 - sizes[1]; // on a level with the number of the next one's chart
+        facts.slice(0, roomFor).forEach(({ is, text }, i) => shapes.push({ k: 'text', x, y: small(i), size: sizes[1], text, fill: SOFT, max: /place/.test(is) && beside(i) ? w - widthOf('Chart 000', sizes[1]) : w }));
         if (!p) continue;
         if (!people.has(p.id)) {
           people.set(p.id, nos[n]);
           rows.push([nos[n], rep.name(p), p.sex, rep.date(b), (b && b.place) || '', rep.date(d), (d && d.place) || '']);
         }
-        // Someone at the edge whose parents are known goes on with a chart of their own
-        const parents = g === per - 1 && chart.gen + g < o.gens && t.primaryParents(p.id);
-        if (parents && (parents.father || parents.mother)) {
+        if (goesOn(n)) {
           if (!shownAt.has(p.id) && charts.length < 500) { charts.push({ pid: p.id, gen: chart.gen + g, from: { chart: c + 1, no: n }, person: nos[n] }); shownAt.set(p.id, charts.length); }
           shapes.push({ k: 'text', x: x + w, y: y - 1 - sizes[0] * 1.05, size: sizes[1], text: 'Chart ' + shownAt.get(p.id), anchor: 'end', italic: true, fill: SOFT });
         }

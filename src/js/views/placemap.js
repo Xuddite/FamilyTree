@@ -58,12 +58,15 @@
 
     const sx = (x) => (x - M.x) * M.k + M.w / 2, sy = (y) => (y - M.y) * M.k + M.h / 2;
     const draw = () => { if (!waiting) waiting = requestAnimationFrame(() => { waiting = 0; paint(); }); };
+    const EDGE = 24; // pixels to see past the date line, so that a circle or pin there is seen in full
+    const smallest = () => Math.max(M.w - 2 * EDGE, M.h);
     const moved = () => {
       if (!M.w) return;
-      const least = Math.max(M.w, M.h);
+      const least = smallest();
       M.k = Math.max(least, Math.min(8e6, M.k || least));
       const halfW = M.w / 2 / M.k, halfH = M.h / 2 / M.k;
-      M.x = Math.max(halfW, Math.min(1 - halfW, M.x)); M.y = Math.max(halfH, Math.min(1 - halfH, M.y));
+      const past = EDGE / M.k;
+      M.x = Math.max(halfW - past, Math.min(1 - halfW + past, M.x)); M.y = Math.max(halfH, Math.min(1 - halfH, M.y));
       draw();
       clearTimeout(asking);
       asking = setTimeout(askTowns, 150);
@@ -71,7 +74,7 @@
     const zoom = (by, x = M.w / 2, y = M.h / 2) => {
       M.touched = true;
       const wx = M.x + (x - M.w / 2) / M.k, wy = M.y + (y - M.h / 2) / M.k;
-      M.k = Math.max(M.w, M.h, Math.min(8e6, M.k * by));
+      M.k = Math.max(smallest(), Math.min(8e6, M.k * by));
       M.x = wx - (x - M.w / 2) / M.k; M.y = wy - (y - M.h / 2) / M.k;
       moved();
     };
@@ -218,7 +221,7 @@
     const pick = (x, y) => {
       // To the accuracy of a pixel on the screen, and no more
       const digits = Math.max(1, Math.min(5, Math.ceil(Math.log10(M.k / 360)))), round = (n) => +n.toFixed(digits);
-      onPick({ lat: round(latAt(M.y + (y - M.h / 2) / M.k)), lon: round(lonAt(M.x + (x - M.w / 2) / M.k)) });
+      onPick({ lat: round(latAt(M.y + (y - M.h / 2) / M.k)), lon: Math.max(-180, Math.min(180, round(lonAt(M.x + (x - M.w / 2) / M.k)))) });
     };
     canvas.addEventListener('pointerup', (e) => {
       if (!up(e) || far > 4) return;

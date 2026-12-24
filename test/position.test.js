@@ -12,6 +12,14 @@ test('coordinates are read the ways people write them', () => {
   close('-42, 147', -42, 147); close('S42 E147', -42, 147); close('0, 0', 0, 0); close('90, 180', 90, 180);
 });
 
+test('a decimal comma is not taken for degrees and minutes', () => {
+  for (const text of ['53,45 N, 1,25 W', '53,45N 1,25W', 'N53,45 W1,25', '53° 27,0\' N 1° 15,0\' W']) close(text, 53.45, -1.25);
+  close('53,49,48N 1,57,0W', 53.83, -1.95); // but these are degrees, minutes and seconds
+  close('53,49.8N 1,57.0W', 53.83, -1.95); // and these degrees and minutes, as photos have them
+  assert.deepStrictEqual(Position.read(['0 MAP', '1 LATI N53,45', '1 LONG W1,25']), { lat: 53.45, lon: -1.25 });
+  assert.deepStrictEqual(Position.read(['0 MAP', '1 LATI S-33.8', '1 LONG E151.2']), { lat: -33.8, lon: 151.2 });
+});
+
 test('what isn\'t a position is refused', () => {
   for (const text of ['', 'Elmsworth', '53.83', '91, 0', '0, 181', '53.83, W', 'N53 N1', 'E53 W1', 'N-53 W1', '53N 1', '53°70\'N 1°W', '1, 2, 3', 'N53N W1', '53..8, 1']) assert.strictEqual(Position.parse(text), null, text);
 });

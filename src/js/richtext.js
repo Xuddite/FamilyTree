@@ -22,10 +22,14 @@
     .split(' ').forEach((name, i) => { NAMED[name] = String.fromCharCode(160 + i); });
   const HARD = '\u00A0'; // a space that HTML doesn't leave out
 
+  // Numbers 128 to 159 mean the curly quotes, dashes and so on of Windows, as in every browser. (A space here: there is none.)
+  const WINDOWS = '€ ‚ƒ„…†‡ˆ‰Š‹Œ Ž  ‘’“”•–—˜™š›œ žŸ', windows = (n) => WINDOWS[n - 128].trim();
+
   function unescape(s) {
     return s.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z][a-z0-9]{1,30}));/gi, (all, dec, hex, name) => {
       if (name) return Object.prototype.hasOwnProperty.call(NAMED, name) ? NAMED[name] : all;
       const n = dec ? +dec : parseInt(hex, 16);
+      if (n >= 128 && n < 160) return windows(n);
       return n >= 32 && n <= 0x10FFFF && !(n >= 0xD800 && n < 0xE000) ? String.fromCodePoint(n) : n === 9 || n === 10 ? ' ' : '';
     });
   }
@@ -168,7 +172,7 @@
   const isPlain = (lines) => lines.every(l => !l.list && l.runs.every(r => FORMATS.every(k => !r[k])));
   /** Do two plain texts say the same, whatever marks their lists have and however they are spaced? */
   function sameWords(a, b) {
-    const words = (s) => s.split(/\r\n|\r|\n/).map(l => l.replace(/^\s*(?:[•*\-–]|\d+[.)])\s+/, '')).join(' ').replace(/[\s\u00A0]+/g, ' ').trim();
+    const words = (s) => s.replace(/[\x80-\x9F]/g, (c) => windows(c.charCodeAt(0))).split(/\r\n|\r|\n/).map(l => l.replace(/^\s*(?:[•*\-–]|\d+[.)])\s+/, '')).join(' ').replace(/[\s\u00A0]+/g, ' ').trim();
     return words(a) === words(b);
   }
   /** All the lines as one, for the middle of a sentence. between: what goes where a line ended */

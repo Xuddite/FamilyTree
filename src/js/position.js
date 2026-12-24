@@ -21,6 +21,7 @@
     const halves = (/^[NSEW]/.test(s) ? s.split(/(?=[NSEW])/) : s.split(/(?<=[NSEW])/)).map(x => x.replace(/^[\s,;]+|[\s,;]+$/g, ''));
     if (halves.length !== 2) return null;
     const parts = halves.map(x => {
+      if (!x.includes('.') && (x.match(/\d,(?=\d)/g) || []).length === 1) x = x.replace(/(\d),(?=\d)/, '$1.'); // "53,45 N", with a decimal comma. "53,49.5N", as photos have it, is degrees and minutes
       const n = (x.match(/\d+(?:\.\d+)?/g) || []).map(Number);
       return n.length && n.length < 4 && n.slice(1).every(v => v < 60) ? [x.match(/[NSEW]/)[0], n[0] + (n[1] || 0) / 60 + (n[2] || 0) / 3600] : null;
     });
@@ -52,7 +53,7 @@
       const l = map.find(x => x.startsWith('1 ' + tag + ' ')), m = l && /^([A-Z])?\s*([-+]?\d+(?:\.\d+)?)$/i.exec(l.slice(tag.length + 3).trim());
       if (!m) return null;
       const letter = (m[1] || plus).toUpperCase();
-      return letter === plus ? +m[2] : letter === minus ? -m[2] : null;
+      return letter === plus ? +m[2] : letter === minus ? -Math.abs(m[2]) : null; // "S-33.8" is south too
     };
     const lat = get('LATI', 'N', 'S'), lon = get('LONG', 'E', 'W');
     if (lat !== null && lon !== null) return ok(lat, lon);

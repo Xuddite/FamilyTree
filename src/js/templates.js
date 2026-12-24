@@ -142,6 +142,8 @@
   }
   /** The label of the first field that is needed and still empty, or '' */
   const missing = (tpl, values) => (tpl.fields.find(([key, , , must]) => must && !(values[key] || '').trim()) || ['', ''])[1];
+  /** Is anything typed in the fields of this template? What was typed for another one doesn't count. */
+  const started = (tpl, values) => tpl.fields.some(([key]) => (values[key] || '').trim());
   /** Templates with every word typed, in their name, use or other words. fold: see model.js */
   function search(query, fold) {
     const words = fold(query).split(/\s+/).filter(Boolean);
@@ -184,7 +186,7 @@
     return writeEntry(entry);
   }
 
-  const api = { TEMPLATES, fill, apply, missing, search, PARTS, partsFor, partOf, setPart };
+  const api = { TEMPLATES, fill, apply, missing, started, search, PARTS, partsFor, partOf, setPart };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Templates = api; }
 })(typeof window !== 'undefined' ? window : globalThis);
