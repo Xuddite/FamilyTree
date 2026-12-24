@@ -2155,7 +2155,7 @@ module.exports = {
     await t.wait(500);
     await t.js(`FT.app.go('I1', 'pedigree'); FT.app.editPerson('I1'); 0`);
     t.win.setSize(1000, 700);
-    await t.wait(600);
+    await t.until(`innerWidth < 1010 && FT.app._relayoutLater`); // a slow computer reports the new size late
     await t.key('Escape');
     await t.until(`!document.querySelector('.overlay')`);
     await t.wait(100);
