@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 (2026-12-24)
 
 ### Layout
 - New colour scheme inspired by old libraries: burgundy, dark brown, cream and brass, with simpler toolbar icons to match.
