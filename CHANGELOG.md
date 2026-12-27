@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 (2026-12-27)
 
 ### Tree view
 - Lines are easier to follow: fewer of them cross, there is more space between them, and a line that crosses another family's line has a small gap.
