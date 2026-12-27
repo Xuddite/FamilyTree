@@ -92,9 +92,46 @@ test('every field another program may fill in is read, and written back the same
   }
   // and back again unchanged
   const again = new Tree(importGedcom(out).data);
-  assert.deepStrictEqual(again.snapshot().people.I670, Object.assign(t.snapshot().people.I670, { changed: again.snapshot().people.I670.changed }));
+  assert.deepStrictEqual(again.snapshot().people.I670, t.snapshot().people.I670);
 });
 function FT_name(n) { return require('../src/js/model.js').formatName(n); }
+
+test('when a record was last changed: the time stays the same, and is not made up if the file does not say', () => {
+  const { exportGedcom7, readTreeFile } = require('../src/js/gedcom7.js');
+  const zone = process.env.TZ;
+  process.env.TZ = 'America/Vancouver';
+  try {
+    assert.strictEqual(new Date('2020-01-01T00:00:00Z').getHours(), 16, 'the time zone is in use');
+    const ged = ['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '1 CHAR UTF-8',
+      '0 @I1@ INDI', '1 NAME Ann /Example/', '1 FAMS @F1@', '1 CHAN', '2 DATE 16 MAY 2022', '3 TIME 00:18:17', '1 OBJE', '2 FILE C:\\Photos\\ann.jpg',
+      '0 @I2@ INDI', '1 NAME Bob /Example/', '1 FAMS @F1@',
+      '0 @F1@ FAM', '1 HUSB @I2@', '1 WIFE @I1@', '0 TRLR'].join('\n');
+    const t = new Tree(readTreeFile(ged).data);
+    assert.strictEqual(new Date(t.person('I1').changed).getHours(), 0, 'shown as it was written');
+    const chan = (text) => (text.replace(/\r/g, '').match(/1 CHAN\n2 DATE .*\n3 TIME .*/g) || []).map(x => x.split('\n').slice(1).join(' '));
+    // only the one date that was in the file, and the same after saving and opening it in either format
+    const same = ['2 DATE 16 MAY 2022 3 TIME 00:18:17'];
+    for (const write of [exportGedcom7, exportGedcom]) {
+      const text = write(t);
+      assert.deepStrictEqual(chan(text), same);
+      assert.deepStrictEqual(chan(write(new Tree(readTreeFile(text).data))), same);
+    }
+    // a time known to be UTC stays UTC in GEDCOM 7, and is written as local time in 5.5.1, which can't say so
+    t.person('I2').changed = '2022-05-16T03:00:00Z';
+    assert.deepStrictEqual(chan(exportGedcom7(t)), [...same, '2 DATE 16 MAY 2022 3 TIME 03:00:00Z']);
+    assert.deepStrictEqual(chan(exportGedcom(t)), [...same, '2 DATE 15 MAY 2022 3 TIME 20:00:00']);
+    assert.strictEqual(new Tree(readTreeFile(exportGedcom7(t)).data).person('I2').changed, '2022-05-16T03:00:00Z');
+    // a date with no time is that day everywhere
+    t.person('I2').changed = '2022-05-16T00:00:00Z';
+    assert.deepStrictEqual(chan(exportGedcom(t)), [...same, '2 DATE 16 MAY 2022 3 TIME 00:00:00']);
+    // an edit is dated as usual
+    t.updatePerson('I2', { title: 'Dr' });
+    assert.match(t.person('I2').changed, /Z$/);
+    assert.ok(Date.now() - new Date(t.person('I2').changed) < 60000);
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
+});
 
 const { exportGedcom7, readTreeFile } = require('../src/js/gedcom7.js');
 const old = (...body) => ['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '1 CHAR UTF-8', ...body, '0 TRLR'].join('\n');

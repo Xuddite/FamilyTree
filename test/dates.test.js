@@ -20,6 +20,10 @@ test('normalises common date forms', () => {
 test('dual (Old Style/New Style) dates', () => {
   assert.strictEqual(D.normalize('11 FEB 1680/1681'), '11 FEB 1680/81');
   assert.strictEqual(D.normalize('11/11 FEB 1680/1681'), '11 FEB 1680/81'); // some programs write it this way
+  for (const [from, to] of [['7/07 MAR 1737/1738', '7 MAR 1737/38'], ['07/7 MAR 1737/1738', '7 MAR 1737/38'], ['5/05 FEB 1742/1743', '5 FEB 1742/43'],
+    ['7/17 MAR 1737', '7/17 MAR 1737'], ['17/7 MAR 1737', '17/7 MAR 1737'], ['5/05/1959', '5/05/1959']]) assert.strictEqual(D.normalize(from), to); // the last three could mean something else
+  // saved as text by an earlier version: understood when the tree is opened again
+  assert.deepStrictEqual(D.fromGed7('', '7/07 MAR 1737/1738'), { date: '7 MAR 1737/38', phrase: '' });
   assert.strictEqual(D.normalize('1699/00'), '1699/00');
   assert.strictEqual(D.year('16 JAN 1694/1695'), 1695);
   assert.strictEqual(D.normalize('1904/1920'), 'BET 1904 AND 1920'); // not consecutive = range
@@ -175,6 +179,8 @@ test('the day something was changed is the day it was here', () => {
     assert.strictEqual(D.localDay('2026-07-11T04:15:00Z'), '2026-07-10');
     assert.strictEqual(D.localDay('2026-07-11T20:15:00.123Z'), '2026-07-11');
     assert.strictEqual(D.localDay('2026-07-11T00:00:00Z'), '2026-07-11'); // from a file with a date and no time
+    assert.deepStrictEqual([D.localDay('2026-07-11T04:15:00'), D.localDay('2026-07-11T00:00:00')], ['2026-07-11', '2026-07-11']); // from a file that doesn't say which time zone
     assert.deepStrictEqual([D.localDay(''), D.localDay(undefined)], ['', '']);
+    assert.deepStrictEqual(['2026-07-11T04:15:00Z', '2026-07-11T04:15:00', '2026-07-11T00:00:00Z', ''].map(D.localTime), ['2026-07-10T21:15:00', '2026-07-11T04:15:00', '2026-07-11T00:00:00', '']);
   } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
 });

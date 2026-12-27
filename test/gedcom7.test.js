@@ -356,14 +356,14 @@ test('shared notes keep their language and sources, still show, and one that poi
   assert.match(text, /2 NOTE plain\r\n2 NOTE Bonjour\r\n3 CONT tous\r\n3 LANG fr/);
   assert.match(text, /0 @N2@ SNOTE Nobody uses this/);
   t.updatePerson('I1', { notes: ['Bonjour'] }); // rewritten: the translation no longer fits
-  assert.match(exportGedcom7(t), /1 NOTE Bonjour\r\n1 CHAN/);
+  assert.match(exportGedcom7(t), /1 NOTE Bonjour\r\n[01] /);
 });
 
 test('notes with the same words but different details are not mixed up', () => {
   const t = open(foreign('0 @I1@ INDI', '1 NAME Ann /Example/', '1 NOTE Same', '2 LANG en', '0 @I2@ INDI', '1 NAME Bob /Example/', '1 NOTE Same', '2 LANG de', '0 @I3@ INDI', '1 NAME Cy /Example/', '1 NOTE Same'));
   const { text, back } = roundTrip(t);
   assert.deepStrictEqual(differences(t, back), []);
-  assert.deepStrictEqual(['I1', 'I2', 'I3'].map(id => new RegExp('0 @' + id + '@ INDI[^]*?1 NOTE Same\\r\\n(2 LANG \\w+|1 CHAN)').exec(text)[1]), ['2 LANG en', '2 LANG de', '1 CHAN']);
+  assert.deepStrictEqual(['I1', 'I2', 'I3'].map(id => new RegExp('0 @' + id + '@ INDI[^]*?1 NOTE Same\\r\\n(2 LANG \\w+|[01] )').exec(text)[1]), ['2 LANG en', '2 LANG de', '0 ']);
 });
 
 test('the source of a note goes when it is deleted, or when the note is left out of an export', () => {
@@ -380,7 +380,7 @@ test('the source of a note goes when it is deleted, or when the note is left out
   t.deleteSource('S2');
   const text = exportGedcom7(t);
   assert.deepStrictEqual(check7(text), []);
-  assert.match(text, /1 NOTE Open\r\n1 CHAN/);
+  assert.match(text, /1 NOTE Open\r\n[01] /);
 });
 
 test('an export without living people doesn\'t give them away in kept details', () => {

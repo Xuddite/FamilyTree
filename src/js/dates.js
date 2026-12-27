@@ -119,12 +119,12 @@
   /** A year as people write it: 1850, or "44 BCE" for -44. */
   function yearText(y) { return y < 0 ? -y + ' BCE' : String(y); }
 
-  const SAME_DAY = new RegExp('\\b(\\d{1,2})\\/\\1(?= +(?:' + MONTHS.join('|') + '))', 'g');
+  const SAME_DAY = new RegExp('\\b0?(\\d{1,2})\\/0?\\1(?= +(?:' + MONTHS.join('|') + '))', 'g');
   function tokenize(s) {
     return s.toUpperCase()
       .replace(/(\d)(ST|ND|RD|TH)\b/g, '$1')
       .replace(/[.,]/g, ' ')
-      .replace(SAME_DAY, '$1') // some programs write "11/11 FEB 1680/1681" (but "5/5/1959" and "5/5" are something else)
+      .replace(SAME_DAY, '$1') // some programs write "11/11 FEB 1680/1681" or "7/07 MAR 1737/1738" (but "5/5/1959" and "5/5" are something else)
       .trim().split(/\s+/).filter(Boolean);
   }
 
@@ -430,10 +430,18 @@
     return dayNumber(effectiveYear(b.d1), b.d1.month, b.d1.day) - dayNumber(effectiveYear(a.d1), a.d1.month, a.d1.day);
   }
 
+  /** A time as it is kept, as on this computer's clock and with no "Z": "2026-07-11T04:15:00Z" -> "2026-07-10T21:15:00".
+   * One with no "Z" (its file didn't say which time zone) is already the time on somebody's clock, and stays as it is. */
+  function localTime(time) {
+    const s = String(time || ''), d = new Date(s), pad = (n) => String(n).padStart(2, '0');
+    if (!/Z$/.test(s) || /T00:00:00Z$/.test(s) || isNaN(d)) return s.replace(/Z$/, '');
+    return localDay(s) + 'T' + [d.getHours(), d.getMinutes(), d.getSeconds()].map(pad).join(':');
+  }
+
   /** The day of a time as it is kept ("2026-07-11T04:15:00Z"), where the computer is: "2026-07-10". '' if there is none. */
   function localDay(time) {
     const s = String(time || ''), d = new Date(s), pad = (n) => String(n).padStart(2, '0');
-    if (/T00:00:00Z$/.test(s) || isNaN(d)) return s.slice(0, 10); // a date in a file that gave no time is that day everywhere
+    if (/T00:00:00Z?$/.test(s) || isNaN(d)) return s.slice(0, 10); // a date in a file that gave no time is that day everywhere
     return String(d.getFullYear()).padStart(4, '0') + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
 
@@ -537,7 +545,7 @@
     return phrase && s ? 'INT ' + s + ' (' + phrase + ')' : s;
   }
 
-  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, read, setFormat, setTyped, normalize, display, compare, sortKey, span, monthDay, possible, wholeYears, year, ageBetween, daysBetween, today, localDay, dayNumber, toGed7, fromGed7, isGed7Date };
+  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, read, setFormat, setTyped, normalize, display, compare, sortKey, span, monthDay, possible, wholeYears, year, ageBetween, daysBetween, today, localDay, localTime, dayNumber, toGed7, fromGed7, isGed7Date };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Dates = api; }
 })(typeof window !== 'undefined' ? window : globalThis);

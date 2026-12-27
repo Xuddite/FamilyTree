@@ -38,7 +38,7 @@
   const Dates = isNode ? require('./dates.js') : root.FT.Dates;
   const G = isNode ? require('./gedcom-import.js') : root.FT.Gedcom;
   const RichText = isNode ? require('./richtext.js') : root.FT.RichText;
-  const { parseLines, nodeToLines, child, childVal, idFromXref, inlineSharedNotes } = G;
+  const { parseLines, nodeToLines, child, childVal, idFromXref, inlineSharedNotes, chanToIso, changedAt } = G;
 
   const EXT_BASE = 'https://familytree.invalid/gedcom7/';
   const EXT = { _TITLE: 'tree-title', _HOME: 'home-person', _BOOKMARK: 'bookmark', _CREATED: 'tree-created', _TAG: 'tag', _TYPE: 'source-type', _OTHER: 'source-other', _REFN: 'citation-number', _QUAY: 'source-quality' };
@@ -88,10 +88,10 @@
   /** For values that must stay on one line, like an ID number */
   const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim();
 
-  function gedDate(iso) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(iso || '');
+  function gedDate(iso) { // "Z" (UTC) is only written if we know that is what the time is
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(Z?)/.exec(iso || '');
     if (!m) return null;
-    return { date: `${+m[3]} ${Dates.MONTHS[+m[2] - 1]} ${m[1]}`, time: `${m[4]}:${m[5]}:${m[6]}Z` };
+    return { date: `${+m[3]} ${Dates.MONTHS[+m[2] - 1]} ${m[1]}`, time: `${m[4]}:${m[5]}:${m[6]}${m[7]}` };
   }
 
   /** Raw kept lines ("0 TAG value", relative levels) at a new base level; pointers to records that
@@ -488,17 +488,6 @@
     return m ? m[1] : '';
   }
 
-  function chanToIso(node) {
-    const c = child(node, 'CHAN');
-    if (!c) return '';
-    const dn = child(c, 'DATE');
-    const p = Dates.parse(dn ? dn.value : '');
-    if (!p.d1 || !p.d1.year || !p.d1.month || !p.d1.day) return '';
-    const tm = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(dn ? childVal(dn, 'TIME') : '') || [0, '0', '00', '00'];
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${p.d1.year}-${pad(p.d1.month)}-${pad(p.d1.day)}T${pad(tm[1])}:${tm[2]}:${tm[3] || '00'}Z`;
-  }
-
   /** NAME payload + pieces -> our name record. */
   function readName(node) {
     const all = (t) => node.children.filter(c => c.tag === t && c.value.trim());
@@ -698,7 +687,7 @@
       const id = pMap.get(r.xref);
       const p = M.blankPerson(id);
       p.names = [];
-      p.changed = chanToIso(r) || p.changed;
+      p.changed = changedAt(r);
       Object.assign(p, changeExtra(r));
       for (const c of r.children) {
         switch (c.tag) {
@@ -796,7 +785,7 @@
       if (r.tag !== 'FAM') continue;
       const id = fMap.get(r.xref);
       const f = M.blankFamily(id);
-      f.changed = chanToIso(r) || f.changed;
+      f.changed = changedAt(r);
       Object.assign(f, changeExtra(r));
       const member = (c, pid) => { if (c.children.length) f.members = (f.members || []).concat({ id: pid, extra: c.children.flatMap(x => keep(x, 2)) }); };
       /** A partner or child with no record of their own, only described in words: "1 WIFE @VOID@", "2 PHRASE Jane" */
@@ -887,7 +876,7 @@
         extra.push(...keep(c, 1));
       }
       if (extra.length) m.extra = extra;
-      m.changed = chanToIso(r) || M.nowStamp();
+      m.changed = changedAt(r);
       Object.assign(m, changeExtra(r));
       data.media[id] = m;
     }

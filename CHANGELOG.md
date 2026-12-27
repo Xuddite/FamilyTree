@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.1 (2026-12-27)
+
+### Opening files
+- Fixed: "Last changed" times from other programs' files were read as UTC, so they were shown hours early or late, sometimes on the wrong day. Trees you have already saved in FamilyTree keep the wrong times. To correct them, open the original file again.
+- Fixed: people, families, photos, sources and repositories with no "last changed" date were given the date the file was opened.
+- Fixed: Old Style dates written like 7/07 MAR 1737/1738 were kept as text. They are now recognised, including in trees you have already saved.
+
+### Export
+- GEDCOM 5.5.1 files now have "last changed" times in local time, because that format can't say a time is UTC.
+
 ## 2.1.0 (2026-12-27)
 
 ### Tree view

@@ -57,8 +57,9 @@
     }).filter(Boolean);
   }
 
+  /** GEDCOM 5.5.1 has no way to say a time is UTC, so times are written as on this computer's clock */
   function gedDateFromIso(iso) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(iso || '');
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(Dates.localTime(iso));
     if (!m) return null;
     return { date: `${parseInt(m[3], 10)} ${Dates.MONTHS[parseInt(m[2], 10) - 1]} ${m[1]}`, time: `${m[4]}:${m[5]}:${m[6]}` };
   }

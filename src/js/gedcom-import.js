@@ -166,6 +166,8 @@
     return id;
   }
 
+  /** When a record was last changed, as "2009-09-04T17:48:49", with "Z" at the end only if the file says the time is UTC.
+   * GEDCOM 5.5.1 never does: there it is the time on the clock of whoever made the change. */
   function chanToIso(node) {
     const c = child(node, 'CHAN');
     if (!c) return '';
@@ -173,9 +175,15 @@
     if (!d.d1 || !d.d1.year || !d.d1.month || !d.d1.day) return '';
     const dn = child(c, 'DATE');
     const t = dn ? childVal(dn, 'TIME') : '';
-    const tm = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(t) || [0, '0', '00', '00'];
+    const tm = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z)?/i.exec(t) || [0, '0', '00', '00'];
     const pad = (n) => String(n).padStart(2, '0');
-    return `${d.d1.year}-${pad(d.d1.month)}-${pad(d.d1.day)}T${pad(tm[1])}:${tm[2]}:${tm[3] || '00'}Z`;
+    return `${d.d1.year}-${pad(d.d1.month)}-${pad(d.d1.day)}T${pad(tm[1])}:${tm[2]}:${tm[3] || '00'}${tm[4] ? 'Z' : ''}`;
+  }
+  /** The same for a record just read. '' if its file doesn't say: opening a file isn't a change.
+   * (Notes about a change need a date to go with, so if only that is missing it is now.) */
+  function changedAt(node) {
+    const c = child(node, 'CHAN');
+    return chanToIso(node) || (c && c.children.some(x => x.tag !== 'DATE') ? M.nowStamp() : '');
   }
 
   // ---------- sources (used for GEDCOM 7 as well: see gedcom7.js) ----------
@@ -230,7 +238,7 @@
       const id = 'S' + n, line = v.split('\n')[0], short = line.length <= 200 ? line : line.slice(0, 200) + '…';
       sUsed.add(id);
       sMap.set(key, id);
-      data.sources[id] = Object.assign(M.blankSource(id), { uid: M.newUid(), title: short, text: short === v ? '' : v });
+      data.sources[id] = Object.assign(M.blankSource(id), { uid: M.newUid(), title: short, text: short === v ? '' : v, changed: '' });
     }
     c.value = key;
   }
@@ -246,7 +254,7 @@
   function readSource(r, id, maps) {
     const s = M.blankSource(id);
     const tag = (k, usual) => (k in maps ? maps[k] : usual), typeTag = tag('typeTag', '_TYPE'), otherTag = tag('otherTag', '_OTHER'), qualityTag = tag('qualityTag', '_QUAY');
-    s.changed = chanToIso(r) || s.changed;
+    s.changed = changedAt(r);
     keepChange(r, s);
     const text = { TITL: 'title', AUTH: 'author', PUBL: 'publ', ABBR: 'abbr', TEXT: 'text' };
     for (const c of r.children) {
@@ -273,7 +281,7 @@
     return s;
   }
   function readRepository(r, id) {
-    const rep = { id, name: '', address: '', extra: [], changed: chanToIso(r) || M.nowStamp() };
+    const rep = { id, name: '', address: '', extra: [], changed: changedAt(r) };
     keepChange(r, rep);
     for (const c of r.children) {
       if (c.tag === 'CHAN') continue;
@@ -424,7 +432,7 @@
       const file = child(r, 'FILE');
       const path = file ? file.value : '';
       const m = { id, file: MF.fromPath(path), form: formOf(path, (file && childVal(file, 'FORM')) || childVal(r, 'FORM')),
-        title: (file && childVal(file, 'TITL')) || childVal(r, 'TITL'), changed: chanToIso(r) || M.nowStamp() };
+        title: (file && childVal(file, 'TITL')) || childVal(r, 'TITL'), changed: changedAt(r) };
       // Another file in the same record (the back of a photo, say) is kept, written the way GEDCOM 7 does
       const another = (f) => Object.assign({}, f, { value: MF.fromPath(f.value), children: f.children.map(c => (c.tag === 'FORM' ? Object.assign({}, c, { value: formOf(f.value, c.value) || c.value }) : c)) });
       const extra = r.children.filter(c => c !== file && !['FORM', 'TITL', 'CHAN'].includes(c.tag)).flatMap(c => nodeToLines(c.tag === 'FILE' && c.value ? another(c) : c, 1));
@@ -445,7 +453,7 @@
       const file = MF.fromPath(path);
       let m = byFile.get(file);
       if (!m) {
-        m = { id: newMediaId(), file, form: formOf(path, childVal(node, 'FORM')), title: childVal(node, 'TITL'), changed: M.nowStamp() };
+        m = { id: newMediaId(), file, form: formOf(path, childVal(node, 'FORM')), title: childVal(node, 'TITL'), changed: '' };
         data.media[m.id] = m;
         byFile.set(file, m);
         report.photos = (report.photos || 0) + 1;
@@ -465,7 +473,7 @@
       const id = pMap.get(r.xref);
       const p = M.blankPerson(id);
       p.names = [];
-      p.changed = chanToIso(r) || p.changed;
+      p.changed = changedAt(r);
       keepChange(r, p);
       for (const c of r.children) {
         switch (c.tag) {
@@ -583,7 +591,7 @@
       if (r.tag !== 'FAM') continue;
       const id = fMap.get(r.xref);
       const f = M.blankFamily(id);
-      f.changed = chanToIso(r) || f.changed;
+      f.changed = changedAt(r);
       keepChange(r, f);
       for (const c of r.children) {
         switch (c.tag) {
@@ -693,7 +701,7 @@
     return { data, report };
   }
 
-  const api = { readCitation, readSource, readRepository, fixLinks, inlineSharedNotes, numberRecords, numberedText, reserveIds, writtenOut, leaveOut, importGedcom, parseLines, splitName, nodeToLines, child, childVal, idFromXref, chanToIso, EVENT_TAGS, SKIP_TAGS };
+  const api = { readCitation, readSource, readRepository, fixLinks, inlineSharedNotes, numberRecords, numberedText, reserveIds, writtenOut, leaveOut, importGedcom, parseLines, splitName, nodeToLines, child, childVal, idFromXref, chanToIso, changedAt, EVENT_TAGS, SKIP_TAGS };
   if (isNode) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Gedcom = Object.assign(root.FT.Gedcom || {}, api); }
 })(typeof window !== 'undefined' ? window : globalThis);
