@@ -953,6 +953,24 @@ module.exports = {
     assert.strictEqual(await t.js(`FT.app.tree.placeUsage().get('Wigan, Lancashire, England')`), 1);
   },
 
+  async 'a right-click on a name, bar or dot in the timeline opens the menu of that person'(t) {
+    await ready(t);
+    await t.js(`FT.app.go('I1', 'timeline'); 0`);
+    const father = await t.js(`FT.app.tree.primaryParents('I1').father.id`);
+    const press = (css) => t.js(`(() => { FT.UI.closeMenu(); const x = document.querySelector('svg.tl ${css}'), r = x.getBoundingClientRect();
+      const on = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), went = on.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 }));
+      const menu = document.querySelector('.dropdown'); return [went, !!menu && [...menu.querySelectorAll('.item')].some(i => i.textContent === 'Map')]; })()`);
+    for (const css of [`text[data-pid="${father}"]`, `rect[data-pid="${father}"]`, 'circle.ev']) assert.deepStrictEqual(await press(css), [false, true], css);
+    assert.strictEqual(await t.js(`FT.app.current`), 'I1');
+    // It is the menu of the person who was pointed at
+    await press(`text[data-pid="${father}"]`);
+    await t.js(`[...document.querySelectorAll('.dropdown .item')].find(x => x.textContent === 'Map').click(); 0`);
+    assert.strictEqual(await t.js(`FT.app.current`), father);
+    // Beside them there is none
+    await t.js(`FT.app.go('I1', 'timeline'); 0`);
+    assert.deepStrictEqual(await press('text.axis'), [true, false]);
+  },
+
   async 'the map of everyone and of one life'(t) {
     await ready(t);
     const place = 'Elmsworth, Northshire, Fictland', item = (p) => `[...document.querySelectorAll('.map-side .item')].find(x => x.dataset.key.endsWith(':${p}'))`, side = `document.querySelector('.map-side').textContent`;

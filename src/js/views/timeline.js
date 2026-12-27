@@ -88,7 +88,10 @@
     }
     const H = y + 10;
 
-    const s = svg('svg', { class: 'tl', width: W, height: H });
+    const s = svg('svg', { class: 'tl', width: W, height: H, oncontextmenu: (e) => { // on a name, a bar, or what is drawn on a bar
+      const on = e.target.closest('[data-pid]');
+      if (on) { e.preventDefault(); FT.UI.personMenu(app, on.dataset.pid, e.clientX, e.clientY); }
+    } });
     // axis and grid
     const step = (y1 - y0) > 200 ? 25 : 10;
     for (let yr = y0; yr <= y1; yr += step) {
@@ -108,20 +111,20 @@
       }
       const r = item.r, yy = item.y;
       const name = nameText(t, r.p);
-      const label = svg('text', { class: 'lbl', x: 14, y: yy + 16, ...act(() => app.go(r.p.id)) },
+      const label = svg('text', { class: 'lbl', 'data-pid': r.p.id, x: 14, y: yy + 16, ...act(() => app.go(r.p.id)) },
         name.length > 30 ? name.slice(0, 29) + '…' : name, numberText(r.p));
       label.appendChild(svg('title', {}, name + (t.lifespan(r.p) ? ' (' + t.lifespan(r.p) + ')' : '')));
       s.appendChild(label);
       if (!r.by) {
         s.appendChild(svg('text', { class: 'agetxt', x: LABEL + 4, y: yy + 16 }, r.dy ? 'died ' + Dates.yearText(r.dy) + ' (birth unknown)' : 'no dates'));
-        if (r.dy) marks.push(svg('circle', { class: 'ev', cx: X(r.dy), cy: yy + 12, r: 4 }));
+        if (r.dy) marks.push(svg('circle', { class: 'ev', 'data-pid': r.p.id, cx: X(r.dy), cy: yy + 12, r: 4 }));
         continue;
       }
       const x1 = X(r.by);
       const end = r.dy || (r.by + 20);
       const x2 = Math.max(X(end), x1 + 4);
       const cls = 'bar-' + (r.p.sex || 'U') + (r.self ? ' bar-me' : '');
-      const bar = svg('rect', { class: cls, x: x1, y: yy + 5, width: x2 - x1, height: 14, rx: 4, opacity: r.self ? 1 : 0.8,
+      const bar = svg('rect', { class: cls, 'data-pid': r.p.id, x: x1, y: yy + 5, width: x2 - x1, height: 14, rx: 4, opacity: r.self ? 1 : 0.8,
         'fill-opacity': r.endKind === 'known' || r.endKind === 'living' ? 1 : 0.35, style: 'cursor:pointer', onclick: () => app.go(r.p.id) });
       bar.appendChild(svg('title', {}, name + ': ' + (Dates.display(r.b.date) || Dates.yearText(r.by)) + ' – ' +
         (r.endKind === 'living' ? 'no death recorded' : r.d && r.d.date ? Dates.display(r.d.date) : 'death date unknown')));
@@ -129,14 +132,14 @@
       if (r.endKind === 'unknown' || r.endKind === 'dead-unknown') s.appendChild(svg('text', { class: 'agetxt', x: x2 + 4, y: yy + 16 }, '?'));
       if (st.ages && r.dy && r.endKind === 'known' && x2 - x1 > 26) {
         const a = Dates.ageBetween(r.b.date, r.d.date);
-        if (a) s.appendChild(svg('text', { x: x2 - 5, y: yy + 16, fill: '#fff', 'font-size': 10, 'text-anchor': 'end' }, (a.approx ? '~' : '') + a.years));
+        if (a) s.appendChild(svg('text', { 'data-pid': r.p.id, x: x2 - 5, y: yy + 16, fill: '#fff', 'font-size': 10, 'text-anchor': 'end' }, (a.approx ? '~' : '') + a.years));
       }
 
       // Warnings for this person's dates
       const warn = checkRow(t, r, me, meSpan, pf);
       if (warn.length) {
         warnings.push(...warn.map(w => name + ': ' + w));
-        marks.push(svg('circle', { class: 'ev warn', cx: x1, cy: yy + 12, r: 5 }, svg('title', {}, warn.join('\n'))));
+        marks.push(svg('circle', { class: 'ev warn', 'data-pid': r.p.id, cx: x1, cy: yy + 12, r: 5 }, svg('title', {}, warn.join('\n'))));
       }
 
       // Children: mark the parent's age at the birth
@@ -151,7 +154,7 @@
         for (const e of evs) {
           const ey = Dates.year(e.date);
           if (!ey) continue;
-          const c = svg('circle', { class: 'ev', cx: X(ey), cy: yy + 12, r: 4 });
+          const c = svg('circle', { class: 'ev', 'data-pid': r.p.id, cx: X(ey), cy: yy + 12, r: 4 });
           const age = meSpan.b && e !== meSpan.b ? FT.V.ageText(meSpan.b.date, e.date) : '';
           c.appendChild(svg('title', {}, FT.eventLabel(e) + ': ' + Dates.display(e.date) + (e.place ? '\n' + e.place : '') +
             (e._with ? '\nwith ' + nameText(t, e._with) : '') + (age ? '\n' + age : '')));

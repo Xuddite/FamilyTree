@@ -21,6 +21,9 @@
 - Circles no longer overlap. Places too close together share one circle until you zoom in.
 - Country names now stay in view when only part of the country is on the map, or when a circle is in the way.
 
+### Timeline
+- Fixed: right-clicking a person in the Timeline now opens their menu.
+
 ## 2.0.0 (2026-12-24)
 
 ### Layout
