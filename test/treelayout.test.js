@@ -105,6 +105,72 @@ test('adopted, foster and step children are marked, and only birth and adoptive 
   assert.strictEqual(a.nodes.size, 1 + big.parentFamilies(adopted).flatMap(pf => [pf.father, pf.mother]).filter(Boolean).length);
 });
 
+test('someone with birth and adoptive parents who share a mother: she is between both partners, with no loose links', () => {
+  const root = tagged('a parent with two sets of parents who share a mother'), l = layout(big, root, 'all');
+  const child = big.primaryParents(root).father.id, sets = big.parentFamilies(child), mum = sets[0].mother.id;
+  assert.deepStrictEqual([sets.length, sets[1].mother.id], [2, mum]);
+  check(l, 'two sets of parents');
+  const fams = sets.map(s => l.families.find(f => f.id === s.fam)), y = (id) => l.nodes.get(id).y, [one, two] = sets.map(s => y(s.father.id));
+  for (const f of fams) assert.deepStrictEqual([...f.loose], []);
+  assert.ok((one - y(mum)) * (two - y(mum)) < 0, 'on both sides of her');
+  // Two lines from the child, and two from the mother, that don't hide each other
+  for (const id of [child, mum]) assert.ok(Math.abs(fams[0].ports.get(id) - fams[1].ports.get(id)) >= 4, id);
+  // The way to each father is through his own family
+  for (const s of sets) assert.ok(way(big, l, s.father.id).has(s.fam) && !way(big, l, s.father.id).has(sets.find(x => x !== s).fam));
+});
+
+test('centred on someone with birth and adoptive parents who share one: a level line to them, and no loose links', () => {
+  const kid = big.primaryParents(tagged('a parent with two sets of parents who share a mother')).father.id, l = layout(big, kid, 'all');
+  check(l, 'two sets of parents');
+  assert.deepStrictEqual(l.families.flatMap(f => [...f.loose]), []);
+  const f = l.families.find(x => x.join), mum = l.nodes.get(f.shared), other = l.nodes.get(f.parents.find(x => x !== f.shared));
+  assert.deepStrictEqual([mum.zone, other.zone, other.x], [RIGHT, RIGHT, mum.x]);
+  // The level line is clear of the names, and its upright line on that side is in front of the names there
+  for (const n of l.nodes.values()) if (n.zone === MIDDLE || n.gen < 1) assert.ok(Math.abs(n.y - f.hub) >= ROW / 2, n.id);
+  for (const c of l.columns) assert.ok(!((f.join.x - c.x) * c.dir > 0 && (f.join.x - c.x) * c.dir < TEXT));
+  // The same for a step-parent, on either side
+  for (const who of ['mum', 'Dad']) {
+    const { t, ids } = small([['Dad', 'mum', ['Me', 'sis']], who === 'mum' ? ['Step', 'mum', ['half']] : ['Dad', 'step', ['half']], ['Me', 'love', ['son']]]);
+    t.addChild(t.spouseFamilies(ids[who]).find(x => x.family.children.includes(ids.half)).fam, ids.Me, 'step');
+    const m = layout(t, ids.Me, 'all'), g = m.families.find(x => x.join);
+    check(m, 'step ' + who);
+    assert.deepStrictEqual([g.shared, m.families.flatMap(x => [...x.loose]).length, g.tier], [ids[who], 0, 'blood']);
+  }
+});
+
+test('links to another part of the tree go between the names, and no two upright lines are on top of each other', () => {
+  // Three lines of descent from two couples, who keep marrying each other
+  const { t, ids } = small([['A', 'b', ['C', 'd', 'E', 'f']], ['G', 'h', ['I', 'j', 'K', 'l']], ['C', 'j', ['M', 'n']], ['I', 'd', ['O', 'p']], ['E', 'l', ['Q', 'r']], ['K', 'f', ['S', 'u']],
+    ['M', 'p', ['V', 'w']], ['O', 'n', ['X', 'y']], ['Q', 'u', ['Z']], ['S', 'w', ['Kid']], ['V', 'y', ['Last']]]);
+  let found = 0;
+  for (const who of Object.keys(ids)) {
+    const l = layout(t, ids[who], 'all'), uprights = l.families.flatMap(f => [f, ...(f.join ? [f.join] : []), ...f.links.values()]);
+    check(l, who);
+    for (const f of l.families) {
+      assert.deepStrictEqual([...f.links.keys()], [...f.loose], who);
+      for (const { x, to, level } of f.links.values()) {
+        found++;
+        for (const n of l.nodes.values()) { const middle = n.x + n.dir * TEXT / 2; if ((middle - x) * (middle - to.x) < 0) assert.ok(Math.abs(n.y - level) > 10.9, who + ' ' + n.id); }
+      }
+    }
+    uprights.forEach((f, i) => { for (const g of uprights.slice(0, i)) assert.ok(f.x !== g.x || f.hi <= g.lo || g.hi <= f.lo, who); });
+  }
+  assert.ok(found > 20, String(found));
+});
+
+test('lines that cross another family have a gap there', () => {
+  let crossed = 0;
+  for (const id of big.personIds().slice(0, 40)) {
+    const l = layout(big, id, 'all');
+    for (const f of l.families) for (const [who, xs] of f.gaps) for (const x of xs) {
+      const n = l.nodes.get(who), y = n.y + (f.ports.get(who) || 0);
+      assert.ok(l.families.some(g => g !== f && g.x === x && y > g.lo && y < g.hi) && (x - n.x) * (x - f.x) < 0, who);
+      crossed++;
+    }
+  }
+  assert.ok(crossed > 0);
+});
+
 test('thousands of people are quick, and a very long line of descent is no problem', () => {
   const t = new Tree(), list = [t.addPerson({ sex: 'M' })];
   t.change('many', () => {

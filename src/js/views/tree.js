@@ -8,7 +8,7 @@
   'use strict';
   const FT = root.FT;
   const { h, clear, nameText, numberText, SEX_MARK } = FT.UI;
-  const { layout, connected, path, TEXT, ROW, LEFT, RIGHT, MIDDLE } = FT.TreeLayout;
+  const { layout, connected, path, trunk, TEXT, ROW, LEFT, RIGHT, MIDDLE } = FT.TreeLayout;
   const { yearText, year } = FT.Dates;
 
   const FONT = '"Segoe UI", system-ui, sans-serif';
@@ -90,13 +90,13 @@
     el.tip = h('div.tree-tip');
     el.who = h('div.tree-who');
     el.said = h('div.sr-only', { 'aria-live': 'polite' });
-    el.area = h('div.tree-area', el.canvas,
-      h('div.tree-zoom', zoomer('+', 'Zoom in (+)', () => zoom(1.4)), zoomer('−', 'Zoom out (−)', () => zoom(1 / 1.4)),
-        zoomer('⛶', 'Fit to window (0)', fit), zoomer('◎', 'Go to selected person', () => goTo(S.app.current))),
-      el.who, el.tip, el.said);
+    el.area = h('div.tree-area', el.canvas, el.who, el.tip, el.said);
     el.head = h('div.view-head.tree-head');
-    el.legend = h('div.tree-key');
-    el.host = h('div.tree', el.head, el.area, el.legend);
+    el.legend = h('div.tree-signs');
+    // The zoom buttons are under the chart, where they don't cover anyone
+    el.host = h('div.tree', el.head, el.area, h('div.tree-key.tree-foot', el.legend,
+      h('div.tree-zoom', zoomer('+', 'Zoom in (+)', () => zoom(1.4)), zoomer('−', 'Zoom out (−)', () => zoom(1 / 1.4)),
+        zoomer('⛶', 'Fit to window (0)', fit), zoomer('◎', 'Go to selected person', () => goTo(S.app.current)))));
     listen(el.canvas);
     new ResizeObserver(() => { if (S === el && measure()) draw(); }).observe(el.area);
   }
@@ -133,7 +133,7 @@
       const old = S.lay;
       S.key = key;
       S.lay = layout(t, rootId, st.show);
-      S.labels = new Map(); S.surnames = null; S.hover = null;
+      S.labels = new Map(); S.surnames = null; S.hover = S.close = null; clearTimeout(S.soon);
       tip(null);
       const zero = [...S.lay.nodes.values()].filter(n => n.zone === MIDDLE && n.gen === 0 && (n.tier === 'root' || n.tier === 'blood'));
       const fam = t.primaryParents(rootId);
@@ -213,7 +213,7 @@
       (dad || mum) && h('span', 'Large dot: direct ancestor'),
       nodes.some(n => n.tier === 'other') && item(`<circle cx="14" cy="6" r="3.5" style="fill:none;stroke:currentColor;stroke-width:1.5"/>`, 'Related by marriage'),
       fams.some(f => f.notBirth.size) && item(`<path d="M1 6H27" style="stroke:currentColor;stroke-width:1.5;stroke-dasharray:5 3"/>`, 'Adopted, foster or step'),
-      fams.some(f => f.loose.size) && item(`<path d="M1 10C10 10 18 2 27 2" style="fill:none;stroke:currentColor;stroke-width:1.5"/>`, 'Link to another part of the tree'),
+      fams.some(f => f.loose.size) && item(`<path d="M1 10H14V2H27" style="fill:none;stroke:currentColor;stroke-width:1.5"/>`, 'Link to another part of the tree'),
     ].filter(Boolean));
   }
 
@@ -256,12 +256,13 @@
 
   // ---------- names ----------
   const fontOf = (n) => (n.tier === 'root' || n.tier === 'direct' ? '600 ' : '') + '12px ' + FONT;
-  /** What is written beside a dot, shortened to fit: middle names become initials, and then the end is left off */
+  /** What is written beside a dot: the name, and the dates with the person's number under it. A long name is shortened to fit: middle names
+   * become initials, then nicknames and initials are left out, and last of all the end */
   function label(n) {
     let l = S.labels.get(n.id);
     if (l) return l;
     const { t, pen } = S, p = t.person(n.id), full = nameText(t, p), alert = FT.Alerts.of(t, p.id).length > 0;
-    const after = numberText(p) + (t.meta.homePerson === p.id ? ' ★' : '') + (alert ? ' ⚠\uFE0E' : '');
+    const after = (t.meta.homePerson === p.id ? ' ★' : '') + (alert ? ' ⚠\uFE0E' : '');
     pen.font = fontOf(n);
     const room = TEXT - 16 - pen.measureText(after).width, fits = (s) => pen.measureText(s).width <= room;
     let text = full;
@@ -269,10 +270,13 @@
       const words = full.split(' ');
       for (let i = words.length - 2; i > 0 && !fits(words.join(' ')); i--) if (/^\p{Lu}[\p{L}’'-]{2,}$/u.test(words[i]) && !FT.isCjk(words[i])) words[i] = words[i][0] + '.';
       text = words.join(' ');
+      for (let i = words.length - 2; i > 0 && !fits(text); i--) if (/^[“"(‘'].*[”")’']$/u.test(words[i]) || (i > 1 && /^\p{Lu}\.$/u.test(words[i]))) { words.splice(i, 1); text = words.join(' '); }
       if (!fits(text)) { const letters = Array.from(text); while (letters.length > 1 && !fits(letters.join('') + '…')) letters.pop(); text = letters.join('').trim() + '…'; }
     }
-    l = { text: text + after, years: t.lifespan(p), full, short: text !== full, alert };
+    l = { text: text + after, years: t.lifespan(p), under: (t.lifespan(p) + numberText(p)).trim(), full, short: text !== full, alert };
     l.width = Math.max(pen.measureText(l.text).width, 1);
+    pen.font = '10px ' + FONT;
+    l.width = Math.max(l.width, pen.measureText(l.under).width);
     S.labels.set(n.id, l);
     return l;
   }
@@ -292,17 +296,19 @@
     pen.lineJoin = 'round';
     for (const direct of [false, true]) for (const f of lay.families) {
       if ((f.tier === 'direct') !== direct) continue;
-      const seen = f.hi >= y0 && f.lo <= y1;
+      const seen = Math.max(f.hi, f.join ? f.join.hi : f.hi) >= y0 && Math.min(f.lo, f.join ? f.join.lo : f.lo) <= y1;
       if (!seen && !f.loose.size) continue;
-      const color = f.tier === 'other' ? c.other : direct ? c.dot[f.side] : c.thin[f.side];
-      family(f, [...f.parents, ...f.children], direct ? 2.2 : 1.3, color, names, seen);
+      // Only the line of direct ancestors is bold, not their brothers and sisters
+      const all = [...f.parents, ...f.children], main = direct ? all.filter(x => ['root', 'direct'].includes(lay.nodes.get(x).tier)) : [];
+      family(f, all.filter(x => !main.includes(x)), 1.3, f.tier === 'other' ? c.other : c.thin[f.side], names, seen);
+      if (main.length) family(f, main, 2.2, c.dot[f.side], names, seen);
     }
     for (const [fid, who] of lit) { const f = lay.families.find(x => x.id === fid); if (f) family(f, [...f.parents, ...f.children].filter(x => who.has(x)), 3.4, c.lit, names, true, true); }
 
     pen.textBaseline = 'alphabetic';
     const now = S.app.current;
-    for (const n of lay.nodes.values()) {
-      if (n.y < y0 || n.y > y1 || n.x < x0 || n.x > x1) continue;
+    const person = (n) => {
+      if (n.y < y0 || n.y > y1 || n.x < x0 || n.x > x1) return;
       const big = n.tier === 'root' ? 7.5 : n.tier === 'direct' ? 5 : n.tier === 'blood' ? 3.8 : 3.4;
       const r = Math.max(big, (n.tier === 'root' ? 6 : n.tier === 'direct' ? 2.6 : 1.7) / k), chosen = n.id === now;
       if (chosen && names) { // a box around the selected person
@@ -314,34 +320,74 @@
       if (n.tier === 'other') { pen.fillStyle = chosen && names ? c.panel : c.bg; pen.fill(); pen.lineWidth = Math.max(1.4, 0.8 / k); pen.strokeStyle = chosen && names ? c.headSoft : c.muted; pen.stroke(); }
       else { pen.fillStyle = c.dot[n.side] === c.ink && chosen && names ? c.headInk : c.dot[n.side]; pen.fill(); }
       if (n.id === S.hover || (chosen && !names)) { pen.beginPath(); pen.arc(n.x, n.y, r + 3 / Math.min(1, k), 0, 7); pen.lineWidth = Math.max(1.6, 1.6 / k); pen.strokeStyle = chosen ? c.lit : c.ink; pen.stroke(); }
-      if (!names) continue;
+      if (!names) return;
       const l = label(n), x = n.x + n.dir * 11, own = chosen ? [c.headInk, c.headSoft] : [c.ink, c.muted];
       pen.textAlign = n.dir > 0 ? 'left' : 'right';
       const write = (text, y, font, color) => { pen.font = font; if (!chosen) { pen.strokeStyle = c.bg; pen.lineWidth = 3; pen.strokeText(text, x, y); } pen.fillStyle = color; pen.fillText(text, x, y); };
-      write(l.text, n.y + (l.years ? -1 : 4), fontOf(n), n.tier === 'other' ? own[1] : own[0]);
-      if (l.years) write(l.years, n.y + 10.5, '10px ' + FONT, own[1]);
-    }
+      write(l.text, n.y + (l.under ? -1 : 4), fontOf(n), n.tier === 'other' ? own[1] : own[0]);
+      if (l.under) write(l.under, n.y + 10.5, '10px ' + FONT, own[1]);
+    };
+    for (const n of lay.nodes.values()) person(n);
     pen.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (!names) surnames(c);
+    if (S.close && !S.paper) { // everything else fades, and the close family is drawn again on top
+      pen.globalAlpha = 0.75; pen.fillStyle = c.bg; pen.fillRect(0, 0, w, ht); pen.globalAlpha = 1;
+      pen.setTransform(dpr * k, 0, 0, dpr * k, dpr * ox, dpr * oy);
+      for (const [f, who] of S.close.families) family(f, who, 2.2, f.tier === 'other' ? c.muted : c.dot[f.side], names, true);
+      pen.textBaseline = 'alphabetic';
+      for (const id of S.close.people) person(lay.nodes.get(id));
+      pen.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
     heads(c);
     S.drawn = { k, ox, oy, names };
   }
 
-  /** The lines of a family, or of some people in it. lit: the way from the selected person to the middle */
+  /** Someone's parents, partners and children, and the lines to them: { people: Set, families: [[family, the people in it]] } */
+  function closeTo(id) {
+    const people = new Set([id]), families = [];
+    for (const f of S.lay.families) {
+      const parent = f.parents.includes(id);
+      if (!parent && !f.children.includes(id)) continue;
+      const who = parent ? [...f.parents, ...f.children] : [...f.parents, id];
+      for (const x of who) people.add(x);
+      if (who.length > 1) families.push([f, who]);
+    }
+    return { people, families };
+  }
+  /** Bring out the close family of whoever is pointed at (or null), after a moment, so that the chart doesn't flash as the mouse passes over it */
+  function bringOut(id, now) {
+    const me = S;
+    clearTimeout(me.soon);
+    if (me.close && me.close.id === id) return;
+    if (!id) { if (me.close) { me.close = null; draw(); } return; }
+    const show = () => { if (S !== me || !me.lay.nodes.has(id)) return; me.close = Object.assign(closeTo(id), { id }); draw(); };
+    if (now || me.close) show(); else me.soon = setTimeout(show, 250);
+  }
+
+  /** The lines of a family, or of some people in it. Where one crosses another family's upright line it has a gap, so that they don't seem to join. lit: the way from the selected person to the middle */
   function family(f, people, width, color, names, seen, lit) {
     const { pen, lay, k } = S;
     pen.strokeStyle = color;
     pen.lineWidth = Math.max(width, (width > 2 ? 1.6 : 0.7) / k);
+    pen.lineJoin = 'miter';
+    /** A level line from a to x, with a gap at each of these places */
+    const level = (a, x, y, gaps) => {
+      const s = Math.sign(x - a) || 1, cut = names ? gaps.filter(g => (g - a) * s > 4 && (x - g) * s > 4) : [];
+      pen.moveTo(a, y);
+      for (const g of s > 0 ? cut : cut.slice().reverse()) { pen.lineTo(g - s * 4, y); pen.moveTo(g + s * 4, y); }
+      pen.lineTo(x, y);
+    };
     const lines = (ids, dash) => {
       if (!ids.length) return;
       pen.setLineDash(dash);
       pen.beginPath();
       for (const id of ids) {
-        const n = lay.nodes.get(id), outer = (f.x - n.x) * n.dir > 0; // on the side of the name, or of the dot
-        const a = outer ? n.x + n.dir * (names ? Math.min(label(n).width + 17, TEXT + 4) : 0) : n.x - n.dir * 7, y = n.y, x = f.x;
-        if (f.loose.has(id)) { const bend = Math.max(40, Math.abs(x - a) / 2); pen.moveTo(a, y); pen.bezierCurveTo(a + (outer ? 1 : -1) * n.dir * bend, y, x, y + (f.hub - y) / 2, x, f.hub); continue; }
-        const s = Math.sign(x - a) || 1, r = Math.min(6, Math.abs(f.hub - y), Math.abs(x - a)), v = Math.sign(f.hub - y);
-        pen.moveTo(a, y); pen.lineTo(x - s * r, y); pen.quadraticCurveTo(x, y, x, y + v * r); pen.lineTo(x, f.hub);
+        const n = lay.nodes.get(id), outer = (trunk(f, n) - n.x) * n.dir > 0; // on the side of the name, or of the dot
+        const a = outer ? n.x + n.dir * (names ? Math.min(label(n).width + 17, TEXT + 4) : 0) : n.x - n.dir * 7, y = n.y + (f.ports.get(id) || 0), x = trunk(f, n);
+        level(a, x, y, f.gaps.get(id) || []);
+        const link = f.links.get(id);
+        if (link) { pen.lineTo(x, link.level); level(x, link.to.x, link.level, link.gaps); }
+        pen.lineTo(link ? link.to.x : x, f.hub);
       }
       pen.stroke();
     };
@@ -351,8 +397,14 @@
     lines(other.filter(x => f.notBirth.has(x)), [5, 4]);
     for (const side of apart) { pen.strokeStyle = S.colors.dot[side]; lines(f.parents.filter(x => ids.includes(x) && lay.nodes.get(x).zone === side), []); } // the line between the parents has the colours of both
     pen.setLineDash([]);
+    // The level line of a family on two sides of the chart
+    if (f.join && seen && people.some(x => lay.nodes.get(x).zone === MIDDLE) && people.some(x => lay.nodes.get(x).zone !== MIDDLE)) {
+      const [a, b] = [f.x, f.join.x].sort((p, q) => p - q);
+      pen.beginPath(); level(a, b, f.hub, f.join.gaps); pen.stroke();
+    }
     // A small knot where a parent joins, so that lines that only cross aren't taken for joins
-    if (names && seen) { pen.fillStyle = pen.strokeStyle; pen.beginPath(); for (const id of f.parents) if (people.includes(id) && !f.loose.has(id)) { const y = lay.nodes.get(id).y; pen.moveTo(f.x + 2.4, y); pen.arc(f.x, y, 2.4, 0, 7); } pen.fill(); }
+    if (names && seen) { pen.fillStyle = pen.strokeStyle; pen.beginPath(); for (const id of f.parents) if (people.includes(id) ) { const link = f.links.get(id), y = link ? link.level : lay.nodes.get(id).y + (f.ports.get(id) || 0), x = link ? link.to.x : trunk(f, lay.nodes.get(id)); pen.moveTo(x + 2.4, y); pen.arc(x, y, 2.4, 0, 7); } pen.fill(); }
+    pen.lineJoin = 'round'; // for the names
   }
 
   /** Zoomed out, the names of the main families instead of everyone's */
@@ -452,8 +504,20 @@
     const { t } = S, l = label(n), rel = relation(n.id), probs = FT.Alerts.of(t, n.id);
     clear(S.tip).append(h('b', l.full + numberText(t.person(n.id))), ...[l.years, rel, ...probs.map(p => '⚠\uFE0E ' + p.text)].filter(Boolean).map(s => h('div', s)));
     S.tip.style.display = 'block';
-    S.tip.style.left = Math.max(4, Math.min(x + 14, S.w - S.tip.offsetWidth - 6)) + 'px';
-    S.tip.style.top = (y + 18 + S.tip.offsetHeight > S.h ? Math.max(4, y - S.tip.offsetHeight - 10) : y + 18) + 'px';
+    // Beside the mouse, where it covers the fewest of their close family
+    const { offsetWidth: tw, offsetHeight: th } = S.tip, { k, ox, oy } = S;
+    if (!S.around || S.around.id !== n.id || S.around.lay !== S.lay) S.around = { id: n.id, lay: S.lay, people: [...closeTo(n.id).people].map(id => S.lay.nodes.get(id)) };
+    const boxes = S.around.people.map(m => { const e = m.x + m.dir * (label(m).width + 14); return [ox + k * Math.min(m.x, e), oy + k * (m.y - ROW / 2), ox + k * Math.max(m.x, e), oy + k * (m.y + ROW / 2)]; });
+    let best = null, least = Infinity;
+    const row = oy + k * n.y, apart = k * ROW / 2 + 5; // not over their own name either
+    for (const top of [Math.max(y + 18, row + apart), Math.min(y - 10, row - apart) - th]) for (const left of [x + 14, x - tw - 14]) {
+      const l0 = Math.max(4, Math.min(left, S.w - tw - 6)), t0 = Math.max(4, Math.min(top, S.h - th - 4));
+      const over = x >= l0 && x <= l0 + tw && y >= t0 && y <= t0 + th; // never under the mouse
+      const hides = boxes.filter(o => o[0] < l0 + tw && o[2] > l0 && o[1] < t0 + th && o[3] > t0).length + (over ? 1000 : 0);
+      if (hides < least) { least = hides; best = [l0, t0]; }
+    }
+    S.tip.style.left = best[0] + 'px';
+    S.tip.style.top = best[1] + 'px';
   }
 
   function listen(cv) {
@@ -470,10 +534,10 @@
     });
     cv.addEventListener('pointermove', (e) => {
       const was = pointers.get(e.pointerId), x = e.offsetX, y = e.offsetY;
-      if (!was) { const n = at(x, y); over(n); tip(n, x, y); return; }
+      if (!was) { const n = at(x, y); over(n); bringOut(n && n.id); tip(n, x, y); return; }
       if (pointers.size === 1) {
         if (moved <= 4) moved += Math.hypot(x - was[0], y - was[1]);
-        if (moved > 4) { S.ox += x - was[0]; S.oy += y - was[1]; cv.classList.add('drag'); tip(null); draw(); }
+        if (moved > 4) { S.ox += x - was[0]; S.oy += y - was[1]; cv.classList.add('drag'); tip(null); bringOut(null); draw(); }
         pointers.set(e.pointerId, [x, y]);
         return;
       }
@@ -495,7 +559,8 @@
       if (n) select(n.id);
     });
     cv.addEventListener('pointercancel', up);
-    cv.addEventListener('pointerleave', () => { if (!pointers.size) { over(null); tip(null); } });
+    cv.addEventListener('pointerleave', () => { if (!pointers.size) { over(null); bringOut(null); tip(null); } });
+    cv.addEventListener('blur', () => bringOut(null));
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
       tip(null);
@@ -518,9 +583,10 @@
         const n = next(now, arrow) || now;
         reveal(n); tip(null);
         S.hover = n.id;
+        bringOut(n.id, true);
         S.said.textContent = [label(n).full, label(n).years, relation(n.id)].filter(Boolean).join(', ');
         draw();
-      } else if (e.key === 'Enter' || e.key === ' ') select(now.id);
+      } else if (e.key === 'Enter' || e.key === ' ') { bringOut(null); select(now.id); }
       else if (e.key === '+' || e.key === '=') zoom(1.4);
       else if (e.key === '-') zoom(1 / 1.4);
       else if (e.key === '0') fit();
@@ -548,5 +614,5 @@
     /** Show the current person, even if they were selected already */
     reveal() { if (S && S.host.isConnected) goTo(S.app.current); },
     /** For the tests: where someone is in the window, and the chart as it is now */
-    look: (id) => { const n = S.lay.nodes.get(id), r = S.canvas.getBoundingClientRect(); return { x: n && r.left + S.ox + S.k * n.x, y: n && r.top + S.oy + S.k * n.y, zoom: S.k, root: S.lay.root, people: S.lay.nodes.size, hover: S.hover }; } };
+    look: (id) => { const n = S.lay.nodes.get(id), r = S.canvas.getBoundingClientRect(); return { x: n && r.left + S.ox + S.k * n.x, y: n && r.top + S.oy + S.k * n.y, zoom: S.k, root: S.lay.root, people: S.lay.nodes.size, hover: S.hover, close: S.close ? [...S.close.people] : null }; } };
 })(window);

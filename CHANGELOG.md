@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Tree view
+- Lines are easier to follow: fewer of them cross, there is more space between them, and a line that crosses another family's line has a small gap.
+- All lines are now straight with square corners, including links to other parts of the tree, which used to be long curves. These now run between the names.
+- Only direct ancestors have bold lines. The lines to their brothers and sisters are now thinner.
+- Someone with both birth and adoptive parents has a separate line to each couple. If the couples share a parent, that parent is shown between both partners.
+- Point at a person to highlight their parents, partners and children. Everyone else fades.
+- Long names are shortened less. ID numbers, if you show them, are now next to the dates.
+- The zoom buttons are now below the chart, so they no longer cover names.
+
 ## 2.0.0 (2026-12-24)
 
 ### Layout

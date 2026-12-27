@@ -440,7 +440,11 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .tree-tip { display: none; pointer-events: none; max-width: 300px; font-size: .92em; }
 .tree-tip div { color: var(--muted); }
 .tree-key { flex: none; display: flex; flex-wrap: wrap; gap: 2px 20px; padding: 5px 14px; border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: .85em; }
-.tree-key > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+:is(.tree-key, .tree-signs) > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.tree-foot { flex-wrap: nowrap; justify-content: space-between; align-items: center; }
+.tree-signs { display: flex; flex-wrap: wrap; gap: 2px 20px; min-width: 0; }
+.tree-foot .tree-zoom { position: static; flex: none; flex-direction: row; }
+.tree-foot .tree-zoom .btn { width: 30px; height: 28px; }
 .tree-sign { display: inline-flex; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 

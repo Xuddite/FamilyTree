@@ -469,6 +469,13 @@ module.exports = {
     t.win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(s.x), y: Math.round(s.y) });
     await t.until(`getComputedStyle(document.querySelector('.tree-tip')).display === 'block'`);
     assert.ok((await t.js(`document.querySelector('.tree-tip').textContent`)).includes(await t.js(`FT.app.tree.displayName('${spouse}')`)));
+    // Their close family stands out: partners, parents and children, and nobody else
+    await t.until(`(FT.Views.tree.look('I1').close || []).length`);
+    assert.deepStrictEqual((await look('I1')).close.sort(), await t.js(`{ const T = FT.app.tree, s = '${spouse}'; [...new Set([s, ...T.parentFamilies(s).flatMap(x => [x.father, x.mother]).filter(Boolean).map(p => p.id), ...T.spouseFamilies(s).flatMap(x => [x.spouse && x.spouse.id, ...x.family.children]).filter(Boolean)])].sort() }`));
+    t.win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 5 });
+    await t.until(`!FT.Views.tree.look('I1').close`);
+    // The zoom buttons are not on the chart
+    assert.strictEqual(await t.js(`document.querySelectorAll('.tree-area button:not(.tree-who button)').length`), 0);
     await mouse(spouse, 2);
     await t.until(`FT.Views.tree.look('I1').root === '${spouse}'`);
     assert.strictEqual(await t.js(`FT.app.current`), spouse);
