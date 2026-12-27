@@ -16,6 +16,8 @@
 - Journeys there and back are now two separate curved lines instead of one on top of the other.
 - Long journeys, such as Australia to Canada, are now drawn straight across the map instead of leaving at one edge and coming back at the other.
 - Choosing a place from the list zooms in to it. Going back to the list shows the map as it was.
+- Filter the map by event type and years, such as births from 1850 to 1900.
+- "Who was here" lists each person once, with all their events at that place.
 - Circles no longer overlap. Places too close together share one circle until you zoom in.
 - Country names now stay in view when only part of the country is on the map, or when a circle is in the way.
 

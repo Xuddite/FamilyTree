@@ -351,6 +351,7 @@
         if (vs.relationship) delete vs.relationship.other;
         if (vs.pedigree) delete vs.pedigree.alt;
         if (vs.namelist) vs.namelist.f = null; // the filters
+        if (vs.map) delete vs.map.filter;
         this.saveViewState();
       }
       this.syncDirty();

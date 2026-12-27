@@ -973,7 +973,7 @@ module.exports = {
     await t.js(`${item(place)}.click(); 0`);
     assert.ok((await shows()).k > far.k * 5, 'a place from the list is shown closer');
     assert.ok((await t.js(side)).includes(`Who was here (${used} people)`));
-    assert.strictEqual(await t.js(`document.querySelectorAll('.map-who .rel').length`), await t.js(`FT.Whereabouts.everyone(FT.app.tree).filter(v => v.place === '${place}').length`));
+    assert.strictEqual(await t.js(`document.querySelectorAll('.map-who .rel').length`), used); // everyone once
     const other = await t.js(`{ const a = [...document.querySelectorAll('.map-who .plink')].pop(); a.click(); FT.app.current }`);
     assert.deepStrictEqual(await t.js(`[FT.app.view, document.querySelector('.map-side h3').textContent, '${other}' !== 'I1']`), ['map', place, true]);
     await t.click('‹ All places');
@@ -983,6 +983,18 @@ module.exports = {
     await t.js(`document.querySelector('.tree-head input[type=checkbox]').click(); 0`);
     assert.ok((await t.js(side)).split('Not on the map (')[1].includes('New York, USA'));
     await t.js(`document.querySelector('.tree-head input[type=checkbox]').click(); 0`);
+
+    // Only marriages, and only some years. A year without any says so, and the filters can be cleared
+    const filter = (n, value) => t.js(`{ const x = document.querySelectorAll('.map-filters select, .map-filters input')[${n}]; x.value = '${value}'; x.dispatchEvent(new Event(${n} ? 'input' : 'change', { bubbles: true })); 0 }`);
+    await filter(0, 'Marriage');
+    const wed = await t.js(`new Set(FT.Whereabouts.everyone(FT.app.tree).filter(v => v.place === '${place}' && v.event.type === 'MARR').flatMap(v => v.ids)).size`);
+    assert.strictEqual(await t.js(`${item(place)}.querySelector('.sub').textContent`), wed + ' people');
+    await filter(1, '2900'); await filter(2, '2950'); // both at once
+    await t.until(`${side}.includes('No matches.')`);
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.map-filters input')].map(x => x.value)`), ['2900', '2950']);
+    await t.click('Clear filters');
+    assert.strictEqual(await t.js(`${item(place)}.querySelector('.sub').textContent`), used + ' people');
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.map-filters select, .map-filters input')].map(x => x.value)`), ['', '', '']);
 
     // One life, from the person's menu: in order, and a click on the map says who was there
     await t.js(`FT.UI.personMenu(FT.app, 'I1', 10, 10); [...document.querySelectorAll('.dropdown .item')].find(x => x.textContent === 'Map').click(); 0`);

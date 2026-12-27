@@ -63,6 +63,24 @@ test('the numbers of events say exactly which ones', () => {
   assert.strictEqual(W.numbers([1, 3, 5, 7], 3), '1, 3, 5…');
 });
 
+test('only one type of event, or only some years', () => {
+  const at = (date, type) => ({ place: 'P', ids: [], event: { type: type || 'RESI', date } });
+  const list = [at('1850'), at('BET 1855 AND 1865'), at('BEF 1900'), at('FROM 1870'), at(''), at('5 MAY 1861', 'BIRT'), at('1862', 'EVEN')];
+  list[6].event.kind = 'Arrival';
+  const dates = (f) => { const r = W.only(list, f); return [r.visits.map(x => x.event.date), r.undated]; };
+  assert.deepStrictEqual(dates({}), [list.map(x => x.event.date), 0]);
+  assert.deepStrictEqual(dates({ type: 'Birth' }), [['5 MAY 1861'], 0]);
+  assert.deepStrictEqual(dates({ type: 'Arrival' }), [['1862'], 0]);
+  assert.deepStrictEqual(dates({ from: '1860', to: '1861' }), [['BET 1855 AND 1865', '5 MAY 1861'], 1]);
+  assert.deepStrictEqual(dates({ from: '1866' }), [['BEF 1900', 'FROM 1870'], 1]);
+  assert.deepStrictEqual(dates({ type: 'Residence', to: '1850' }), [['1850'], 1]);
+});
+
+test('who was at a place: everyone once, with all their events', () => {
+  const list = [v('P', ['I1']), v('P', ['I2', 'I1']), v('P', [])];
+  assert.deepStrictEqual(W.byPerson(list), [{ id: 'I1', visits: [list[0], list[1]] }, { id: 'I2', visits: [list[1]] }, { id: null, visits: [list[2]] }]);
+});
+
 test('only a short way over the date line leaves the map at one edge and comes back at the other', () => {
   assert.deepStrictEqual([[178, -172], [-172, 178], [138, -123], [-123, 138], [0, 138], [-3, 2]].map(x => W.overEdge(...x)), [true, true, false, false, false, false]);
 });

@@ -23,8 +23,17 @@
     el.head = h('div.view-head.tree-head');
     el.side = h('div.map-side');
     el.legend = h('div.tree-key');
+    // The filters stay as they are while the rest is drawn again, so that typing isn't interrupted
+    let typing = 0;
+    const change = (values) => { if (S !== el) return; Object.assign(el.st.filter, values); app.saveViewState(); update(); };
+    const year = (name, label) => h('input.yr', { type: 'number', placeholder: name, 'aria-label': label, oninput: () => { clearTimeout(typing); typing = setTimeout(() => change({ from: el.from.value, to: el.to.value }), 400); } });
+    el.type = h('select', { 'aria-label': 'Event type', onchange: (e) => change({ type: e.target.value }) });
+    el.from = year('from', 'From year');
+    el.to = year('to', 'To year');
+    el.clear = h('button.btn.small', { onclick: () => { clearTimeout(typing); el.st.filter = {}; app.saveViewState(); update(); el.type.focus(); } }, 'Clear filters');
+    el.filters = h('div.nl-filters.map-filters', el.type, h('span.muted', 'Years'), el.from, h('span.muted', '–'), el.to, el.clear);
     el.says = h('div.map-says');
-    el.host = h('div.tree', el.head, h('div.map-cols', h('div.tree-area', el.map.el, el.says), el.side), el.legend);
+    el.host = h('div.tree', el.head, el.filters, h('div.map-cols', h('div.tree-area', el.map.el, el.says), el.side), el.legend);
     el.map.ready.then((map) => { if (!map) el.says.textContent = 'The map is not available here.'; }, (e) => { console.error(e); el.says.textContent = 'The map could not be opened.'; });
   }
 
@@ -32,19 +41,29 @@
     const t = app.tree, st = app.viewState.map || (app.viewState.map = {});
     if (st.show !== 'one') st.show = 'all';
     if (typeof st.unsure !== 'boolean') st.unsure = true;
+    if (!st.filter) st.filter = {};
     if (!S || S.t !== t) build(app);
     S.st = st;
-    const who = st.show + '|' + (st.show === 'one' ? app.current : ''), key = [who, t.edits, FT.Prefs.edits].join('|');
+    el.appendChild(S.host);
+    update();
+  }
+
+  /** Work out who was where again if the tree, the person or the filters changed, and show it */
+  function update() {
+    const { app, t, st } = S;
+    const who = st.show + '|' + (st.show === 'one' ? app.current : ''), f = st.filter, key = [who, t.edits, FT.Prefs.edits, f.type, f.from, f.to].join('|');
     if (S.key !== key) {
       if (S.who !== who) { S.place = S.group = S.before = null; S.fitted = ''; }
       else if (!S.map.touched()) S.fitted = ''; // after a change to the tree too
       S.key = key; S.who = who;
       S.saved = t.placePositions();
-      S.all = Whereabouts.everyone(t);
-      S.visits = st.show === 'one' ? Whereabouts.life(t, app.current) : S.all;
-      if (S.place && !S.saved.has(S.place)) S.place = null;
+      const all = Whereabouts.everyone(t), shown = Whereabouts.only(st.show === 'one' ? Whereabouts.life(t, app.current) : all, f);
+      S.all = Whereabouts.only(all, f).visits;
+      S.visits = shown.visits; S.undated = shown.undated;
+      S.types = [...new Set(all.map(v => FT.eventLabel(v.event)))];
+      if (S.place && !S.all.some(v => v.place === S.place)) S.place = null;
     }
-    el.appendChild(S.host);
+    drawFilters();
     refresh();
     lookUp();
   }
@@ -184,6 +203,15 @@
         h('span.muted', 'Show'), button('all', 'Everyone'), button('one', nameText(t, me), 'The life of the selected person'))));
   }
 
+  const filtered = () => { const f = S.st.filter; return !!(f.type || f.from || f.to); };
+  function drawFilters() {
+    const f = S.st.filter, types = [...new Set([...S.types, ...(f.type ? [f.type] : [])])].sort((a, b) => a.localeCompare(b));
+    clear(S.type).append(h('option', { value: '' }, 'All events'), ...types.map(x => h('option', { value: x }, x)));
+    S.type.value = f.type || '';
+    for (const name of ['from', 'to']) if (S[name].value !== (f[name] || '')) S[name].value = f[name] || '';
+    S.clear.hidden = !filtered();
+  }
+
   /** Draw a part again, and keep the keyboard where it was */
   function keeping(el, fn) {
     const was = document.activeElement, key = el.contains(was) && was.dataset.key, top = el.scrollTop;
@@ -211,7 +239,7 @@
     const fix = h('button.btn.small', { 'data-key': 'places', onclick: () => FT.Tidy.placesDialog(app) }, 'Places…');
     let out;
     if (S.place) {
-      const there = S.all.filter(v => v.place === S.place).sort((a, b) => Dates.compare(FT.sortDate(a.event), FT.sortDate(b.event))), ids = new Set(there.flatMap(v => v.ids));
+      const there = S.all.filter(v => v.place === S.place).sort((a, b) => Dates.compare(FT.sortDate(a.event), FT.sortDate(b.event))), who = Whereabouts.byPerson(there), ids = new Set(there.flatMap(v => v.ids));
       const f = PlaceMap.found(S.place), status = statusOf(S.place), saved = S.saved.get(S.place).at.length;
       out = [back(S.group ? 'Places here' : one ? 'Life of ' + nameText(t, app.current) : 'All places', leave),
         h('h3', S.place),
@@ -219,7 +247,10 @@
           : { exact: 'Exact match in the place list, not saved', choose: 'Several places have this name', check: 'This position needs checking', in: 'Only the town was found: ', near: 'Only the area was found: ', area: 'The centre of the area' }[f.sure] + (['in', 'near'].includes(f.sure) ? f.at.name : '')),
         h('div', { style: { margin: '6px 0 10px' } }, h('button.btn.small', { 'data-key': 'edit', onclick: () => FT.Tidy.placesDialog(app, S.place) }, status || !saved ? 'Set position…' : 'Edit position…')),
         h('h4', `Who was here (${people(ids.size)})`),
-        h('div.map-who', there.map(v => { const d = FT.V.dateText(v.event); return h('div.rel' + (one && v.ids.includes(app.current) ? '.me' : ''), v.ids.length ? v.ids.map((id, i) => [i ? ' & ' : '', link(id)]) : 'A family', h('div.muted', FT.eventLabel(v.event) + (d ? ', ' + d : ''))); }))];
+        h('div.map-who', who.map(({ id, visits }) => h('div.rel' + (one && id === app.current ? '.me' : ''), id ? link(id) : 'Unknown couple', visits.map(v => {
+          const d = FT.V.dateText(v.event), other = id && v.ids.find(x => x !== id);
+          return h('div.muted', FT.eventLabel(v.event), other ? [' with ', link(other)] : '', d ? ', ' + d : '');
+        }))))];
     } else if (S.group) {
       const inside = S.spots.filter(s => S.group.includes(s.key)), visits = inside.flatMap(s => s.visits);
       out = [back(one ? 'Life of ' + nameText(t, app.current) : 'All places', () => { S.group = null; }), h('h4', `Places here (${new Set(visits.map(v => v.place)).size})`), h('div.find-list', list(visits))];
@@ -229,13 +260,14 @@
         const d = FT.V.dateText(v.event), other = v.ids.find(id => id !== app.current);
         return row(v.n + ':' + v.place, { title: 'Who was here' }, h('span.map-n' + (off.has(v) ? '.off' : statusOf(v.place) ? '.unsure' : ''), String(v.n)), h('span.map-ev', h('b', FT.eventLabel(v.event)), other ? ' with ' + nameText(t, other) : '', d ? h('span.muted', ' · ' + d) : null,
           h('div', v.place, statusOf(v.place) ? h('span.tagpill', statusOf(v.place)) : null)));
-      })) : h('p.muted', `No places are recorded for ${nameText(t, app.current)}.`),
+      })) : h('p.muted', filtered() ? 'No matches.' : `No places are recorded for ${nameText(t, app.current)}.`),
       places && S.visits.length ? h('p.muted', 'Grey numbers are not on the map. ', fix) : null];
     } else {
       const on = S.spots.flatMap(s => s.visits);
-      out = [h('h4', 'Places'), on.length ? h('div.find-list', list(on)) : h('p.muted', S.waiting ? 'Looking up places…' : S.visits.length ? 'None of the places are on the map.' : 'No places in this tree yet.'),
+      out = [h('h4', 'Places'), on.length ? h('div.find-list', list(on)) : h('p.muted', S.waiting ? 'Looking up places…' : S.visits.length ? 'None of the places are on the map.' : filtered() ? 'No matches.' : 'No places in this tree yet.'),
         places ? [h('h4', `Not on the map (${places})`), h('p.muted', 'Set where they are in ', fix), h('div.find-list', list(gone))] : null];
     }
+    if (S.undated && !S.place && !S.group) out.push(h('p.muted', plural(S.undated, 'event') + ' without a date not shown.'));
     keeping(S.side, () => clear(S.side).append(...out.flat().filter(Boolean)));
   }
 
@@ -251,7 +283,7 @@
 
   /** The map of one person's life, from their menu */
   function showLife(app, pid) {
-    (app.viewState.map || (app.viewState.map = {})).show = 'one';
+    Object.assign(app.viewState.map || (app.viewState.map = {}), { show: 'one', filter: {} }); // the whole life
     app.saveViewState();
     if (S) S.who = S.key = ''; // from the beginning, also if it was left at one of the places
     app.go(pid, 'map');

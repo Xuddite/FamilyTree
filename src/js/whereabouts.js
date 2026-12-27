@@ -3,6 +3,7 @@
   'use strict';
   const isNode = typeof module !== 'undefined' && module.exports;
   const FT = isNode ? require('./model.js') : root.FT;
+  const Dates = isNode ? require('./dates.js') : root.FT.Dates;
   const Position = isNode ? require('./position.js') : root.FT.Position;
 
   const counts = (e) => !!e.place && FT.happened(e) && !FT.isNotMarriedMarker(e);
@@ -17,6 +18,34 @@
   /** The same for one person's life, in order, with their marriages. Each has its number, from 1. */
   function life(t, pid) {
     return FT.lifeEvents(t, pid).filter(x => counts(x.e)).map((x, i) => Object.assign(visit(x.e, x.fam ? couple(x.fam.family) : [pid]), { n: i + 1 }));
+  }
+
+  /** Only the visits of one kind (type: as eventLabel says it) and from some years (from, to: numbers), each '' or null for any.
+   * Returns { visits, undated: how many were left out because they have no year }. A date like "between 1850 and 1860" counts for all of those years. */
+  function only(visits, { type, from, to }) {
+    const has = (n) => n !== '' && n != null && Number.isFinite(+n), years = has(from) || has(to);
+    const first = has(from) ? Dates.dayNumber(+from, 1, 1) : -Infinity, last = has(to) ? Dates.dayNumber(+to, 12, 31) : Infinity;
+    let undated = 0;
+    const out = visits.filter(v => {
+      if (type && FT.eventLabel(v.event) !== type) return false;
+      if (!years) return true;
+      const date = FT.sortDate(v.event);
+      let days = Dates.span(date);
+      if (days && !days.every(Number.isFinite)) { const y = Dates.year(date); days = y == null ? null : [Dates.dayNumber(y, 1, 1), Dates.dayNumber(y, 12, 31)]; } // before or after a year: that year
+      if (!days) { undated++; return false; }
+      return days[0] <= last && days[1] >= first;
+    });
+    return { visits: out, undated };
+  }
+
+  /** Visits by person: [{ id, visits }], in the order they are first there. id is null for families without a husband or wife. */
+  function byPerson(visits) {
+    const out = new Map();
+    for (const v of visits) for (const id of v.ids.length ? v.ids : [null]) {
+      if (!out.has(id)) out.set(id, { id, visits: [] });
+      out.get(id).visits.push(v);
+    }
+    return [...out.values()];
   }
 
   /** Where one event was: { lat, lon, sure }, where sure is 'saved' or what the place finder said (see find in places.js). null if that isn't known.
@@ -92,7 +121,7 @@
    * like Fiji to Samoa: a long one, like Australia to Canada, is easier to follow straight across the map. */
   const overEdge = (from, to) => 360 - Math.abs(to - from) < 60;
 
-  const api = { everyone, life, where, certain, spots, groups, numbers, trips, overEdge };
+  const api = { everyone, life, where, certain, spots, groups, numbers, trips, overEdge, only, byPerson };
   if (isNode) module.exports = api;
   else root.FT.Whereabouts = api;
 })(typeof window !== 'undefined' ? window : globalThis);

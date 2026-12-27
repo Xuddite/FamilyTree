@@ -466,6 +466,7 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .map-side .find-list .item:has(.map-n) { justify-content: flex-start; gap: 9px; }
 .map-ev { min-width: 0; }
 .map-unsure { margin-right: 10px; }
+.map-filters { flex: none; margin: 0; padding: 0 14px 8px; }
 .map-n, .map-sign { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: var(--panel); font-size: .8em; font-weight: 600; }
 .map-n.off { background: var(--unk-soft); color: var(--muted); }
 .map-sign { min-width: 14px; height: 14px; }
