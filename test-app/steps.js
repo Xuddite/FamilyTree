@@ -2518,7 +2518,7 @@ module.exports = {
       Object.assign(map.el.style, { position: 'fixed', inset: '0 auto auto 0', width: '600px', height: '400px', zIndex: 99 });
       document.body.append(map.el);
       await map.ready;
-      await new Promise(r => setTimeout(r, 300));
+      for (let i = 0; i < 100 && at(90) === at(0); i++) await new Promise(r => setTimeout(r, 50)); // until it has a size
       const east = (map.look([{ lat: -18.1, lon: 178.4 }], 6000), at(178.4)), west = (map.look([{ lat: -13.8, lon: -179.5 }], 6000), at(-179.5)), wide = map.el.querySelector('canvas').clientWidth;
       map.look([{ lat: -18.1, lon: 178.4 }, { lat: -13.8, lon: -179.5 }], 60);
       const both = [wide - at(178.4), at(-179.5)];
