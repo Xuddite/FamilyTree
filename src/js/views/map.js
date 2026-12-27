@@ -36,7 +36,7 @@
     S.st = st;
     const who = st.show + '|' + (st.show === 'one' ? app.current : ''), key = [who, t.edits, FT.Prefs.edits].join('|');
     if (S.key !== key) {
-      if (S.who !== who) { S.place = S.group = null; S.fitted = ''; }
+      if (S.who !== who) { S.place = S.group = S.before = null; S.fitted = ''; }
       else if (!S.map.touched()) S.fitted = ''; // after a change to the tree too
       S.key = key; S.who = who;
       S.saved = t.placePositions();
@@ -78,7 +78,10 @@
     const sure = S.spots.filter(s => s.certain);
     S.map.look(sure.length && S.st.show === 'all' ? sure : S.spots, 60); // of everyone, those that may be wrong don't make it smaller
   }
-  const radius = (n) => (S.st.show === 'one' ? 11 : 6 + Math.min(16, 2.4 * Math.log2(n)));
+  /** What is written in a circle: which events of one life, or how many people */
+  const numbersOf = (g) => g.spots.flatMap(s => s.visits.map(v => v.n));
+  const textOf = (g) => (S.st.show === 'one' ? Whereabouts.numbers(numbersOf(g), 3) : g.people.size > 1 ? String(g.people.size) : '');
+  const radius = (g) => (S.st.show === 'one' ? Math.max(11, 4 + 2.1 * textOf(g).length) : 6 + Math.min(16, 2.4 * Math.log2(g.people.size || 1)));
   const spotsOf = (place) => S.spots.filter(s => s.places.has(place));
 
   const group = () => S.shown = Whereabouts.groups(S.spots, S.map.at, radius);
@@ -91,17 +94,18 @@
       const way = S.visits.map(v => S.spots.find(s => s.visits.includes(v))).filter((s, i, a) => s && s !== a[i - 1]);
       pen.strokeStyle = pen.fillStyle = c.accent; pen.lineWidth = 1.6;
       const world = S.map.at({ lat: 0, lon: 180 })[0] - S.map.at({ lat: 0, lon: -180 })[0], lines = [];
-      for (let i = 1; i < way.length; i++) {
-        const [a, b] = [way[i - 1], way[i]].map(s => S.shown.find(g => g.spots.includes(s))), wide = b.x - a.x;
-        if (a === b) continue;
-        // The short way: from Fiji to Samoa it leaves at one edge of the map and comes back at the other
-        const by = Math.abs(wide) > world / 2 ? -Math.sign(wide) * world : 0;
-        lines.push([a, { ...b, x: b.x + by }], ...(by ? [[{ ...a, x: a.x - by }, b]] : []));
+      for (const { from: a, to: b, back } of Whereabouts.trips(way.map(s => S.shown.find(g => g.spots.includes(s))))) {
+        const by = Whereabouts.overEdge(a.spots[0].lon, b.spots[0].lon) ? -Math.sign(b.x - a.x) * world : 0;
+        lines.push([a, { ...b, x: b.x + by }, back], ...(by ? [[{ ...a, x: a.x - by }, b, back]] : []));
       }
-      for (const [a, b] of lines) {
-        const d = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / d, uy = (b.y - a.y) / d, ex = b.x - ux * (b.r + 2), ey = b.y - uy * (b.r + 2);
-        if (d < a.r + b.r + 4) continue;
-        pen.beginPath(); pen.moveTo(a.x + ux * a.r, a.y + uy * a.r); pen.lineTo(ex, ey); pen.stroke();
+      for (const [a, b, back] of lines) {
+        const d = Math.hypot(b.x - a.x, b.y - a.y);
+        if (d < a.r + b.r + 1) continue;
+        // Straight, or bent to one side if there is a trip the other way, which bends to the other side. (cx, cy): what it bends towards
+        const bend = back ? Math.max(24, Math.min(110, d * 0.2)) / d : 0, cx = (a.x + b.x) / 2 - (b.y - a.y) * bend, cy = (a.y + b.y) / 2 + (b.x - a.x) * bend;
+        const edge = (g, r) => { const l = Math.hypot(cx - g.x, cy - g.y); return [g.x + (cx - g.x) / l * r, g.y + (cy - g.y) / l * r]; };
+        const [sx, sy] = edge(a, a.r), [ex, ey] = edge(b, b.r + 2), l = Math.hypot(b.x - cx, b.y - cy), ux = (b.x - cx) / l, uy = (b.y - cy) / l;
+        pen.beginPath(); pen.moveTo(sx, sy); pen.quadraticCurveTo(cx, cy, ex, ey); pen.stroke();
         pen.beginPath(); pen.moveTo(ex, ey); pen.lineTo(ex - ux * 9 - uy * 4, ey - uy * 9 + ux * 4); pen.lineTo(ex - ux * 9 + uy * 4, ey - uy * 9 - ux * 4); pen.closePath(); pen.fill();
       }
     }
@@ -113,17 +117,12 @@
       pen.fill();
       pen.lineWidth = 2; pen.strokeStyle = dark ? c.panel : c.accent;
       pen.setLineDash(dark ? [] : [3, 2]); pen.stroke(); pen.setLineDash([]);
-      const text = one ? numbers(g.spots.flatMap(s => s.visits.map(v => v.n))) : g.people.size > 1 ? String(g.people.size) : '';
+      const text = textOf(g);
       if (!text) continue;
-      pen.font = `600 ${text.length > 3 ? 9.5 : 11}px "Segoe UI", sans-serif`;
+      pen.font = `600 ${text.length > 3 ? 10 : 11}px "Segoe UI", sans-serif`;
       pen.fillStyle = dark ? c.panel : c.ink;
       pen.fillText(text, g.x, g.y + 0.5);
     }
-  }
-  /** "3", "1, 4" or "2–9" */
-  function numbers(list) {
-    list = [...list].sort((a, b) => a - b);
-    return list.length < 3 ? list.join(',') : list[0] + '–' + list[list.length - 1];
   }
   const at = (x, y) => S.shown.slice().reverse().find(g => Math.hypot(g.x - x, g.y - y) <= g.r + 3) || null;
 
@@ -131,7 +130,7 @@
     S.tip.style.display = g ? 'block' : 'none';
     if (!g) return;
     const names = [...new Set(g.spots.flatMap(s => [...s.places]))];
-    clear(S.tip).append(...names.slice(0, 5).map(n => h('p', n)), names.length > 5 ? h('p', `and ${names.length - 5} more`) : '', h('div', people(g.people.size)));
+    clear(S.tip).append(...names.slice(0, 5).map(n => h('p', n)), names.length > 5 ? h('p', `and ${names.length - 5} more`) : '', h('div', S.st.show === 'one' ? 'In order: ' + Whereabouts.numbers(numbersOf(g)) : people(g.people.size)));
     const box = S.map.el, x = g.x + g.r + 8, y = g.y - 10;
     S.tip.style.left = Math.max(4, x + S.tip.offsetWidth > box.clientWidth ? g.x - g.r - 8 - S.tip.offsetWidth : x) + 'px';
     S.tip.style.top = Math.max(4, Math.min(y, box.clientHeight - S.tip.offsetHeight - 4)) + 'px';
@@ -141,6 +140,7 @@
   function open(g) {
     const places = [...new Set(g.spots.flatMap(s => [...s.places]))];
     tip(null);
+    S.before = null;
     S.group = places.length > 1 ? g.spots.map(s => s.key) : null;
     S.place = places.length > 1 ? null : places[0];
     if (g.spots.length > 1) S.map.look(g.spots, 5);
@@ -149,12 +149,23 @@
   }
   function choose(place) {
     S.place = place;
-    const s = spotsOf(place)[0];
-    if (s) S.map.reveal(s);
+    const spots = spotsOf(place), f = PlaceMap.found(place), town = S.saved.get(place).at.length || (f && !['area', 'near'].includes(f.sure));
+    if (spots.length) {
+      const from = S.map.view();
+      S.map.reveal(spots, town ? 150 : 800); // km across: closer would seem too exact for the middle of an area
+      S.before = { from, to: S.map.view() };
+    }
     drawSide(); S.map.draw();
     S.side.scrollTop = 0;
     const back = S.side.querySelector('button');
     if (back) back.focus({ preventScroll: true });
+  }
+
+  /** Back from a place to the list, and to what the map showed before, unless it was moved since */
+  function leave() {
+    const { before, map } = S, now = map.view();
+    S.place = S.before = null;
+    if (before && ['x', 'y', 'k'].every(n => now[n] === before.to[n])) map.go(before.from);
   }
 
   // ---------- around it ----------
@@ -202,7 +213,7 @@
     if (S.place) {
       const there = S.all.filter(v => v.place === S.place).sort((a, b) => Dates.compare(FT.sortDate(a.event), FT.sortDate(b.event))), ids = new Set(there.flatMap(v => v.ids));
       const f = PlaceMap.found(S.place), status = statusOf(S.place), saved = S.saved.get(S.place).at.length;
-      out = [back(S.group ? 'Places here' : one ? 'Life of ' + nameText(t, app.current) : 'All places', () => { S.place = null; }),
+      out = [back(S.group ? 'Places here' : one ? 'Life of ' + nameText(t, app.current) : 'All places', leave),
         h('h3', S.place),
         h('div.muted', saved > 1 ? 'Events here have different saved positions.' : saved ? 'Saved position' : !f ? 'Not on the map' : f.sure === 'none' ? 'Not found in the place list'
           : { exact: 'Exact match in the place list, not saved', choose: 'Several places have this name', check: 'This position needs checking', in: 'Only the town was found: ', near: 'Only the area was found: ', area: 'The centre of the area' }[f.sure] + (['in', 'near'].includes(f.sure) ? f.at.name : '')),

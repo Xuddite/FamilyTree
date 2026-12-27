@@ -154,21 +154,64 @@
         pen.beginPath(); pen.moveTo(M.w / 2 - 8, M.h / 2); pen.lineTo(M.w / 2 + 8, M.h / 2); pen.moveTo(M.w / 2, M.h / 2 - 8); pen.lineTo(M.w / 2, M.h / 2 + 8); pen.stroke();
       }
     };
+    /** Where else a name this wide fits inside a country, on the part of it in view: [[x, y]], the nearest to (x0, y0) first */
+    const elsewhere = (s, v, w, x0, y0) => {
+      const STEP = 22, ROOM = 5, first = Math.ceil((9 - y0) / STEP), count = Math.floor((M.h - 9 - y0) / STEP) - first + 1, top = y0 + first * STEP, out = [];
+      const shown = s.boxes.map((b, i) => { const wide = (Math.min(b[2], v[2]) - Math.max(b[0], v[0])) * M.k, high = (Math.min(b[3], v[3]) - Math.max(b[1], v[1])) * M.k; return { i, wide, high }; })
+        .filter(b => b.wide > w + 2 * ROOM && b.high > 16).sort((a, b) => b.wide * b.high - a.wide * a.high).slice(0, 2);
+      for (const { i } of shown) {
+        const rows = Array.from({ length: Math.max(0, count) }, () => []); // where the outline crosses each row
+        for (const n of s.rings[i]) {
+          const { at, box } = M.map.countries.lines[n < 0 ? ~n : n];
+          if (box[3] < v[1] || box[1] > v[3]) continue;
+          let row = Math.ceil((sy(at[1]) - top) / STEP);
+          for (let j = 2; j < at.length; j += 2) {
+            const next = Math.ceil((sy(at[j + 1]) - top) / STEP);
+            for (let r = Math.max(0, Math.min(row, next)); r < Math.min(count, Math.max(row, next)); r++) {
+              const part = ((top + r * STEP) / M.k + v[1] - at[j - 1]) / (at[j + 1] - at[j - 1]);
+              rows[r].push(sx(at[j - 2] + part * (at[j] - at[j - 2])));
+            }
+            row = next;
+          }
+        }
+        rows.forEach((xs, r) => {
+          xs.sort((a, b) => a - b);
+          for (let j = 0; j + 1 < xs.length; j += 2) {
+            const a = Math.max(3, xs[j]) + ROOM + w / 2, b = Math.min(M.w - 3, xs[j + 1]) - ROOM - w / 2;
+            if (a <= b) for (const x of new Set([Math.min(b, Math.max(a, x0)), (a + b) / 2, a, b])) out.push([x, top + r * STEP]);
+          }
+        });
+      }
+      const far = ([x, y]) => Math.abs(x - x0) + 2 * Math.abs(y - y0);
+      return out.sort((a, b) => far(a) - far(b));
+    };
     const names = (c, v, wide) => {
       const taken = boxes ? boxes() : M.pins.map(p => [sx(px(p.lon)) - 8, sy(py(p.lat)) - 22, sx(px(p.lon)) + 8, sy(py(p.lat)) + 4]);
+      const marks = taken.length;
       taken.push([0, M.h - 26, 110, M.h]); // the scale
+      /** true if there was room for it */
       const put = (text, x, y, font, color, dot) => {
         pen.font = font;
         const w = pen.measureText(text).width, left = dot ? x + 5 : x - w / 2, b = [dot ? x - 3 : left, y - 7, left + w, y + 7];
-        if (b[0] < 2 || b[2] > M.w - 2 || b[1] < 2 || b[3] > M.h - 2 || taken.some(o => meets(o, b))) return;
+        if (b[0] < 2 || b[2] > M.w - 2 || b[1] < 2 || b[3] > M.h - 2 || taken.some(o => meets(o, b))) return false;
         taken.push(b);
         if (dot) { pen.fillStyle = c.muted; pen.beginPath(); pen.arc(x, y, 2, 0, 7); pen.fill(); }
         pen.strokeStyle = c.panel; pen.lineWidth = 3; pen.lineJoin = 'round'; pen.strokeText(text, left, y);
         pen.fillStyle = color; pen.fillText(text, left, y);
+        return true;
       };
       pen.textBaseline = 'middle'; pen.textAlign = 'left';
       const shapes = (layer, font, color) => { for (const s of layer.shapes) if (s.name && s.boxes.some(b => meets(b, v))) put(s.name, sx(px(s.at[0])), sy(py(s.at[1])), font, color); };
-      if (wide > 5) shapes(M.map.countries, '600 12px "Segoe UI", sans-serif', c.ink);
+      if (wide > 5) for (const s of M.map.countries.shapes) {
+        if (!s.name || !s.boxes.some(b => meets(b, v))) continue;
+        const font = '600 12px "Segoe UI", sans-serif', x = sx(px(s.at[0])), y = sy(py(s.at[1])), to = (x, y) => put(s.name, x, y, font, c.ink);
+        if (to(x, y)) continue;
+        // Its usual place is out of view or taken: somewhere else in the country, or next to a circle that is in the way
+        pen.font = font;
+        const w = pen.measureText(s.name).width;
+        if (elsewhere(s, v, w, x, y).some(([x, y]) => to(x, y))) continue;
+        if (taken.slice(0, marks).some(o => meets(o, [x - w / 2, y - 7, x + w / 2, y + 7]))) [-18, 18, -34, 34, -50, 50].some(by => s.boxes.some(b => sy(b[1]) < y + by && sy(b[3]) > y + by && sx(b[0]) < x && sx(b[2]) > x) && to(Math.max(w / 2 + 3, Math.min(M.w - w / 2 - 3, x)), y + by));
+      }
       if (wide < 14) shapes(M.map.provinces, 'italic 12px "Segoe UI", sans-serif', c.muted);
       if (wide < 60) for (const [name, lat, lon] of M.towns.slice(0, wide > 20 ? 15 : 60)) put(name, sx(px(lon)), sy(py(lat)), '11.5px "Segoe UI", sans-serif', c.ink, true);
     };
@@ -268,8 +311,17 @@
       /** Has it been moved since look? */
       touched: () => M.touched,
       pins(list) { M.pins = list; draw(); },
-      /** Move only if this point isn't in view */
-      reveal(p) { const x = sx(px(p.lon)), y = sy(py(p.lat)); if (M.w && (x < 15 || y < 25 || x > M.w - 15 || y > M.h - 10)) { M.touched = true; M.x = px(p.lon); M.y = py(p.lat); moved(); } },
+      /** Go to these points: so many km across, or as it is if they are in view and it is closer already */
+      reveal(points, wide) {
+        if (!M.w) return;
+        const seen = points.every(p => { const x = sx(px(p.lon)), y = sy(py(p.lat)); return x > 15 && y > 25 && x < M.w - 15 && y < M.h - 10; }), was = M.k;
+        const close = AROUND * Math.cos(latAt(M.y) * RAD) / M.k * M.w <= wide;
+        if (!seen || !close) { look(points, wide); if (close && points.length === 1) { M.k = Math.max(M.k, was); moved(); } }
+        M.touched = true;
+      },
+      /** What it shows now, for go */
+      view: () => ({ x: M.x, y: M.y, k: M.k, touched: M.touched, last: M.last }),
+      go(view) { Object.assign(M, view); moved(); },
       /** Where a position is on the canvas now */
       at(p) { return [sx(px(p.lon)), sy(py(p.lat))]; },
     };

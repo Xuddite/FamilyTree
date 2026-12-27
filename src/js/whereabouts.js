@@ -47,21 +47,52 @@
     return { spots: [...out.values()], missing };
   }
 
-  /** Points that would overlap on the screen, together. at(spot): [x, y] in pixels; size(people): how large it is drawn (its radius).
-   * Returns [{ x, y, r, spots, people }], the largest first. */
+  /** Points that would overlap on the screen, together. at(spot): [x, y] in pixels; size({ spots, people }): how large it is drawn (its radius).
+   * Returns [{ x, y, r, spots, people }], the largest first. A group is where the point with the most people is. */
   function groups(list, at, size) {
-    const out = [];
+    const GAP = 2, out = [];
     for (const s of list.slice().sort((a, b) => b.people.size - a.people.size)) {
-      const [x, y] = at(s), r = size(s.people.size), g = out.find(o => Math.hypot(o.x - x, o.y - y) < (o.r + r) * 0.8);
-      if (!g) { out.push({ x, y, r, spots: [s], people: new Set(s.people) }); continue; }
-      g.spots.push(s);
-      for (const id of s.people) g.people.add(id);
-      g.r = size(g.people.size);
+      const [x, y] = at(s);
+      let g = { x, y, spots: [s], people: new Set(s.people) };
+      g.r = size(g);
+      // Together it may be larger, and touch another one
+      for (let i; (i = out.findIndex(o => Math.hypot(o.x - g.x, o.y - g.y) < o.r + g.r + GAP)) >= 0;) {
+        const [o] = out.splice(i, 1), [a, b] = o.people.size >= g.people.size ? [o, g] : [g, o];
+        g = { x: a.x, y: a.y, spots: [...a.spots, ...b.spots], people: new Set([...a.people, ...b.people]) };
+        g.r = size(g);
+      }
+      out.push(g);
     }
+    return out.sort((a, b) => b.people.size - a.people.size);
+  }
+
+  /** The numbers of events, short: "3", "1, 2, 4" or "1–3, 7". most: how many numbers or ranges before "…" */
+  function numbers(list, most) {
+    const runs = [];
+    for (const n of [...new Set(list)].sort((a, b) => a - b)) {
+      const last = runs[runs.length - 1];
+      if (last && last[1] === n - 1) last[1] = n; else runs.push([n, n]);
+    }
+    const parts = runs.flatMap(([a, b]) => (b - a > 1 ? [a + '–' + b] : b > a ? [a, b] : [a]));
+    return parts.length > most ? parts.slice(0, most).join(', ') + '…' : parts.join(', ');
+  }
+
+  /** The trips between these stops, in order: [{ from, to, back }], each only once. back: there is a trip the other way too */
+  function trips(stops) {
+    const out = [];
+    stops.forEach((to, i) => {
+      const from = stops[i - 1];
+      if (i && from !== to && !out.some(x => x.from === from && x.to === to)) out.push({ from, to });
+    });
+    for (const x of out) x.back = out.some(y => y.from === x.to && y.to === x.from);
     return out;
   }
 
-  const api = { everyone, life, where, certain, spots, groups };
+  /** Does a line between these longitudes leave at one edge of the map and come back at the other? Only for a short way over the date line,
+   * like Fiji to Samoa: a long one, like Australia to Canada, is easier to follow straight across the map. */
+  const overEdge = (from, to) => 360 - Math.abs(to - from) < 60;
+
+  const api = { everyone, life, where, certain, spots, groups, numbers, trips, overEdge };
   if (isNode) module.exports = api;
   else root.FT.Whereabouts = api;
 })(typeof window !== 'undefined' ? window : globalThis);

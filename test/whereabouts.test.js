@@ -51,4 +51,23 @@ test('spots that overlap are drawn together, and nobody is counted twice', () =>
   const g = W.groups(list, (o) => [o.x, 0], () => 8);
   assert.deepStrictEqual(g.map(o => [o.spots.map(x => x.key), o.people.size]), [[['b', 'a'], 2], [['c'], 1]]);
   assert.strictEqual(W.groups(list, (o) => [o.x * 10, 0], () => 8).length, 3); // apart when closer
+  // No two circles touch, also when a circle grew because others joined it
+  const many = Array.from({ length: 60 }, (_, i) => s('k' + i, (i * 37) % 400, ...Array.from({ length: 1 + i % 7 }, (_, j) => 'P' + i + j)));
+  const all = W.groups(many, (o) => [o.x, 0], (o) => 4 + o.people.size);
+  all.forEach((a, i) => all.slice(0, i).forEach(b => assert.ok(Math.abs(a.x - b.x) >= a.r + b.r)));
+  assert.strictEqual(all.flatMap(o => o.spots).length, 60);
+});
+
+test('the numbers of events say exactly which ones', () => {
+  assert.deepStrictEqual([[3], [2, 1], [4, 1, 2], [1, 2, 3, 7], [1, 3, 5, 7]].map(x => W.numbers(x)), ['3', '1, 2', '1, 2, 4', '1–3, 7', '1, 3, 5, 7']);
+  assert.strictEqual(W.numbers([1, 3, 5, 7], 3), '1, 3, 5…');
+});
+
+test('only a short way over the date line leaves the map at one edge and comes back at the other', () => {
+  assert.deepStrictEqual([[178, -172], [-172, 178], [138, -123], [-123, 138], [0, 138], [-3, 2]].map(x => W.overEdge(...x)), [true, true, false, false, false, false]);
+});
+
+test('a trip there and back is two trips, and the same one again is not drawn twice', () => {
+  assert.deepStrictEqual(W.trips(['a', 'b', 'b', 'a', 'b', 'c']), [{ from: 'a', to: 'b', back: true }, { from: 'b', to: 'a', back: true }, { from: 'b', to: 'c', back: false }]);
+  assert.deepStrictEqual(W.trips(['a']), []);
 });

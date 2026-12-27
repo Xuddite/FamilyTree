@@ -959,6 +959,7 @@ module.exports = {
     await t.js(`FT.app.tree.setPlacePositions([['${place}', { lat: 53.8, lon: -1.6 }], ['Crowhaven, Westmark, Fictland', { lat: 44.6, lon: -63.6 }]]);
       FT.app.tree.change('Test', () => { FT.app.tree.person('I1').events.push({ type: 'RESI', date: '1990', place: 'Hallstatt, Austria' }, { type: 'RESI', date: '1995', place: 'New York, USA' }); }); 0`);
     const before = await t.js(`JSON.stringify(FT.app.tree.data)`);
+    await t.js(`{ const { create } = FT.PlaceMap; FT.PlaceMap.create = (o) => window.map = create(o); } 0`);
     await t.click('⌖Map');
     await t.until(`FT.app.view === 'map' && /on the map/.test(document.querySelector('.tree-head').textContent)`);
     const all = await t.js(side), used = await t.js(`new Set(FT.Whereabouts.everyone(FT.app.tree).filter(v => v.place === '${place}').flatMap(v => v.ids)).size`);
@@ -966,12 +967,17 @@ module.exports = {
     assert.strictEqual(await t.js(`${item(place)}.querySelector('.sub').textContent`), used + ' people');
 
     // Who was there, from the list. A name goes to that person, and the map stays
+    const shows = () => t.js(`(({ x, y, k }) => ({ x, y, k }))(window.map.view())`);
+    await t.until(`!/Looking up/.test(document.querySelector('.tree-head').textContent)`);
+    const far = await shows();
     await t.js(`${item(place)}.click(); 0`);
+    assert.ok((await shows()).k > far.k * 5, 'a place from the list is shown closer');
     assert.ok((await t.js(side)).includes(`Who was here (${used} people)`));
     assert.strictEqual(await t.js(`document.querySelectorAll('.map-who .rel').length`), await t.js(`FT.Whereabouts.everyone(FT.app.tree).filter(v => v.place === '${place}').length`));
     const other = await t.js(`{ const a = [...document.querySelectorAll('.map-who .plink')].pop(); a.click(); FT.app.current }`);
     assert.deepStrictEqual(await t.js(`[FT.app.view, document.querySelector('.map-side h3').textContent, '${other}' !== 'I1']`), ['map', place, true]);
     await t.click('‹ All places');
+    assert.deepStrictEqual(await shows(), far, 'and back again');
 
     // Uncertain positions can be hidden
     await t.js(`document.querySelector('.tree-head input[type=checkbox]').click(); 0`);

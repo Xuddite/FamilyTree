@@ -11,6 +11,14 @@
 - Long names are shortened less. ID numbers, if you show them, are now next to the dates.
 - The zoom buttons are now below the chart, so they no longer cover names.
 
+### Map
+- In one person's life, a circle for several events now shows exactly which ones, such as "1, 2, 4" instead of "1–4".
+- Journeys there and back are now two separate curved lines instead of one on top of the other.
+- Long journeys, such as Australia to Canada, are now drawn straight across the map instead of leaving at one edge and coming back at the other.
+- Choosing a place from the list zooms in to it. Going back to the list shows the map as it was.
+- Circles no longer overlap. Places too close together share one circle until you zoom in.
+- Country names now stay in view when only part of the country is on the map, or when a circle is in the way.
+
 ## 2.0.0 (2026-12-24)
 
 ### Layout

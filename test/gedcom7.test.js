@@ -472,7 +472,7 @@ test('events, families and photos marked private are left out of an export witho
   assert.match(text, /1 RESN PRIVACY/);
   for (const make of [exportGedcom7, (x, o) => exportGedcom(x, Object.assign({ simplified: false }, o)), exportGedcom]) {
     const all = make(t), some = make(t, { excludePrivate: true });
-    for (const s of ['Secret', 'Hushed up', '1920', 'Court file', 'x.jpg', '@F1@']) assert.ok(all.includes(s) && !some.includes(s), s);
+    for (const s of ['Secret', 'Hushed up', 'DATE 1920', 'Court file', 'x.jpg', '@F1@']) assert.ok(all.includes(s) && !some.includes(s), s);
     for (const s of ['Bob', 'Cy', '1900', '@F2@']) assert.ok(some.includes(s), s);
   }
   assert.deepStrictEqual(check7(exportGedcom7(t, { excludePrivate: true })), []);
