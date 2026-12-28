@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0 (2026-12-27)
+
+### Saving
+- New: see your unsaved changes before you save. Choose File > Review changes, or click "Unsaved changes" at the bottom of the window. It lists everyone and everything you have added, changed or deleted, with each detail before and after.
+- When FamilyTree asks whether to save your changes, you can now choose "Review changes" first.
+
 ## 2.1.1 (2026-12-27)
 
 ### Opening files

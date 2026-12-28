@@ -102,6 +102,10 @@
       }
       this.newName = rec.path ? null : (rec.newName || null);
       this.tree.dirty = true;
+      // What is unsaved is what differs from the file. With no file (or one that can't be read), that is everything
+      let saved = FT.Tree.emptyData(this.tree.meta.title);
+      try { if (rec.saved) saved = FT.Gedcom7.readTreeFile(rec.saved, { title: Storage.baseName(rec.path).replace(/\.[^.]+$/, '').replace(/_+/g, ' ') }).data; } catch (e) { console.error('Could not compare with the saved tree:', e); }
+      this.tree.setSaved(JSON.stringify(new FT.Tree(saved).data));
       this.syncDirty();
       Storage.recoveryRestored();
       this._hasRecovery = true;
@@ -198,6 +202,7 @@
         { label: 'New tree…', action: () => this.command('new') },
         { label: 'Open…', sub: 'Ctrl+O', action: () => this.command('open') },
         { label: 'Save', sub: 'Ctrl+S', action: () => this.command('save') },
+        { label: 'Review changes…', action: () => this.command('changes') },
         { label: 'Save as…', action: () => this.command('saveAs') },
         '-',
         { label: 'Export…', action: () => this.command('exportGedcom') },
@@ -398,7 +403,7 @@
       if (errs.length) { console.warn('Link problems before save:', errs); Storage.logError('Link problems before save: ' + errs.slice(0, 20).join('; ')); }
       try {
         const step = () => tree._topStep();
-        const text = FT.Gedcom7.exportGedcom7(tree), saved = step();
+        const text = FT.Gedcom7.exportGedcom7(tree), saved = step(), json = JSON.stringify(tree.data);
         const r = asNew ? await Storage.saveAs(text, this.suggestedName()) : await Storage.save(this.path, text, this.suggestedName());
         if (!r) return false;
         if (this.tree !== tree) { Storage.setTreePath(this.path); return true; } // another tree was opened meanwhile
@@ -408,7 +413,7 @@
         this.showTreeColor(); // saved under another name, it may have changed
         this.newName = null;
         tree.markSaved();
-        if (step() !== saved) tree._savedMark = saved; // changed while it was being saved: the file has the tree as it was then
+        if (step() !== saved) tree.setSaved(json, saved); // changed while it was being saved: the file has the tree as it was then
         this.syncDirty();
         this.writeRecovery(); // nothing unsaved now: the recovery copy is no longer needed
         if (r.backupWarning) toast(r.backupWarning, true);
@@ -426,9 +431,13 @@
     async confirmDiscard() {
       if (!(await this.finishForms())) return false;
       if (!this.tree || !this.tree.dirty) return true;
-      const r = await choose('Unsaved changes', 'Do you want to save changes to "' + (this.tree.meta.title || 'this tree') + '"?', [
-        { key: 'cancel', label: 'Cancel' }, { key: 'discard', label: "Don't save", danger: true }, { key: 'save', label: 'Save', primary: true },
-      ]);
+      let r;
+      do {
+        if (r) await FT.ChangeList.open(this, true); // then asks again
+        r = await choose('Unsaved changes', 'Do you want to save changes to "' + (this.tree.meta.title || 'this tree') + '"?', [
+          { key: 'review', label: 'Review changes…', left: true }, { key: 'cancel', label: 'Cancel' }, { key: 'discard', label: "Don't save", danger: true }, { key: 'save', label: 'Save', primary: true },
+        ]);
+      } while (r === 'review');
       if (r === 'save') return (await this.save()) && this.confirmDiscard(); // asks again about anything changed while it was being saved
       return r === 'discard';
     },
@@ -659,6 +668,7 @@
           return this.save(cmd === 'saveAs');
         }
         case 'importGedcom': return this.command('open');
+        case 'changes': if (t && (await this.finishForms())) FT.ChangeList.open(this); break;
         case 'exportGedcom': {
           if (!t || !(await this.finishForms())) return; // so the export has what's been typed
           const r = await this.exportDialog();
@@ -967,7 +977,7 @@
         h('span', sel ? 'Selected: ' + nameText(t, sel) + ' (' + sel + ')' : ''),
         h('span.grow'),
         h('span', this.path ? Storage.baseName(this.path) : 'Not saved yet'),
-        h('span', t.dirty ? 'Unsaved changes' : 'All changes saved'));
+        h('span', t.dirty ? h('a', { href: '#', title: 'Review changes before saving', onclick: (e) => { e.preventDefault(); this.command('changes'); } }, 'Unsaved changes') : 'All changes saved'));
     },
 
     async renderWelcome(main) {

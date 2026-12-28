@@ -156,6 +156,7 @@
       this.edits = 0; // goes up with every change, undo and redo
       this._seq = 0;
       this._savedMark = 0;   // id of the undo step that matches the saved file
+      this._savedJson = '';  // the tree as it was then, once it is different (see savedData)
       this._base = 0;        // id of the last undo step that was dropped to save memory: where undoing everything ends
       this._forceDirty = false;
       this._depth = 0;
@@ -630,6 +631,12 @@
       return this._forceDirty || this._topStep() !== this._savedMark;
     }
     set dirty(v) { this._forceDirty = !!v; if (!v) this._savedMark = this._topStep(); }
+    /** The tree as it is in the file (or as it was opened, if it has no file yet), for listing the unsaved changes */
+    savedData() { return this._topStep() === this._savedMark ? this.data : JSON.parse(this._savedJson); }
+    /** The file has this data, whatever is in the tree now. step: the undo step it goes with, if there is one */
+    setSaved(json, step) { this._savedMark = step === undefined ? null : step; this._savedJson = json; }
+    /** Called with the tree as it is, before going to another step */
+    _leaving(json) { if (this._topStep() === this._savedMark) this._savedJson = json; }
     _topStep() { return this.undoStack.length ? this.undoStack[this.undoStack.length - 1].id : this._base; }
 
     onChange(cb) { this.listeners.push(cb); return () => { this.listeners = this.listeners.filter(x => x !== cb); }; }
@@ -650,6 +657,7 @@
         this._depth--;
       }
       if (JSON.stringify(this.data) === before) return result; // nothing changed
+      this._leaving(before);
       this.undoStack.push({ label, snap: before, id: ++this._seq });
       this._trimUndo();
       this.redoStack = [];
@@ -670,9 +678,11 @@
     undoLabel() { return this.canUndo() ? this.undoStack[this.undoStack.length - 1].label : ''; }
     redoLabel() { return this.canRedo() ? this.redoStack[this.redoStack.length - 1].label : ''; }
     undo() {
+      if (!this.undoStack.length) return false;
+      const now = JSON.stringify(this.data);
+      this._leaving(now);
       const s = this.undoStack.pop();
-      if (!s) return false;
-      this.redoStack.push({ label: s.label, snap: JSON.stringify(this.data), id: s.id });
+      this.redoStack.push({ label: s.label, snap: now, id: s.id });
       this.data = JSON.parse(s.snap);
       this._emit('undo');
       return true;
@@ -680,7 +690,9 @@
     redo() {
       const s = this.redoStack.pop();
       if (!s) return false;
-      this.undoStack.push({ label: s.label, snap: JSON.stringify(this.data), id: s.id });
+      const now = JSON.stringify(this.data);
+      this._leaving(now);
+      this.undoStack.push({ label: s.label, snap: now, id: s.id });
       this._trimUndo();
       this.data = JSON.parse(s.snap);
       this._emit('redo');

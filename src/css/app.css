@@ -692,6 +692,16 @@ table.grid.merge .src-option { padding: 0 0 3px; cursor: pointer; }
 .alert-mark { font-family: "Segoe UI Symbol", sans-serif; font-weight: 400; }
 .dialog.prob-dialog { width: min(820px, 100%); height: 82vh; }
 .prob-dialog .body { flex: 1; min-height: 0; }
+.dialog.change-dialog { width: min(900px, 100%); height: 82vh; }
+.change-dialog .body { flex: 1; min-height: 0; }
+.change-dialog h4 { margin: 16px 0 6px; }
+.change { margin-bottom: 12px; }
+.change-head { margin-bottom: 4px; }
+.change table.grid { table-layout: fixed; }
+.change table.grid th:first-child { width: 22%; }
+.change table.grid tbody th { white-space: normal; overflow-wrap: anywhere; vertical-align: top; background: none; font-weight: 500; border-bottom: 1px solid var(--line-soft); }
+.change table.grid tbody tr:last-child th { border-bottom: 0; }
+.change table.grid td { white-space: pre-wrap; overflow-wrap: anywhere; }
 .prob-top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .prob-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; border-bottom: 1px solid var(--line-soft); }
 .prob-limits { display: flex; align-items: center; gap: 6px; flex: none; color: var(--muted); }

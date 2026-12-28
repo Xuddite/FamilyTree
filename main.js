@@ -453,8 +453,10 @@ ipcMain.handle('restoreRecovery', () => {
     const text = fs.readFileSync(recoveryFiles().tree, 'utf8');
     const p = info.path && fs.existsSync(path.dirname(info.path)) ? info.path : null;
     allow(p);
+    let saved = null; // the tree as it was last saved, to compare with
+    try { if (p) saved = decodeText(fs.readFileSync(p)).text; } catch (err) { /* the file has gone */ }
     // notOpened: a file that was double-clicked to start the program. The restored tree is opened instead
-    return { text, path: p, newName: info.newName, notOpened: pendingOpen && !(p && fileKey(p) === fileKey(pendingOpen)) ? path.basename(pendingOpen) : '' };
+    return { text, saved, path: p, newName: info.newName, notOpened: pendingOpen && !(p && fileKey(p) === fileKey(pendingOpen)) ? path.basename(pendingOpen) : '' };
   } catch (err) { logError('recovery', err.message); return { error: 'The unsaved changes could not be read: ' + err.message }; }
 });
 ipcMain.on('setTitle', (e, t) => { if (win) win.setTitle(t); });
@@ -473,6 +475,7 @@ function buildMenu() {
       { label: 'Open recent', enabled: recent.length > 0, submenu: recent.map(f => ({ label: f, click: () => send('openPath', f) })) },
       { type: 'separator' },
       { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
+      { label: 'Review changes…', click: () => send('changes') },
       { label: 'Save as…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('saveAs') },
       { label: 'Open backups folder', click: () => showBackups() },
       { type: 'separator' },

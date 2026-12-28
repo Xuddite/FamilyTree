@@ -175,6 +175,7 @@ module.exports = {
     await t.click('Restore');
     await ready(t);
     assert.deepStrictEqual(await t.js(`[FT.app.tree.count, FT.app.tree.dirty]`), [1, true]);
+    assert.strictEqual(await t.js(`FT.Changes.unsaved(FT.app.tree).filter(x => x.kind === 'person' && x.how === 'deleted').length`), fs.readFileSync(t.tree, 'utf8').match(/^0 @\S+@ INDI/gm).length - 1, 'compared with the file');
     assert.strictEqual(await t.close(), false);
     await t.click("Don't save");
     await t.until(() => t.win.isDestroyed());
@@ -2130,6 +2131,41 @@ module.exports = {
     assert.strictEqual(fs.readFileSync(path.join(second, older), 'utf8'), 'from an older version');
   },
 
+  async 'reviewing changes before saving'(t) {
+    await ready(t);
+    const before = fs.readFileSync(t.tree, 'utf8'), was = await t.js(given);
+    const shown = `[...document.querySelectorAll('.change')].map(x => [x.dataset.change, ...[...x.querySelectorAll('tbody tr')].map(r => [...r.children].map(c => c.textContent).join('|'))])`;
+    menu(t, 'changes');
+    await t.until(`document.querySelector('.change-dialog')`);
+    assert.match(await t.js(`document.querySelector('.change-dialog .body').textContent`), /^No changes to review\.$/);
+    await t.click('Close');
+    await t.js(`{ const p = FT.app.tree.person('I1'), names = JSON.parse(JSON.stringify(p.names)); names[0].given = 'Mistake'; FT.app.tree.updatePerson('I1', { names }); 0 }`);
+    // From the bottom of the window; the name goes to the person
+    await t.js(`document.querySelector('#status a').click(); 0`);
+    await t.until(`document.querySelector('.change')`);
+    const full = await t.js(`FT.app.tree.displayName('I1')`), rows = await t.js(shown);
+    assert.deepStrictEqual(rows, [['changed', `Name|${full.replace('Mistake', was)}|${full}`]]);
+    await t.js(`document.querySelector('.change a').click(); 0`);
+    assert.deepStrictEqual([await t.dialogs(), await t.js(`[FT.app.current, FT.app.view]`)], [[], ['I1', 'individual']]);
+    // From the question when closing, which then asks again
+    assert.strictEqual(await t.close(), false);
+    await t.click('Review changes…');
+    await t.until(`document.querySelector('.change')`);
+    assert.deepStrictEqual(await t.js(shown), rows);
+    await t.click('Back');
+    await t.until(`document.querySelector('.overlay')`);
+    assert.deepStrictEqual(await t.dialogs(), ['Unsaved changes']);
+    await t.click('Cancel');
+    assert.strictEqual(fs.readFileSync(t.tree, 'utf8'), before);
+    // Save from the list
+    await t.js(`FT.app.command('changes'); 0`);
+    await t.until(`document.querySelector('.change')`);
+    if (process.env.FT_SHOT) fs.writeFileSync(process.env.FT_SHOT, (await t.win.webContents.capturePage()).toPNG());
+    await t.click('Save');
+    await t.until(`!FT.app.tree.dirty`);
+    assert.ok(fs.readFileSync(t.tree, 'utf8').includes('\n1 NAME Mistake /'));
+  },
+
   async 'a change made while the tree is being saved'(t) {
     await ready(t);
     // Changed after the text was made, but before the program says it was saved
@@ -2137,6 +2173,7 @@ module.exports = {
     await t.js(`done.then(() => 0)`);
     const dirty = `[FT.app.tree.dirty, document.querySelector('#status').textContent.includes('Unsaved changes')]`;
     assert.deepStrictEqual(await t.js(dirty), [true, true]);
+    assert.deepStrictEqual(await t.js(`FT.Changes.unsaved(FT.app.tree).flatMap(x => x.lines.map(l => l.label))`), ['Bookmark']);
     await t.js(`FT.app.tree.undo(); 0`);
     assert.deepStrictEqual(await t.js(dirty), [false, false], 'back at what is in the file');
     await t.js(`FT.app.tree.undo(); 0`);

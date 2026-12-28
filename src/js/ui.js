@@ -230,12 +230,12 @@
     });
   }
 
-  /** Three-way choice. Resolves the chosen key or null. choices: [{key,label,primary,danger}] */
+  /** Three-way choice. Resolves the chosen key or null. choices: [{key,label,primary,danger,left}] */
   function choose(title, message, choices) {
     return new Promise((resolve) => {
       const d = dialog({
         title, narrow: true, onClose: (r) => resolve(r == null ? null : r),
-        buttons: choices.map(c => ({ label: c.label, primary: c.primary, danger: c.danger, action: (close) => close(c.key) })),
+        buttons: choices.map(c => ({ label: c.label, primary: c.primary, danger: c.danger, left: c.left, action: (close) => close(c.key) })),
       });
       d.body.appendChild(h('p', { style: { margin: '4px 0', whiteSpace: 'pre-wrap' } }, message));
     });
