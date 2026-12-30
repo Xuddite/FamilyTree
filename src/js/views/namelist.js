@@ -214,32 +214,14 @@
     return st;
   }
 
-  function render(app, el) {
-    const t = app.tree;
-    const st = state(app);
-    const f = st.f;
-    const save = () => { app.saveViewState(); app.render(); };
-    contactCache = new WeakMap();
-
-    // ---- rows with values for the columns that are shown or sorted by
-    const needed = new Set(st.cols);
-    for (const s of st.sort) needed.add(s.col);
-    for (const c of [...needed]) if (COLS[c].sortBy) needed.add(COLS[c].sortBy);
-    const rows = t.people().map(p => {
-      const sn = t.sortName(p);
-      const r = { p, nameKey: fold(sn.surname) + '\u0000' + fold(sn.given) };
-      for (const c of needed) if (COLS[c].get) r[c] = COLS[c].get(t, p, PLAIN) ?? ''; // an age of 0 is not a blank
-      return r;
-    });
-
-    // ---- filters
+  /** The filters above the list, as a function that says whether someone passes them */
+  function filterFor(t, f) {
     const words = fold(f.text).split(/\s+/).filter(Boolean);
     const sx = f.soundex && words.length ? words.map(soundex) : null;
     const from = parseInt(f.from, 10), to = parseInt(f.to, 10);
     const placeQ = fold(f.place);
     const adv = f.adv && FT.Search.prepare(t, f.adv); // from the Advanced search window
-    const shown = rows.filter(r => {
-      const p = r.p;
+    return (p) => {
       if (f.sex && p.sex !== f.sex) return false;
       if (adv && !adv.test(p)) return false;
       if (f.letter && fold(t.primaryName(p).surname).charAt(0).toUpperCase() !== f.letter) return false;
@@ -265,7 +247,31 @@
         if (!pl.some(x => fold(x).includes(placeQ))) return false;
       }
       return true;
+    };
+  }
+  /** The ids of the people the list shows with its filters as they are now */
+  function listed(app) { return app.tree.people().filter(filterFor(app.tree, state(app).f)).map(p => p.id); }
+
+  function render(app, el) {
+    const t = app.tree;
+    const st = state(app);
+    const f = st.f;
+    const save = () => { app.saveViewState(); app.render(); };
+    contactCache = new WeakMap();
+
+    // ---- rows with values for the columns that are shown or sorted by
+    const needed = new Set(st.cols);
+    for (const s of st.sort) needed.add(s.col);
+    for (const c of [...needed]) if (COLS[c].sortBy) needed.add(COLS[c].sortBy);
+    const rows = t.people().map(p => {
+      const sn = t.sortName(p);
+      const r = { p, nameKey: fold(sn.surname) + '\u0000' + fold(sn.given) };
+      for (const c of needed) if (COLS[c].get) r[c] = COLS[c].get(t, p, PLAIN) ?? ''; // an age of 0 is not a blank
+      return r;
     });
+
+    // ---- filters
+    const passes = filterFor(t, f), shown = rows.filter(r => passes(r.p));
 
     // ---- sort
     const cmp = (col, a, b) => { // always -1, 0 or 1, as ±2 is for blanks
@@ -614,5 +620,5 @@
     app.setView('namelist');
   }
 
-  FT.Views.namelist = { label: 'Name List', icon: '☰', render, reveal, showSearch };
+  FT.Views.namelist = { label: 'Name List', icon: '☰', render, reveal, showSearch, listed };
 })(window);

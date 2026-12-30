@@ -161,6 +161,113 @@ module.exports = {
     assert.strictEqual(fs.readFileSync(path.join(folder, 'FamilyTree backups', kept[0]), 'utf8'), 'an earlier export');
   },
 
+  async 'choosing what to export'(t) {
+    await ready(t);
+    const out = path.join(t.dir, 'part.ged'), set = (sel, v) => t.js(`{ const x = document.querySelector('${sel}'); x.value = '${v}'; x.dispatchEvent(new Event('change')); 0 }`);
+    const part = (k) => t.js(`document.querySelector('[data-part="${k}"]').click(); 0`), count = () => t.js(`document.querySelector('.exp-dialog [role=status]').textContent`);
+    const before = await t.js(`JSON.stringify(FT.app.tree.data)`), all = await t.js(`FT.app.tree.count`);
+    await t.js(`window.top1 = FT.app.tree.personIds().find(id => FT.app.tree._ancestry(id, false).size > 6); FT.app.go(top1, 'family'); FT.app.command('exportGedcom'); 0`);
+    await t.until(`document.querySelector('.exp-dialog')`);
+    assert.strictEqual(await count(), `${all} of ${all} people`);
+    assert.strictEqual(await t.js(`(({ disabled, checked }) => disabled && !checked)(document.querySelector('[data-part="submitter"]'))`), true, 'the submitter goes with living people');
+    await set('#exp-living', 'full');
+    assert.strictEqual(await t.js(`(({ disabled, checked }) => !disabled && checked)(document.querySelector('[data-part="submitter"]'))`), true);
+    await set('#exp-who', 'bookmarks');
+    await t.js(`document.querySelector('.exp-dialog .rep-who').hidden || (() => { throw new Error('no person is needed') })(); 0`);
+    await set('#exp-who', 'ancestors');
+    const n = await t.js(`FT.app.tree._ancestry(top1, false).size`);
+    assert.strictEqual(await count(), `${n} of ${all} people`);
+    for (const k of ['notes', 'sources']) await part(k);
+    t.answers.push({ filePath: out });
+    await t.click('Export…');
+    await t.until(() => fs.existsSync(out));
+    const text = fs.readFileSync(out, 'utf8');
+    assert.strictEqual(text.match(/^0 @I\d+@ INDI/gm).length, n);
+    assert.doesNotMatch(text, /^\d+ (@\S+ )?(NOTE|SNOTE|SOUR @\S+|REPO)\b/m);
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before, 'the tree is as it was');
+    // What was left out is remembered, but not who, and living people are hidden again
+    await t.js(`FT.app.command('exportGedcom'); 0`);
+    await t.until(`document.querySelector('.exp-dialog')`);
+    assert.deepStrictEqual(await t.js(`['notes', 'sources', 'media', 'contact', 'private'].map(k => document.querySelector('[data-part="' + k + '"]').checked).concat(document.querySelector('#exp-who').value, document.querySelector('#exp-living').value)`), [false, false, true, true, true, 'all', 'hide']);
+    // The files can only go with GEDCOM 7
+    const bundle = `document.querySelector('[data-part="bundle"]').disabled`;
+    assert.strictEqual(await t.js(bundle), false);
+    await set('#exp-version', '551');
+    assert.strictEqual(await t.js(bundle), true);
+    // The Name List's filters
+    await t.click('Cancel');
+    await t.js(`FT.app.setView('namelist'); 0`); // makes its filters
+    await t.js(NL(['id', 'name'], { f: { text: '', soundex: false, from: '', to: '', yearOf: 'birth', place: '', sex: 'F', letter: '' } }));
+    const women = await t.js(`document.querySelectorAll('.nl-wrap tbody tr').length`);
+    await t.js(`FT.app.command('exportGedcom'); 0`);
+    await t.until(`document.querySelector('.exp-dialog')`);
+    await set('#exp-who', 'namelist');
+    assert.strictEqual(await count(), `${women} of ${all} people`);
+  },
+
+  async 'backing up with photos and restoring'(t) {
+    await ready(t);
+    const media = path.join(path.dirname(t.tree), 'media'), out = path.join(t.dir, 'out'), other = path.join(t.dir, 'pictures', 'Aunt Ann.png'), png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    for (const [f, data] of [[path.join(media, 'sub', 'a b.png'), png], [other, Buffer.concat([png, Buffer.from('x')])]]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); }
+    fs.mkdirSync(out);
+    await t.js(`{ const u = ${JSON.stringify('file:///' + other.replace(/\\/g, '/').replace(/ /g, '%20'))}; FT.app.tree.addPhotos('I1', [{ file: 'media/sub/a%20b.png', form: 'image/png', title: 'Sub' }, { file: u, form: 'image/png', title: 'Aunt' }]); 0 }`);
+    menu(t, 'backup');
+    await t.until(`document.querySelector('.overlay')`);
+    // Without photos to start with
+    const tick = `document.querySelector('.overlay input[type=checkbox]')`;
+    assert.strictEqual(await t.js(`${tick}.checked`), false);
+    await t.until(`/2 files, 1 KB/.test(document.querySelector('.overlay .exp-hint').textContent)`);
+    await t.js(`${tick}.click(); 0`);
+    const file = path.join(out, 'Mine 2026-01-02 101112.gdz');
+    t.answers.push({ response: 0 }, { filePath: file });
+    await t.click('Back up…');
+    await t.until(() => fs.existsSync(file));
+    await t.until(`document.querySelector('.toast')`);
+    assert.match((await toasts(t)).join(), /^Backed up to Mine 2026-01-02 101112\.gdz \(2 files, /);
+    assert.match(t.asked[0].options.message, /files can't be found/); // the test tree has links to files that aren't there
+    assert.match(path.basename(t.asked[1].options.defaultPath), /^test-tree \d{4}-\d\d-\d\d \d{6}\.gdz$/);
+    assert.strictEqual(await t.js(`FT.app.tree.dirty`), true, 'backing up is not saving');
+
+    // Opening it asks where to put it. A folder that is there already is left alone
+    const people = await t.js(`FT.app.tree.count`);
+    fs.mkdirSync(path.join(out, 'Mine'));
+    await t.js(`FT.app.tree.markSaved(); 0`);
+    t.answers.push({ filePaths: [out] });
+    await t.js(`FT.app.command('openPath', ${JSON.stringify(file)}); 0`);
+    const tree = path.join(out, 'Mine (2)', 'Mine.ged');
+    await t.until(`FT.app.path === ${JSON.stringify(tree)}`);
+    assert.strictEqual(await t.js(`FT.app.tree.count`), people);
+    assert.deepStrictEqual(fs.readdirSync(path.join(out, 'Mine')), []);
+    assert.deepStrictEqual(fs.readFileSync(path.join(out, 'Mine (2)', 'media', 'sub', 'a b.png')), png);
+    assert.deepStrictEqual(fs.readFileSync(path.join(out, 'Mine (2)', 'media', 'Aunt Ann.png')), fs.readFileSync(other));
+    assert.deepStrictEqual(await t.js(`FT.app.tree.photos('I1').map(x => x.rec.file).filter(f => /^media/.test(f) && /ann|sub/i.test(f)).sort()`), ['media/Aunt%20Ann.png', 'media/sub/a%20b.png']);
+    assert.ok(await t.js(`new Promise(r => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = FT.Storage.photoUrl('media/Aunt%20Ann.png'); })`), 'the photo can be shown');
+    assert.deepStrictEqual(await t.dialogs(), ['Some files are missing']);
+    await t.click('OK');
+
+    // A backup of the tree alone is restored beside the tree, and never over another file
+    const kept = path.join(path.dirname(t.tree), 'FamilyTree backups', 'test-tree 2026-01-02 101112.ged'), to = path.join(path.dirname(t.tree), 'test-tree (restored).ged');
+    fs.mkdirSync(path.dirname(kept), { recursive: true });
+    fs.copyFileSync(t.tree, kept);
+    const was = fs.readFileSync(t.tree);
+    t.asked.length = 0;
+    t.answers.push({ filePaths: [kept] }, { filePath: t.tree }, { response: 0 }, { filePath: to });
+    menu(t, 'restore');
+    await t.until(`FT.app.path === ${JSON.stringify(to)}`);
+    assert.strictEqual(t.asked[1].options.defaultPath, to);
+    assert.deepStrictEqual(fs.readFileSync(t.tree), was);
+
+    // One that is damaged says so and leaves nothing behind
+    const bad = path.join(out, 'Bad.gdz');
+    fs.writeFileSync(bad, fs.readFileSync(file).subarray(0, 5000));
+    t.answers.push({ filePaths: [bad] }, { filePaths: [out] });
+    await toasts(t);
+    menu(t, 'restore');
+    await t.until(`document.querySelector('.toast.err')`);
+    assert.deepStrictEqual(await toasts(t), ['Could not restore: This backup is damaged or incomplete, so it can\'t be read.']);
+    assert.ok(!fs.existsSync(path.join(out, 'Bad')));
+  },
+
   // The test puts a recovery copy in place before these two start
   async 'recovery: closing without choosing keeps the copy'(t) {
     await t.until(`document.querySelector('.overlay')`);
@@ -2461,7 +2568,7 @@ module.exports = {
     t.answers.push({ canceled: false, filePath: out });
     await t.js(`FT.app.command('exportGedcom'); 0`);
     await t.until(`document.querySelector('.overlay')`);
-    await t.js(`{ const c = [...document.querySelectorAll('.overlay label')].find(x => /living/.test(x.textContent)).querySelector('input'); if (!c.checked) c.click(); 0 }`);
+    assert.strictEqual(await t.js(`document.querySelector('#exp-living').value`), 'hide');
     await t.click('Export…');
     await t.until(() => fs.existsSync(out));
     assert.doesNotMatch(fs.readFileSync(out, 'utf8'), /Tessa|Farbridge/);

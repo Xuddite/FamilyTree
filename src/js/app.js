@@ -205,6 +205,9 @@
         { label: 'Review changes…', action: () => this.command('changes') },
         { label: 'Save as…', action: () => this.command('saveAs') },
         '-',
+        { label: 'Back up…', action: () => this.command('backup') },
+        { label: 'Restore from backup…', action: () => this.command('restore') },
+        '-',
         { label: 'Export…', action: () => this.command('exportGedcom') },
         { label: 'Reports…', action: () => this.command('report') },
         '-',
@@ -300,9 +303,10 @@
     },
 
     // ---------- loading & saving ----------
-    /** Open what Storage handed back: { path, text, note } or { error } (or null if cancelled). */
+    /** Open what Storage handed back: { path, text, note }, { bundle } or { error } (or null if cancelled). */
     loadFile(f) {
       if (!f) return false;
+      if (f.bundle) { FT.Backup.restore(this, f.bundle); return false; } // a .gdz file is unpacked first
       if (f.error || f.text == null) { toast(f.error || 'That file could not be opened.', true); return false; }
       return this.load(f.text, f.path, f.note);
     },
@@ -508,34 +512,6 @@
           users.length ? h('div', 'Also on: ', users.map((u, i) => [i ? ', ' : '', personLink(this, u, { years: false })])) : null));
     },
 
-    /** Ask which GEDCOM version to export, and whether to leave out private people. */
-    exportDialog() {
-      return new Promise((resolve) => {
-        const versions = [
-          ['7', 'GEDCOM 7.0 (current standard)', 'For current programs and websites. This is the format FamilyTree saves in.'],
-          ['551', 'GEDCOM 5.5.1 (older programs)', 'For programs that don\'t support GEDCOM 7. Details that GEDCOM 5.5.1 doesn\'t support are simplified.'],
-          ['simple', 'GEDCOM 5.5.1, simplified', 'For best compatibility. Use this if names, photos or marriages are missing after importing the standard 5.5.1 file.'],
-        ];
-        const sel = h('select.f', { style: { width: '100%' } }, versions.map(([v, l]) => h('option', { value: v }, l)));
-        const hint = h('p.muted', { style: { margin: '6px 0 12px', minHeight: '2.6em' } });
-        const showHint = () => { hint.textContent = versions.find(x => x[0] === sel.value)[2]; };
-        sel.addEventListener('change', showHint);
-        showHint();
-        const priv = h('input', { type: 'checkbox' });
-        const living = h('input', { type: 'checkbox', checked: true });
-        const d = FT.UI.dialog({
-          title: 'Export GEDCOM', narrow: true, onClose: (r) => resolve(r || null),
-          buttons: [{ label: 'Cancel' }, { label: 'Export…', primary: true, action: (close) => close({ version: sel.value, excludePrivate: priv.checked, hideLiving: living.checked }) }],
-        });
-        d.body.append(h('label.lab', { style: { display: 'block', marginBottom: '4px' } }, 'GEDCOM version'), sel, hint,
-          h('label', { style: { display: 'block', marginBottom: '6px' } }, living, ' Hide details of living people'),
-          h('p.muted', { style: { margin: '0 0 10px 22px', fontSize: '.85em' } }, 'Living people are exported as "Living" with their surname, so families stay connected. The submitter\'s name and address are also removed. People count as living if they have no death recorded and were born in the last 125 years, or have no dates.'),
-          h('label', priv, ' Exclude everything marked private'),
-          h('p.muted', { style: { margin: '6px 0 0 22px', fontSize: '.85em' } }, 'Excludes private people, families and events, the marriage details of private people, and sources used only for these. Notes and sources for other people aren\'t changed, so check whether they mention anyone private.'));
-        setTimeout(() => sel.focus(), 0);
-      });
-    },
-
     // ---------- navigation ----------
     /** The person that commands (Edit, Add spouse, Delete...) are about: the current one, or whoever is highlighted in the Family view. */
     get selected() {
@@ -671,20 +647,11 @@
         case 'changes': if (t && (await this.finishForms())) FT.ChangeList.open(this); break;
         case 'exportGedcom': {
           if (!t || !(await this.finishForms())) return; // so the export has what's been typed
-          const r = await this.exportDialog();
-          if (!r) return;
-          const stem = this.suggestedName().replace(/\.(ged|gedcom)$/i, '').replace(/ \(GEDCOM 7\)$/, '');
-          const name = stem + (r.version === '7' ? ' (export)' : r.version === 'simple' ? ' (GEDCOM 5.5.1 simplified)' : ' (GEDCOM 5.5.1)') + '.ged';
-          const src = r.hideLiving ? t.privatizedCopy() : t;
-          const text = r.version === '7' ? FT.Gedcom7.exportGedcom7(src, { excludePrivate: r.excludePrivate })
-            : FT.Gedcom.exportGedcom(src, { excludePrivate: r.excludePrivate, simplified: r.version === 'simple', filename: name,
-              baseDir: this.path && /[\\/]/.test(this.path) ? this.path.replace(/[\\/][^\\/]*$/, '') : '' }); // photos get full paths
-          try {
-            const res = await Storage.exportText(name, text, 'ged');
-            if (res) toast('Exported ' + Storage.baseName(res.path));
-          } catch (e) { console.error('Could not export:', e); toast('Could not export: ' + reason(e), true); }
+          FT.Backup.exportWindow(this);
           break;
         }
+        case 'backup': if (t && (await this.finishForms())) FT.Backup.backup(this); break;
+        case 'restore': if (await this.confirmDiscard()) await FT.Backup.restore(this); break;
         case 'rename': {
           if (!t) return;
           const v = await promptText('Rename tree', 'Tree title:', t.meta.title);

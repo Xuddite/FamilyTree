@@ -5,6 +5,7 @@
  * then writes to a temporary file and swaps it in, so a crash can't leave a half-written tree.
  * Photos, documents, sound and video added to a tree are copied into a "media" folder beside the tree file. They are shown
  * and played through the ftmedia: address, which can only read pictures, sound and video (never anything else on the computer).
+ * A tree can be saved with its files in one .gdz file (Back up, and Export), and unpacked again (see gedzip.js).
  * Unsaved changes are copied to a recovery file every minute, so they can be restored after a crash or power cut.
  * Reports are made by the window; a PDF is printed from a page of its own, in a hidden window that can't run scripts.
  * Problems are written to a log file (Help > Show log file).
@@ -17,6 +18,7 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { decodeText, writeDurably, writeChosen, keepCopy, backupFolderFor, stamp, photoPath, copyMedia, bringMedia, fileResponse, windowPlace, readSettings, mergeSettings, FILE_KINDS } = require('./src/files.js');
+const Gedzip = require('./src/gedzip.js');
 const Settings = require('./src/js/settings.js');
 const { MediaFiles } = require('./src/js/model.js');
 const { spellLanguages, textMenu } = require('./src/spelling.js');
@@ -234,15 +236,16 @@ const allowed = new Set();
 const fileKey = (f) => path.resolve(f).toLowerCase();
 function allow(f) { if (f) allowed.add(fileKey(f)); }
 const isAllowed = (f) => !!f && allowed.has(fileKey(f));
-const TREE_EXT = /\.(ged|gedcom)$/i;
+const TREE_EXT = /\.(ged|gedcom)$/i, BUNDLE_EXT = /\.gdz$/i;
 const BACKUP_FOLDER = 'FamilyTree backups'; // made beside the tree file
 
 function fileArg(argv) {
-  return argv.slice(1).find(a => TREE_EXT.test(a) && fs.existsSync(a)) || null;
+  return argv.slice(1).find(a => (TREE_EXT.test(a) || BUNDLE_EXT.test(a)) && fs.existsSync(a)) || null;
 }
 
 // ---------- files ----------
 function readTree(file) {
+  if (file && BUNDLE_EXT.test(file)) return fs.existsSync(file) ? { bundle: file } : { error: 'File not found: ' + file }; // the window asks for it to be unpacked
   if (!file || !TREE_EXT.test(file)) return { error: 'Not a family tree file: ' + file };
   try {
     const { text, note } = decodeText(fs.readFileSync(file));
@@ -295,7 +298,7 @@ function readRecoveryInfo() {
   try { return fs.existsSync(r.tree) ? JSON.parse(fs.readFileSync(r.info, 'utf8')) : null; } catch (e) { return null; }
 }
 
-const OPEN_FILTER = [{ name: 'Family tree (GEDCOM)', extensions: ['ged', 'gedcom'] }, { name: 'All files', extensions: ['*'] }];
+const OPEN_FILTER = [{ name: 'Family tree (GEDCOM)', extensions: ['ged', 'gedcom', 'gdz'] }, { name: 'All files', extensions: ['*'] }];
 const TREE_FILTER = [{ name: 'GEDCOM 7 family tree', extensions: ['ged'] }];
 const GED_FILTER = [{ name: 'GEDCOM', extensions: ['ged', 'gedcom'] }];
 
@@ -370,6 +373,79 @@ ipcMain.handle('exportDialog', async (e, name, text, kind) => {
     return { path: r.filePath };
   }
 });
+
+// ---------- a tree with its files in one file ----------
+let work = null; // { cancelled, then } while one is being written or read
+ipcMain.on('cancelWork', () => { if (work) work.cancelled = true; });
+/** Do something with files that can take a while. fn gets what gedzip.js calls "how". Returns null if it was cancelled. */
+async function doWork(total, fn) {
+  if (work) throw new Error('Another backup or export is still in progress.');
+  const mine = work = { cancelled: false, then: null };
+  let last = -1;
+  const onBytes = (done) => { const part = Math.floor(done / (total || 1) * 100); if (part !== last && win) { last = part; win.webContents.send('progress', done, total); } };
+  try { onBytes(0); return await fn({ onBytes, cancelled: () => mine.cancelled }); } catch (e) {
+    if (e.cancelled) return null;
+    logError('bundle', (e.cause || e).message);
+    throw e;
+  } finally { work = null; if (mine.then) mine.then(); }
+}
+ipcMain.handle('bundleInfo', (e, text) => { const p = Gedzip.plan(text, treeFile); return { count: p.files.length, bytes: p.bytes, missing: p.missing.length }; });
+ipcMain.handle('saveBundle', async (e, name, text, kind, withFiles) => {
+  checkTree(text);
+  const isBackup = kind === 'backup', title = isBackup ? 'Back up tree' : 'Export', stem = path.basename(String(name)) + (isBackup ? ' ' + stamp() : '');
+  const planned = withFiles ? Gedzip.plan(text, treeFile) : null;
+  if (planned && planned.missing.length) {
+    const n = planned.missing.length;
+    const r = await dialog.showMessageBox(win, { title, type: 'warning', message: n === 1 ? '1 file can\'t be found.' : n + ' files can\'t be found.',
+      detail: `${planned.missing.slice(0, 10).join('\n')}${n > 10 ? `\nand ${n - 10} more` : ''}\n\n${n === 1 ? 'It' : 'They'} may be on a drive that isn't connected. If you continue, ${n === 1 ? 'it' : 'they'} won't be included.`, buttons: ['Continue', 'Cancel'], defaultId: 1, cancelId: 1 });
+    if (r.response !== 0) return null;
+  }
+  const dir = await startIn(isBackup ? 'backup' : 'exports', defaultDir());
+  const filters = withFiles ? [{ name: 'Family tree with files (GEDZIP)', extensions: ['gdz'] }] : TREE_FILTER;
+  for (;;) {
+    const file = await askSaveName(title, path.join(dir, stem + (withFiles ? '.gdz' : '.ged')), filters, withFiles ? BUNDLE_EXT : TREE_EXT);
+    if (!file) return null;
+    if (treeFile && fileKey(file) === fileKey(treeFile)) {
+      await dialog.showMessageBox(win, { title: 'Choose another name', type: 'warning', message: 'That file is the tree you have open.', detail: 'Please choose a different name.', buttons: ['OK'] });
+      continue;
+    }
+    if (!withFiles) { writeChosen(file, text); return { path: file, files: 0, bytes: Buffer.byteLength(text) }; }
+    return doWork(planned.bytes, async (how) => { await Gedzip.pack(file, planned, how); return { path: file, files: planned.files.length, bytes: fs.statSync(file).size }; });
+  }
+});
+/** "Smith 2026-12-30 101500.gdz" -> "Smith" */
+const withoutDate = (file) => path.basename(file, path.extname(file)).replace(/ \d{4}-\d\d-\d\d \d{6}$/, '').trim() || 'Family Tree';
+ipcMain.handle('restoreBundle', async (e, given) => {
+  let file = given;
+  if (!file) {
+    const r = await dialog.showOpenDialog(win, { title: 'Restore from backup', defaultPath: await startIn('backup', defaultDir()), filters: [{ name: 'Backups', extensions: ['gdz', 'ged'] }], properties: ['openFile'] });
+    if (r.canceled || !r.filePaths.length) return null;
+    file = r.filePaths[0];
+  }
+  const name = withoutDate(file);
+  if (BUNDLE_EXT.test(file)) {
+    const r = await dialog.showOpenDialog(win, { title: 'Choose where to put the restored tree', message: 'A new folder will be created here.', buttonLabel: 'Restore here', defaultPath: await startIn('trees', defaultDir()), properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths.length) return null;
+    let folder = path.join(r.filePaths[0], name);
+    for (let n = 2; fs.existsSync(folder); n++) folder = path.join(r.filePaths[0], `${name} (${n})`);
+    const done = await doWork(await Gedzip.unpackedSize(file), (how) => Gedzip.unpack(file, folder, name, how));
+    return done && { ...readTree(done.path), missing: done.missing };
+  }
+  if (!TREE_EXT.test(file)) throw new Error('Not a backup of a family tree: ' + file);
+  // A copy of the tree alone. Beside the tree it was made from, it finds the photos
+  const from = path.dirname(file), beside = path.basename(from) === BACKUP_FOLDER ? path.dirname(from) : await startIn('trees', defaultDir());
+  for (;;) {
+    const to = await askSaveName('Save restored tree', path.join(beside, name + ' (restored).ged'), TREE_FILTER, TREE_EXT);
+    if (!to) return null;
+    if (fs.existsSync(to)) {
+      await dialog.showMessageBox(win, { title: 'Choose another name', type: 'warning', message: path.basename(to) + ' already exists.', detail: 'A restored tree can\'t replace another file. Please choose a different name.', buttons: ['OK'] });
+      continue;
+    }
+    fs.copyFileSync(file, to, fs.constants.COPYFILE_EXCL);
+    return { ...readTree(to), missing: [] };
+  }
+});
+
 ipcMain.handle('getStartup', () => {
   const f = pendingOpen || (prefs().openLast && settings.lastFile && fs.existsSync(settings.lastFile) ? settings.lastFile : null);
   pendingOpen = null;
@@ -477,6 +553,9 @@ function buildMenu() {
       { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
       { label: 'Review changes…', click: () => send('changes') },
       { label: 'Save as…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('saveAs') },
+      { type: 'separator' },
+      { label: 'Back up…', click: () => send('backup') },
+      { label: 'Restore from backup…', click: () => send('restore') },
       { label: 'Open backups folder', click: () => showBackups() },
       { type: 'separator' },
       { label: 'Export GEDCOM…', click: () => send('exportGedcom') },
@@ -592,6 +671,12 @@ function createWindow() {
     settings.maximized = win.isMaximized();
     settings.bounds = win.getNormalBounds(); // its place when not maximized or minimized
     saveSettings();
+    if (work) { // stopped first, so half a backup isn't left behind
+      e.preventDefault();
+      work.cancelled = true;
+      work.then = () => { if (win) win.close(); };
+      return;
+    }
     if (dirty && !allowClose) {
       e.preventDefault();
       win.webContents.send('close-request');

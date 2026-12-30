@@ -445,6 +445,6 @@
     return out;
   }
 
-  const api = { layout, connected, path, trunk, TEXT, ROW, LEFT, RIGHT, MIDDLE };
+  const api = { layout, claims, connected, path, trunk, TEXT, ROW, LEFT, RIGHT, MIDDLE };
   if (isNode) module.exports = api; else root.FT.TreeLayout = api;
 })(typeof window !== 'undefined' ? window : globalThis);

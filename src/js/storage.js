@@ -33,6 +33,9 @@
 
   let treePath = null, treeCount = 0; // the open tree's file, and how many there have been (see photoUrl)
 
+  let progress = null;
+  if (native) native.onProgress((done, total) => { if (progress) progress(done, total); });
+
   const Storage = {
     isNative: !!native,
 
@@ -84,6 +87,21 @@
       download(suggestedName, text, 'text/plain');
       return { path: suggestedName };
     },
+
+    // ---------- a tree with its files in one (see gedzip.js): only in the Windows program ----------
+    /** What would go with this tree: { count, bytes, missing } */
+    async bundleInfo(text) { return native ? native.bundleInfo(text) : null; },
+    /** Asks where. kind: 'backup' or 'export'. Without files, it saves only the tree. Returns { path, files, bytes }, or null if cancelled */
+    async saveBundle(name, text, kind, withFiles) {
+      if (native) return native.saveBundle(name, text, kind, !!withFiles);
+      download(name + '.ged', text, 'text/plain');
+      return { path: name + '.ged', files: 0, bytes: 0 };
+    },
+    /** Asks for the backup if there is no file, and where to put it. Returns what open() does, with { missing: [name] } */
+    async restoreBundle(file) { return native ? native.restoreBundle(file) : null; },
+    /** cb(bytes done, bytes in all) while one of these is at work, or null for nobody */
+    onProgress(cb) { progress = cb; },
+    cancelWork() { if (native) native.cancelWork(); },
 
     // ---------- photos and other files ----------
     /** Tell the program which tree file is open (photo paths are relative to its folder). */

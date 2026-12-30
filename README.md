@@ -36,8 +36,9 @@ The installer lets you choose the install folder, adds a desktop shortcut, and l
 - **"How are they related?"** Works out blood, half, step and in-law relationships between any two people
 - **Open any GEDCOM file**, including files exported from other genealogy programs
 - **Saves as GEDCOM 7**, and can export to other GEDCOM versions for older software
-- **Private export:** share a copy that hides people who are still living
+- **Private export:** share a copy that hides people who are still living, and choose who and what to include
 - **Automatic backups:** every save keeps a dated copy in a `FamilyTree backups` folder next to your tree
+- **Back up with photos:** save your tree with its photos and files in one file, and restore it on any computer
 - **Settings** for colours, names, dates, UI scale, folders, backups and how the program starts
 - **Review your changes** before you save, with what each detail was before and what it is now
 - Undo and redo, recent files, print and save pages as PDF

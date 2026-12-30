@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Backups
+- New: File > "Back up…" saves a copy of your tree wherever you choose. Tick "Include photos and files" to save the tree and everything attached to it in one file (.gdz), including photos kept in other folders. It uses GEDZIP, the GEDCOM 7 standard for this, and can be opened as an ordinary zip file.
+- If any photos or files can't be found, they are listed before the backup is made.
+- New: File > "Restore from backup…" puts the tree and its files in a new folder and opens it. It also restores the automatic backups. Nothing you already have is replaced.
+- .gdz files from other programs can be opened with File > Open.
+
+### Export
+- Choose who to export: everyone, someone's ancestors, descendants or blood relatives, the people shown in the Name List, or bookmarked people.
+- Living people can now be exported with their names only, as well as hidden or in full.
+- Choose whether to include notes, sources, photos and files, contact details and the submitter.
+- GEDCOM 7 exports can include copies of the photos and files, in one .gdz file.
+- The GEDCOM version and what to include are remembered. Living people are always hidden unless you choose otherwise.
+
 ## 2.2.0 (2026-12-27)
 
 ### Saving

@@ -732,6 +732,17 @@ table.grid.merge .src-option { padding: 0 0 3px; cursor: pointer; }
 .rep-dialog footer .left { flex: 1 1 200px; }
 .rep-warn { color: var(--warn); }
 
+/* ---------- export and backup ---------- */
+.dialog.exp-dialog { width: min(640px, 100%); }
+.exp-grid { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); gap: 12px 14px; }
+.exp-grid > .rep-label { padding-top: 5px; }
+.exp-grid select { width: 100%; }
+.exp-grid .rep-who { margin: 8px 0 0; }
+.exp-hint { margin: 4px 0 0; font-size: .88em; }
+.exp-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.exp-under { grid-column: 1 / -1; margin-left: 22px; }
+.exp-parts input:disabled + *, .exp-parts label:has(input:disabled) { opacity: .55; }
+
 /* ---------- dialogs ---------- */
 .overlay { position: fixed; inset: 0; background: rgba(43,32,24,.45); display: flex; align-items: flex-start; justify-content: center; z-index: 100; padding: 5vh 20px; overflow: auto; }
 .dialog { background: var(--panel); border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.3); width: min(880px, 100%); display: flex; flex-direction: column; max-height: 90vh; }

@@ -1466,15 +1466,15 @@
 
     /** A copy of the tree for sharing: living people keep only "Living" + surname, sex and family links;
      * marriages involving them lose their dates, places, notes and photos, and the submitter (whoever made the file) is left out.
-     * The original tree is not changed. */
-    privatizedCopy(nowYear) {
+     * keepNames: they keep their main name too. The original tree is not changed. */
+    privatizedCopy(nowYear, keepNames) {
       const data = JSON.parse(JSON.stringify(this.data));
       const living = new Set(this.personIds().filter(id => this.isLiving(id, nowYear)));
       for (const id of living) {
-        const p = data.people[id];
+        const p = data.people[id], { given, surname, prefix, suffix, surnameFirst } = this.primaryName(p);
         data.people[id] = Object.assign(blankPerson(id), { uid: p.uid, sex: p.sex, famc: p.famc.map(fc => clean({ fam: fc.fam, pedi: fc.pedi, primary: fc.primary })), fams: p.fams,
           private: p.private, // so "leave out private people" still finds them
-          names: [{ type: 'birth', given: 'Living', surname: this.primaryName(p).surname || '', prefix: '', suffix: '' }], changed: '' });
+          names: [keepNames ? clean({ type: 'birth', given: given || '', surname: surname || '', prefix, suffix, surnameFirst }) : { type: 'birth', given: 'Living', surname: surname || '', prefix: '', suffix: '' }], changed: '' });
       }
       for (const f of Object.values(data.families)) {
         if (living.has(f.husband) || living.has(f.wife)) Object.assign(f, { events: [], notes: [], media: [], citations: [], extra: [], members: [], changeExtra: [] });
@@ -1864,7 +1864,7 @@
     return 'aged ' + (a.approx ? 'abt ' : '') + a.years;
   }
 
-  const api = { lifeEvents, pediLabel, ageText, program, MAX_AGE, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, capitals, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, clean, fold, soundex, rawBlocks, joinRaw, dropRaw, dropLinksTo, linksTo, relinkRaw, unlinkRaw, sameContent };
+  const api = { lifeEvents, pediLabel, ageText, program, MAX_AGE, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, capitals, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, dropSubmitter, clean, fold, soundex, rawBlocks, joinRaw, dropRaw, dropLinksTo, linksTo, relinkRaw, unlinkRaw, sameContent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
 })(typeof window !== 'undefined' ? window : globalThis);
