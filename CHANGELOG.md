@@ -4,6 +4,7 @@
 
 ### Several trees at once
 - New: open up to four trees at the same time, each in its own tab. File > Open now adds a tab instead of replacing the tree you have open. With one tree open, no tabs are shown.
+- Trees with the same title show their file names instead, so you can tell them apart.
 - Each tab keeps its own view, selected person, history, undo steps and unsaved changes. Switch with a click or `Ctrl+Tab`, and close a tree with `Ctrl+W`.
 - New: copy people to another tree. Drag a name onto the other tree's tab, or right-click it and choose "Copy to another tree…". Copy one person, their close family, ancestors, descendants, relatives or everyone, with their notes, sources, photos and files.
 - People who are already in the other tree aren't copied twice. New relatives are linked to them, and their own details aren't changed.

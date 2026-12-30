@@ -2965,6 +2965,23 @@ module.exports = {
     cdp.detach();
   },
 
+  async 'several trees: two with the same title are told apart'(t) {
+    await ready(t);
+    const copy = path.join(t.dir, 'other', 'Relative.ged'), third = path.join(t.dir, 'third', 'Relative.ged');
+    for (const f of [copy, third]) { fs.mkdirSync(path.dirname(f)); fs.copyFileSync(t.tree, f); }
+    const shown = `[[...document.querySelectorAll('.tree-title')].map(x => x.textContent), document.title.replace(/ — FamilyTree$/, '')]`, title = await t.js(`FT.app.tree.meta.title`);
+    assert.strictEqual((await t.js(shown))[1], title);
+    await open(t, copy);
+    assert.deepStrictEqual(await t.js(shown), [['test-tree', 'Relative'], 'Relative']);
+    await open(t, third);
+    assert.deepStrictEqual(await t.js(shown), [['test-tree', 'Relative (other)', 'Relative (third)'], 'Relative (third)']);
+    await t.js(`FT.Trees.add(); FT.app.setTree(new FT.Tree(FT.Tree.emptyData(${JSON.stringify(title)})), null); 0`);
+    assert.strictEqual((await t.js(shown))[1], title + ' (not saved yet)');
+    // Back to its title once no other has it
+    await t.js(`for (const d of [...FT.Trees.list].reverse().slice(0, 3)) { FT.Trees.show(d); FT.Trees.remove(d); } 0`);
+    assert.strictEqual((await t.js(shown))[1], title);
+  },
+
   async 'several trees: closing one that is not shown'(t) {
     await ready(t);
     const [a, b] = ['a', 'b'].map(d => small(t, d, ['Una /' + d.toUpperCase() + '/'])), shut = (n) => t.js(`document.querySelectorAll('.tree-x')[${n}].click(); 0`);

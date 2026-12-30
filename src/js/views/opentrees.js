@@ -38,10 +38,13 @@
     withPath(path) { return (path && this.list.find(d => (this.of(d).path || '').toLowerCase() === path.toLowerCase())) || null; },
     anyDirty() { return this.list.some(d => { const t = this.of(d).tree; return !!t && t.dirty; }); },
     title(doc) { const t = this.of(doc).tree; return (t && t.meta.title) || 'Family Tree'; },
-    /** Its title, with the file name if another has the same title */
+    /** Its title. If another has the same title, its file name instead (at the end of a long title it would be cut off), with the folder if that is the same too */
     name(doc) {
-      const title = this.title(doc), { path } = this.of(doc);
-      return title + (this.list.some(d => d !== doc && this.title(d) === title) ? ` (${path ? Storage.baseName(path) : 'not saved yet'})` : '');
+      const title = this.title(doc), same = this.list.filter(d => d !== doc && this.title(d) === title), file = (d) => Storage.baseName(this.of(d).path || '').replace(/\.[^.]+$/, '');
+      if (!same.length) return title;
+      if (!file(doc)) return title + ' (not saved yet)';
+      const folder = this.of(doc).path.split(/[\\/]/).slice(-2, -1)[0];
+      return file(doc) + (folder && same.some(d => file(d).toLowerCase() === file(doc).toLowerCase()) ? ` (${folder})` : '');
     },
     /** Can another be opened? If not, says so */
     room() {

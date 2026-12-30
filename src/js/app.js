@@ -475,7 +475,7 @@
       let r;
       do {
         if (r) await FT.ChangeList.open(this, true); // then asks again
-        r = await choose('Unsaved changes', 'Do you want to save changes to "' + (this.tree.meta.title || 'this tree') + '"?', [
+        r = await choose('Unsaved changes', 'Do you want to save changes to "' + (Trees.active ? Trees.name(Trees.active) : this.tree.meta.title || 'this tree') + '"?', [
           { key: 'review', label: 'Review changes…', left: true }, { key: 'cancel', label: 'Cancel' }, { key: 'discard', label: "Don't save", danger: true }, { key: 'save', label: 'Save', primary: true },
         ]);
       } while (r === 'review');
@@ -948,7 +948,7 @@
 
     render() {
       const t = this.tree;
-      const title = t ? (t.meta.title || 'Family Tree') : 'FamilyTree';
+      const title = t ? (Trees.active ? Trees.name(Trees.active) : t.meta.title || 'Family Tree') : 'FamilyTree';
       clear(this.el.title).append(t && t.dirty ? h('span.dirty', { title: 'Unsaved changes' }, '● ') : '', title);
       Storage.setTitle((t && t.dirty ? '• ' : '') + title + ' — FamilyTree');
       this.el.back.disabled = this.stepTo(-1) < 0;
