@@ -128,6 +128,7 @@ function readSettings(file, tries = 10) {
     if (!isObject(s)) throw new Error('not a list of settings');
     s.recent = (Array.isArray(s.recent) ? s.recent : []).filter(isText);
     for (const k of ['prefs', 'folders', 'treeColors']) if (!isObject(s[k])) s[k] = {};
+    if (Array.isArray(s.openFiles)) s.openFiles = s.openFiles.filter(isText); else delete s.openFiles;
     for (const k of Object.keys(s.folders)) if (!isText(s.folders[k])) delete s.folders[k];
     for (const k of ['lastFile', 'backupDir']) if (!isText(s[k])) delete s[k];
     return { settings: s, problem: '' };

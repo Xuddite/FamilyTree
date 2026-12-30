@@ -18,6 +18,7 @@
   const SHOW = { all: 'Everyone', relatives: 'Blood relatives and spouses', direct: 'Ancestors and descendants' };
 
   let S = null; // the chart of the open tree
+  const charts = new WeakMap(); // and of the others that are open, so each looks the same when coming back to it
 
   // ---------- words ----------
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -98,6 +99,7 @@
       h('div.tree-zoom', zoomer('+', 'Zoom in (+)', () => zoom(1.4)), zoomer('−', 'Zoom out (−)', () => zoom(1 / 1.4)),
         zoomer('⛶', 'Fit to window (0)', fit), zoomer('◎', 'Go to selected person', () => goTo(S.app.current)))));
     listen(el.canvas);
+    charts.set(el.t, el);
     new ResizeObserver(() => { if (S === el && measure()) draw(); }).observe(el.area);
   }
 
@@ -123,7 +125,9 @@
   }
 
   function render(app, el) {
-    const t = app.tree, st = app.viewState.tree || (app.viewState.tree = {}), fresh = !S || S.t !== t;
+    const t = app.tree, st = app.viewState.tree || (app.viewState.tree = {});
+    if (S && S.t !== t) { stop(); S = charts.get(t) || null; }
+    const fresh = !S;
     if (!Object.hasOwn(SHOW, st.show)) st.show = 'all';
     if (fresh) build(app);
     const wasRoot = S.lay && S.lay.root, wasOn = S.on;
@@ -529,6 +533,9 @@
       stop();
       cv.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, [e.offsetX, e.offsetY]);
+      // With another tree open, a name can be dragged to it with the mouse (see opentrees.js). Anywhere else moves the chart
+      const n = e.pointerType === 'mouse' && FT.Trees.list.length > 1 && at(e.offsetX, e.offsetY);
+      if (n) cv.dataset.drag = n.id; else delete cv.dataset.drag;
       if (pointers.size === 1) moved = 0;
       pinch = 0;
     });
@@ -537,7 +544,8 @@
       if (!was) { const n = at(x, y); over(n); bringOut(n && n.id); tip(n, x, y); return; }
       if (pointers.size === 1) {
         if (moved <= 4) moved += Math.hypot(x - was[0], y - was[1]);
-        if (moved > 4) { S.ox += x - was[0]; S.oy += y - was[1]; cv.classList.add('drag'); tip(null); bringOut(null); draw(); }
+        if (moved > 4 && cv.dataset.drag) tip(null);
+        else if (moved > 4) { S.ox += x - was[0]; S.oy += y - was[1]; cv.classList.add('drag'); tip(null); bringOut(null); draw(); }
         pointers.set(e.pointerId, [x, y]);
         return;
       }

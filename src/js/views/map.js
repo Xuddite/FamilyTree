@@ -8,10 +8,12 @@
   const plural = (n, one, many) => n.toLocaleString() + ' ' + (n === 1 ? one : many || one + 's');
   const people = (n) => plural(n, 'person', 'people');
 
-  let S = null; // the view of the open tree: kept, so that it looks the same when coming back to it
+  let S = null; // the view of the open tree
+  const maps = new WeakMap(); // and of the others that are open: kept, so that each looks the same when coming back to it
 
   function build(app) {
     const el = (S = { t: app.tree, app, key: '', place: null, group: null, spots: [], missing: [], shown: [], fitted: '' });
+    maps.set(el.t, el);
     el.map = PlaceMap.create({
       label: 'Map. Use the arrow keys to move, plus and minus to zoom, and 0 to show everything. The places are also in the list beside it.',
       over: paint, onFit: fit, boxes: () => group().map(g => [g.x - g.r, g.y - g.r, g.x + g.r, g.y + g.r]),
@@ -42,7 +44,8 @@
     if (st.show !== 'one') st.show = 'all';
     if (typeof st.unsure !== 'boolean') st.unsure = true;
     if (!st.filter) st.filter = {};
-    if (!S || S.t !== t) build(app);
+    if (S && S.t !== t) S = maps.get(t) || null;
+    if (!S) build(app);
     S.st = st;
     el.appendChild(S.host);
     update();

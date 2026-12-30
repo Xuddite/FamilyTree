@@ -91,7 +91,7 @@
     if (!p) return h('span.muted', opts.blank || '—');
     const isHome = app.tree.meta.homePerson === p.id;
     const a = h('a.plink', {
-      href: '#', title: 'Go to ' + nameText(app.tree, p) + ' (right-click for more)',
+      href: '#', 'data-drag': p.id, title: 'Go to ' + nameText(app.tree, p) + ' (right-click for more)',
       onclick: (e) => { e.preventDefault(); app.go(p.id, opts.view); },
       oncontextmenu: (e) => { e.preventDefault(); personMenu(app, p.id, e.clientX, e.clientY); },
     }, nameText(app.tree, p));
@@ -170,6 +170,7 @@
       { label: bm ? 'Remove bookmark' : 'Bookmark', action: () => t.toggleBookmark(pid) },
       '-',
       { label: 'Merge with…', action: () => app.mergePerson(pid) },
+      FT.Trees.list.length > 1 ? { label: 'Copy to another tree…', action: () => FT.Trees.copyWindow(pid) } : null,
       { label: 'Delete person…', danger: true, action: () => app.deletePerson(pid) },
     ], x, y);
   }

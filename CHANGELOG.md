@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Several trees at once
+- New: open up to four trees at the same time, each in its own tab. File > Open now adds a tab instead of replacing the tree you have open. With one tree open, no tabs are shown.
+- Each tab keeps its own view, selected person, history, undo steps and unsaved changes. Switch with a click or `Ctrl+Tab`, and close a tree with `Ctrl+W`.
+- New: copy people to another tree. Drag a name onto the other tree's tab, or right-click it and choose "Copy to another tree…". Copy one person, their close family, ancestors, descendants, relatives or everyone, with their notes, sources, photos and files.
+- People who are already in the other tree aren't copied twice. New relatives are linked to them, and their own details aren't changed.
+- If someone you copy looks like a person already in the other tree, they are listed as a possible duplicate. Tick them to link to that person instead of copying them again.
+- With more than one tree open, names in the Tree view and on the Timeline can be dragged too. Drag the background to move the Tree view.
+- All the trees you had open are opened again on startup. You can turn this off in File > Settings.
+- Unsaved changes in every open tree are restored after a crash or power cut.
+
 ### Backups
 - New: File > "Back up…" saves a copy of your tree wherever you choose. Tick "Include photos and files" to save the tree and everything attached to it in one file (.gdz), including photos kept in other folders. It uses GEDZIP, the GEDCOM 7 standard for this, and can be opened as an ordinary zip file.
 - If any photos or files can't be found, they are listed before the backup is made.

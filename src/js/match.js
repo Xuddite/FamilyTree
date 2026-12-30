@@ -89,8 +89,10 @@
   }
 
   const LEVELS = [[75, 'Very likely'], [55, 'Likely'], [40, 'Possible']];
-  /** How likely it is that a and b (from describe) are the same person: { score, reasons }, or null if they can't be. */
-  function likeness(t, a, b, info) {
+  /** How likely it is that a and b (from describe) are the same person: { score, reasons }, or null if they can't be.
+   * other: { tree, info, same(p, q) } if b is in another tree */
+  function likeness(t, a, b, info, other) {
+    const { tree: u, info: infoB, same } = other || { tree: t, info, same: (p, q) => p.id === q.id }; // the tree b is in, if it is another one
     if (a.sex !== b.sex && a.sex !== 'U' && b.sex !== 'U') return null;
     const given = givenLike(a, b), surname = surnameLike(a, b), reasons = [];
     if (!given || !surname || (!a.given.length && !b.given.length)) return null;
@@ -107,12 +109,12 @@
     if (pa && pb && (fold(pa) === fold(pb) || Merge.finerPlace(pa, pb) || Merge.finerPlace(pb, pa))) { score += 5; reasons.push('born in the same place'); }
 
     // Family: the same people, or others with the same names (who may be in the tree twice as well)
-    const parents = (id) => t.parentFamilies(id).filter(pf => M.Tree.isParentPedi(pf.pedi)).flatMap(pf => [pf.father, pf.mother]).filter(Boolean).map(p => info(p.id));
-    const spouses = (id) => t.spouseFamilies(id).map(sf => sf.spouse).filter(Boolean).map(p => info(p.id));
-    const kids = (id) => t.allChildren(id).map(p => info(p.id));
-    const shared = (x, y) => x.filter(p => y.some(q => p.id === q.id)).length;
-    const named = (x, y) => x.filter(p => y.some(q => p.id !== q.id && (p.sex === q.sex || p.sex === 'U' || q.sex === 'U') && nameLike(p, q) >= 0.8)).length;
-    const [ap, bp, as, bs, ak, bk] = [parents(a.id), parents(b.id), spouses(a.id), spouses(b.id), kids(a.id), kids(b.id)];
+    const parents = (id, t, info) => t.parentFamilies(id).filter(pf => M.Tree.isParentPedi(pf.pedi)).flatMap(pf => [pf.father, pf.mother]).filter(Boolean).map(p => info(p.id));
+    const spouses = (id, t, info) => t.spouseFamilies(id).map(sf => sf.spouse).filter(Boolean).map(p => info(p.id));
+    const kids = (id, t, info) => t.allChildren(id).map(p => info(p.id));
+    const shared = (x, y) => x.filter(p => y.some(q => same(p, q))).length;
+    const named = (x, y) => x.filter(p => y.some(q => !same(p, q) && (p.sex === q.sex || p.sex === 'U' || q.sex === 'U') && nameLike(p, q) >= 0.8)).length;
+    const [ap, bp, as, bs, ak, bk] = [parents, spouses, kids].flatMap(f => [f(a.id, t, info), f(b.id, u, infoB)]);
     const sameParents = shared(ap, bp), likeParents = named(ap, bp);
     if (sameParents || likeParents) { score += Math.min(24, 8 * sameParents + 12 * likeParents); reasons.push(sameParents ? 'same parents' : 'parents with the same names'); }
     else if (ap.length > 1 && bp.length > 1) score -= 25;
@@ -159,6 +161,33 @@
       .filter(r => r && r.score >= 30 && !Merge.problem(t, pid, r.id)).sort((x, y) => y.score - x.score);
   }
 
+  /** For people who are to be copied from one tree to another: gives a function that finds those who may be there already with another
+   * unique ID, the most alike first: [{ id, there, score, level, reasons, key }]. Each person is in only one of the pairs.
+   * known: Map of those who are certainly there (their ID here to their ID there), who are left out. */
+  function between(from, to) {
+    const info = describer(from), infoB = describer(to), groups = new Map();
+    const keys = (p) => { const firsts = new Set([...p.given, ...p.nicks].flatMap(formal).map(w => w[0])); return new Set([...p.surnames, ...p.taken].flatMap(s => [...firsts].map(c => (soundex(s) || s) + '|' + c))); };
+    for (const id of to.personIds()) for (const k of keys(infoB(id))) { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(id); }
+    return (ids, known, least = 55) => {
+      const other = { tree: to, info: infoB, same: (p, q) => known.get(p.id) === q.id }, there = new Set(known.values()), found = [], out = [], done = new Set();
+      for (const id of ids) {
+        if (known.has(id)) continue;
+        const a = info(id);
+        for (const x of new Set([...keys(a)].flatMap(k => groups.get(k) || []))) {
+          if (there.has(x)) continue;
+          const r = likeness(from, a, infoB(x), info, other);
+          if (r && r.score >= least) found.push({ id, there: x, score: r.score, level: level(r.score), reasons: r.reasons, key: pairKey(a, infoB(x)) });
+        }
+      }
+      for (const r of found.sort((p, q) => q.score - p.score || M.idNum(p.id) - M.idNum(q.id) || M.idNum(p.there) - M.idNum(q.there))) {
+        if (done.has(r.id) || done.has('there ' + r.there)) continue;
+        done.add(r.id).add('there ' + r.there);
+        out.push(r);
+      }
+      return out;
+    };
+  }
+
   // ---------- places ----------
   /** Places that look like another one: Map place -> [others]. Spelled nearly the same, or one has more to it
    * ("Elmsworth" and "Elmsworth, Northshire"). Numbers have to be the same: "Ward 1" isn't "Ward 2". */
@@ -177,7 +206,7 @@
     return out;
   }
 
-  const api = { duplicates, matchesFor, alikePlaces, pairKey, distance };
+  const api = { duplicates, matchesFor, between, alikePlaces, pairKey, distance };
   if (isNode) module.exports = api;
   else root.FT.Match = api;
 })(typeof window !== 'undefined' ? window : globalThis);

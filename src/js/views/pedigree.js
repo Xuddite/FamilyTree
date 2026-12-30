@@ -164,7 +164,7 @@
       const lbl = n > 1 ? linkLabel(slots[childN], p, via[childN]) : '';
       const b = h('div.pbox.sex-' + p.sex + (n === 1 ? '.root' : '') + (BH < 38 ? '.one-line' : '') + (BH < 18 ? '.tiny' : ''), {
         ...act((e) => { app.go(p.id); if (e.type === 'keydown') focusSlot(app.el.main, 1); }),
-        'data-slot': n, style,
+        'data-slot': n, 'data-drag': p.id, style,
         onmouseenter: (e) => showCard(e.currentTarget, p, n > 1 ? via[childN] : null),
         onmouseleave: hideCard,
         onfocus: (e) => { if (e.currentTarget.matches(':focus-visible')) showCard(e.currentTarget, p, n > 1 ? via[childN] : null); },

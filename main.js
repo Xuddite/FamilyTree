@@ -25,7 +25,8 @@ const { spellLanguages, textMenu } = require('./src/spelling.js');
 const { Worker } = require('worker_threads');
 
 // ---------- photos and other files ----------
-let treeFile = null; // the tree being edited: photo paths like "media/x.jpg" are relative to its folder
+let treeFile = null; // the tree being looked at: photo paths like "media/x.jpg" are relative to its folder
+let openTrees = []; // the files of all the trees that are open, in the order of their tabs
 protocol.registerSchemesAsPrivileged([{ scheme: 'ftmedia', privileges: { standard: true, secure: true, stream: true } }]);
 
 let win = null;
@@ -35,7 +36,8 @@ let pendingOpen = null; // file passed on the command line (a double-clicked .ge
 
 // ---------- settings ----------
 // Kept in one file: recent files and the window's place, what was chosen in File > Settings (`prefs`, see src/js/settings.js),
-// the folders chosen there (`folders`, and `backupDir` for the second backup folder), and each tree's colour by its path (`treeColors`)
+// the folders chosen there (`folders`, and `backupDir` for the second backup folder), each tree's colour by its path (`treeColors`),
+// and the trees that were open (`openFiles`; `lastFile` is the one that was looked at)
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
 /** Returns what went wrong, or ''. That matters for something that was chosen; for recent files it can be ignored. */
 function saveSettings() {
@@ -236,6 +238,8 @@ const allowed = new Set();
 const fileKey = (f) => path.resolve(f).toLowerCase();
 function allow(f) { if (f) allowed.add(fileKey(f)); }
 const isAllowed = (f) => !!f && allowed.has(fileKey(f));
+/** Is this the file of a tree that is open, in any tab? */
+const isOpen = (f) => [treeFile, ...openTrees].some(x => x && fileKey(x) === fileKey(f));
 const TREE_EXT = /\.(ged|gedcom)$/i, BUNDLE_EXT = /\.gdz$/i;
 const BACKUP_FOLDER = 'FamilyTree backups'; // made beside the tree file
 
@@ -285,16 +289,19 @@ function showBackups() {
 
 // ---------- recovery of unsaved changes ----------
 const recoveryDir = () => path.join(app.getPath('userData'), 'recovery');
-const recoveryFiles = () => ({ tree: path.join(recoveryDir(), 'unsaved.ged'), info: path.join(recoveryDir(), 'unsaved.json') });
-// True while a copy from last time is waiting for an answer to "Restore unsaved changes?" (or couldn't be read):
-// closing the program must not delete it then.
-let recoveryUndecided = false;
-function clearRecovery() {
-  recoveryUndecided = false;
-  for (const f of Object.values(recoveryFiles())) try { fs.unlinkSync(f); } catch (e) { /* not there */ }
+const SLOTS = [1, 2, 3, 4]; // one for each tree that can be open (see opentrees.js)
+const recoveryFiles = (slot) => { const name = slot === 1 ? 'unsaved' : 'unsaved ' + slot; return { tree: path.join(recoveryDir(), name + '.ged'), info: path.join(recoveryDir(), name + '.json') }; };
+// Those whose copy from last time is waiting for an answer to "Restore unsaved changes?" (or couldn't be read):
+// closing the program must not delete them then.
+const recoveryUndecided = new Set();
+function clearRecovery(slot) {
+  recoveryUndecided.delete(slot);
+  for (const f of Object.values(recoveryFiles(slot))) try { fs.unlinkSync(f); } catch (e) { /* not there */ }
 }
-function readRecoveryInfo() {
-  const r = recoveryFiles();
+/** When the program closes */
+function clearDecided() { for (const slot of SLOTS) if (!recoveryUndecided.has(slot)) clearRecovery(slot); }
+function readRecoveryInfo(slot) {
+  const r = recoveryFiles(slot);
   try { return fs.existsSync(r.tree) ? JSON.parse(fs.readFileSync(r.info, 'utf8')) : null; } catch (e) { return null; }
 }
 
@@ -336,8 +343,14 @@ ipcMain.handle('save', (e, file, text) => {
   return { path: file, ...r };
 });
 ipcMain.handle('saveAsDialog', async (e, name, text) => {
-  const file = await askSaveName('Save family tree', path.join(await startIn('trees', defaultDir()), name), TREE_FILTER, TREE_EXT);
-  if (!file) return null;
+  const dir = await startIn('trees', defaultDir());
+  let file;
+  for (;;) {
+    file = await askSaveName('Save family tree', path.join(dir, name), TREE_FILTER, TREE_EXT);
+    if (!file) return null;
+    if (!isOpen(file) || (treeFile && fileKey(file) === fileKey(treeFile))) break;
+    await dialog.showMessageBox(win, { title: 'Choose another name', type: 'warning', message: 'That file is open in another tab.', detail: 'Please choose a different name, or close that tree first.', buttons: ['OK'] });
+  }
   checkTree(text);
   const saved = writeWithBackup(file, text);
   allow(file);
@@ -362,9 +375,9 @@ ipcMain.handle('exportDialog', async (e, name, text, kind) => {
   for (;;) {
     const r = await dialog.showSaveDialog(win, { title: 'Export', defaultPath: path.join(dir, name), filters });
     if (r.canceled) return null;
-    // An export can leave people and details out, so it must never replace the tree itself
-    if (treeFile && fileKey(r.filePath) === fileKey(treeFile)) {
-      await dialog.showMessageBox(win, { title: 'Choose another name', type: 'warning', message: 'That file is the tree you have open.',
+    // An export can leave people and details out, so it must never replace the tree itself, or another that is open
+    if (isOpen(r.filePath)) {
+      await dialog.showMessageBox(win, { title: 'Choose another name', type: 'warning', message: 'That file is a tree you have open.',
         detail: 'Exports can leave out people and details, so they can\'t overwrite your tree. Please choose a different name.', buttons: ['OK'] });
       continue;
     }
@@ -405,8 +418,8 @@ ipcMain.handle('saveBundle', async (e, name, text, kind, withFiles) => {
   for (;;) {
     const file = await askSaveName(title, path.join(dir, stem + (withFiles ? '.gdz' : '.ged')), filters, withFiles ? BUNDLE_EXT : TREE_EXT);
     if (!file) return null;
-    if (treeFile && fileKey(file) === fileKey(treeFile)) {
-      await dialog.showMessageBox(win, { title: 'Choose another name', type: 'warning', message: 'That file is the tree you have open.', detail: 'Please choose a different name.', buttons: ['OK'] });
+    if (isOpen(file)) {
+      await dialog.showMessageBox(win, { title: 'Choose another name', type: 'warning', message: 'That file is a tree you have open.', detail: 'Please choose a different name.', buttons: ['OK'] });
       continue;
     }
     if (!withFiles) { writeChosen(file, text); return { path: file, files: 0, bytes: Buffer.byteLength(text) }; }
@@ -446,10 +459,25 @@ ipcMain.handle('restoreBundle', async (e, given) => {
   }
 });
 
-ipcMain.handle('getStartup', () => {
-  const f = pendingOpen || (prefs().openLast && settings.lastFile && fs.existsSync(settings.lastFile) ? settings.lastFile : null);
+/** What to open at the start: a file that was double-clicked, or the trees that were open last time.
+ * restored: unsaved changes were restored, so there is a tree open already.
+ * Returns { files: [what openPath gives], active: the path of the one to show, asked: it was double-clicked } */
+ipcMain.handle('getStartup', (e, restored) => {
+  const last = settings.lastFile, there = (f) => !!f && fs.existsSync(f);
+  const were = !prefs().openLast ? [] : (settings.openFiles || []).filter(there).slice(0, SLOTS.length);
+  if (!were.length && prefs().openLast && !restored && there(last)) were.push(last);
+  const list = pendingOpen ? [pendingOpen] : were, active = pendingOpen || (list.includes(last) ? last : list[0]) || null, asked = !!pendingOpen;
   pendingOpen = null;
-  return f ? readTree(f) : null;
+  return { files: list.map(readTree), active, asked };
+});
+/** Which trees are open, in order, and which is being looked at: opened again at the next start */
+ipcMain.on('setOpenTrees', (e, list, active) => {
+  openTrees = (Array.isArray(list) ? list : []).filter(isAllowed).slice(0, SLOTS.length);
+  const last = isAllowed(active) ? active : settings.lastFile;
+  if (JSON.stringify([settings.openFiles || [], settings.lastFile]) === JSON.stringify([openTrees, last])) return;
+  settings.openFiles = openTrees;
+  if (last) settings.lastFile = last;
+  saveSettings();
 });
 ipcMain.handle('recent', () => (settings.recent || []).filter(f => fs.existsSync(f)));
 ipcMain.handle('printToPDF', async (e, name) => {
@@ -500,44 +528,65 @@ ipcMain.handle('addPhotos', async (e, base, many) => {
   if (r.canceled || !r.filePaths.length) return null;
   try { return { files: await copyMedia(r.filePaths, base) }; } catch (err) { return { error: err.message }; }
 });
+/** Files of people copied from one open tree to another: copied into the other's media folder. list: their GEDCOM file paths in the first.
+ * Returns { files: [[path in the first, path in the other]], missing: how many can't be found }. Those are still linked to where they should be. */
+ipcMain.handle('copyMediaTo', async (e, from, to, list) => {
+  if (!isAllowed(to)) throw new Error('Save the tree first.');
+  const files = [], base = isAllowed(from) ? from : null;
+  let missing = 0;
+  for (const fp of list.map(String)) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(fp)) continue; // the same from anywhere
+    const p = base && photoPath(fp, base);
+    if (base && fileKey(path.dirname(base)) === fileKey(path.dirname(to))) continue; // both trees use the same folder
+    if (p && fs.existsSync(p)) files.push([fp, (await copyMedia([p], to))[0].file]);
+    else { missing++; if (p) files.push([fp, pathToFileURL(p).toString()]); }
+  }
+  return { files, missing };
+});
 ipcMain.handle('openPhoto', (e, base, fp) => {
   const p = photoPath(fp, base);
   if (!p && /^file:\/\/(\/\/)?[^/]/i.test(fp || '')) return 'This file is on another computer, so FamilyTree can\'t open it. Use "Replace file…" to choose a copy on this computer.';
   if (!p || !fs.existsSync(p)) return 'File not found' + (p ? ': ' + p : '.');
   return shell.openPath(p);
 });
-ipcMain.on('saveRecovery', (e, text, info) => {
+ipcMain.on('saveRecovery', (e, slot, text, info) => {
+  if (!SLOTS.includes(slot)) return;
   try {
     checkTree(text);
-    const r = recoveryFiles();
+    const r = recoveryFiles(slot), file = info && isAllowed(info.path) ? info.path : null;
     fs.mkdirSync(recoveryDir(), { recursive: true });
     // A copy from last time that couldn't be restored is put aside, not overwritten
-    if (recoveryUndecided && fs.existsSync(r.tree)) fs.renameSync(r.tree, path.join(recoveryDir(), `unsaved (kept ${stamp()}).ged`));
-    recoveryUndecided = false;
+    if (recoveryUndecided.has(slot) && fs.existsSync(r.tree)) fs.renameSync(r.tree, path.join(recoveryDir(), `${path.basename(r.tree, '.ged')} (kept ${stamp()}).ged`));
+    recoveryUndecided.delete(slot);
     writeDurably(r.tree, text);
-    writeDurably(r.info, JSON.stringify({ path: treeFile, title: (info && info.title) || '', newName: (info && info.newName) || null, time: Date.now() }));
+    writeDurably(r.info, JSON.stringify({ path: file, title: (info && info.title) || '', newName: (info && info.newName) || null, time: Date.now() }));
   } catch (err) { logError('recovery', err.message); }
 });
-ipcMain.on('clearRecovery', () => clearRecovery());
-ipcMain.handle('getRecovery', () => { const info = readRecoveryInfo(); recoveryUndecided = !!info; return info; });
-ipcMain.on('recoveryRestored', () => { recoveryUndecided = false; pendingOpen = null; });
+ipcMain.on('clearRecovery', (e, slot) => { if (SLOTS.includes(slot)) clearRecovery(slot); });
+/** The copies from last time: [{ slot, path, title, time }] */
+ipcMain.handle('getRecovery', () => {
+  recoveryUndecided.clear();
+  const list = SLOTS.map(slot => ({ slot, info: readRecoveryInfo(slot) })).filter(x => x.info);
+  for (const x of list) recoveryUndecided.add(x.slot);
+  return list.map(x => ({ ...x.info, slot: x.slot }));
+});
+ipcMain.on('recoveryRestored', (e, slot) => { recoveryUndecided.delete(slot); });
 ipcMain.handle('version', () => app.getVersion());
-ipcMain.handle('restoreRecovery', () => {
-  const info = readRecoveryInfo();
+ipcMain.handle('restoreRecovery', (e, slot) => {
+  const info = SLOTS.includes(slot) && readRecoveryInfo(slot);
   if (!info) return null;
   try {
-    const text = fs.readFileSync(recoveryFiles().tree, 'utf8');
+    const text = fs.readFileSync(recoveryFiles(slot).tree, 'utf8');
     const p = info.path && fs.existsSync(path.dirname(info.path)) ? info.path : null;
     allow(p);
     let saved = null; // the tree as it was last saved, to compare with
     try { if (p) saved = decodeText(fs.readFileSync(p)).text; } catch (err) { /* the file has gone */ }
-    // notOpened: a file that was double-clicked to start the program. The restored tree is opened instead
-    return { text, saved, path: p, newName: info.newName, notOpened: pendingOpen && !(p && fileKey(p) === fileKey(pendingOpen)) ? path.basename(pendingOpen) : '' };
+    return { text, saved, path: p, newName: info.newName };
   } catch (err) { logError('recovery', err.message); return { error: 'The unsaved changes could not be read: ' + err.message }; }
 });
 ipcMain.on('setTitle', (e, t) => { if (win) win.setTitle(t); });
 ipcMain.on('setDirty', (e, d) => { dirty = !!d; if (win) win.setDocumentEdited(dirty); });
-ipcMain.on('closeNow', () => { allowClose = true; if (!recoveryUndecided) clearRecovery(); if (win) win.close(); });
+ipcMain.on('closeNow', () => { allowClose = true; clearDecided(); if (win) win.close(); });
 
 // ---------- menus ----------
 function send(cmd, arg) { if (win) win.webContents.send('menu', cmd, arg); }
@@ -549,6 +598,7 @@ function buildMenu() {
       { label: 'New tree…', click: () => send('new') },
       { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: () => send('open') },
       { label: 'Open recent', enabled: recent.length > 0, submenu: recent.map(f => ({ label: f, click: () => send('openPath', f) })) },
+      { label: 'Close tree', accelerator: 'CmdOrCtrl+W', click: () => send('closeTree') },
       { type: 'separator' },
       { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
       { label: 'Review changes…', click: () => send('changes') },
@@ -582,6 +632,7 @@ function buildMenu() {
       { type: 'separator' },
       { label: 'Set selected person as primary individual', click: () => send('setHome') },
       { label: 'Merge selected person with…', click: () => send('mergePerson') },
+      { label: 'Copy selected person to another tree…', click: () => send('copyPerson') },
       { label: 'Delete selected person…', click: () => send('deletePerson') },
     ] },
     { label: '&View', submenu: [
@@ -601,6 +652,9 @@ function buildMenu() {
       { label: 'Primary individual', accelerator: 'CmdOrCtrl+H', click: () => send('home') },
       { label: 'Back', accelerator: 'Alt+Left', click: () => send('back') },
       { label: 'Forward', accelerator: 'Alt+Right', click: () => send('forward') },
+      { type: 'separator' },
+      { label: 'Next tree', accelerator: 'Ctrl+Tab', click: () => send('nextTree') },
+      { label: 'Previous tree', accelerator: 'Ctrl+Shift+Tab', click: () => send('previousTree') },
       { type: 'separator' },
       { label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: () => stepTextSize(1) },
       { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: () => stepTextSize(-1) },
@@ -663,7 +717,7 @@ function createWindow() {
   win.webContents.on('render-process-gone', (e, d) => {
     logError('window', 'The window stopped: ' + d.reason + ' (exit code ' + d.exitCode + ')');
     // It can't answer "save first?" any more: let it be closed, and keep the recovery copy for next time
-    dirty = false; recoveryUndecided = true;
+    dirty = false; for (const slot of SLOTS) recoveryUndecided.add(slot);
   });
   win.webContents.on('unresponsive', () => logError('window', 'The window stopped responding'));
 
@@ -680,7 +734,7 @@ function createWindow() {
     if (dirty && !allowClose) {
       e.preventDefault();
       win.webContents.send('close-request');
-    } else if (!recoveryUndecided) clearRecovery(); // closing with nothing unsaved
+    } else clearDecided(); // closing with nothing unsaved
   });
   win.on('closed', () => { win = null; for (const other of BrowserWindow.getAllWindows()) other.destroy(); }); // a report still being made
 }

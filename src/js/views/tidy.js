@@ -275,5 +275,5 @@
     setTimeout(() => find.focus(), 0);
   }
 
-  FT.Tidy = { mergeForm, duplicatesDialog, placesDialog };
+  FT.Tidy = { different, mergeForm, duplicatesDialog, placesDialog };
 })(window);

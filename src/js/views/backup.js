@@ -52,7 +52,7 @@
     photos.box.focus();
   }
 
-  /** file: a .gdz that was opened, or nothing to ask for one. The question about unsaved changes comes before this. */
+  /** file: a .gdz that was opened, or nothing to ask for one. Any form that was open is finished with before this. */
   async function restore(app, file) {
     try {
       const r = await working('Restoring…', () => Storage.restoreBundle(file || null));

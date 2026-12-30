@@ -77,20 +77,39 @@ html, body { margin: 0; height: 100%; }
 body {
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
   color: var(--ink); background: var(--bg);
-  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr) var(--side-w);
-  grid-template-areas: "top top" "tabs tabs" "main side" "status status";
+  display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr) var(--side-w);
+  grid-template-areas: "trees trees" "top top" "tabs tabs" "main side" "status status";
   overflow: hidden;
 }
 body.no-side { grid-template-columns: minmax(0, 1fr) 0; }
-body.side-left { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-areas: "top top" "tabs tabs" "side main" "status status"; }
+body.side-left { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-areas: "trees trees" "top top" "tabs tabs" "side main" "status status"; }
 body.side-left.no-side { grid-template-columns: 0 minmax(0, 1fr); }
 button, input, select, textarea { font: inherit; color: inherit; }
 input { accent-color: var(--accent); }
 a { color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } /* shown when moving about with the keyboard */
-#topbar :focus-visible, #tabs :focus-visible { outline-color: var(--gold); }
+#trees :focus-visible, #topbar :focus-visible, #tabs :focus-visible { outline-color: var(--gold); }
 .sel { --muted: #444340; --male: #2b5585; --female: #8a2f5c; --warn: #9a1a13; } /* darker, to be read on the selection colour */
 [data-contrast] .sel { --muted: #1c1c1c; --male: #174066; --female: #6d1f46; --warn: #7d100a; }
+
+/* ---------- a tab for each open tree, when there are several ---------- */
+#trees { grid-area: trees; display: flex; align-items: flex-end; gap: 4px; padding: 5px 10px 0; background: var(--nav); color: var(--nav-ink); min-width: 0; }
+#trees[hidden] { display: none; }
+.tree-tabs { display: flex; gap: 3px; min-width: 0; }
+.tree-tab { display: flex; align-items: center; min-width: 0; max-width: 20em; border-radius: 7px 7px 0 0; border: 1px solid color-mix(in srgb, var(--nav-ink) 35%, transparent); border-bottom: 0; }
+.tree-tab:hover { background: var(--nav-hover); }
+.tree-tab.active { background: var(--bar); color: #fff; font-weight: 600; }
+.tree-tab button, .tree-add { border: 0; background: none; cursor: pointer; border-radius: 6px; }
+.tree-name { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 5px 4px 5px 11px; }
+.tree-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-name .dirty { color: var(--gold); }
+.tree-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #fff; }
+.tree-x { flex: none; padding: 1px 6px; margin-right: 4px; }
+.tree-x:hover, .tree-add:hover { background: color-mix(in srgb, var(--nav-ink) 25%, transparent); }
+.tree-add { flex: none; padding: 4px 9px; margin-bottom: 1px; }
+.taking .tree-tab:not(.active) { outline: 2px dashed var(--gold); outline-offset: -3px; } /* someone can be dropped here */
+.taking .tree-tab.over { background: var(--gold); color: #2b2320; }
+.taking .tree-tab * { pointer-events: none; }
 
 /* ---------- top bar ---------- */
 #topbar {
@@ -739,6 +758,9 @@ table.grid.merge .src-option { padding: 0 0 3px; cursor: pointer; }
 .exp-grid select { width: 100%; }
 .exp-grid .rep-who { margin: 8px 0 0; }
 .exp-hint { margin: 4px 0 0; font-size: .88em; }
+.drag-name { position: fixed; top: -100px; left: 0; padding: 4px 10px; border-radius: 6px; background: var(--bar); color: #fff; font-weight: 600; white-space: nowrap; }
+.copy-alike { margin-top: 12px; padding: 8px 12px; max-height: 32vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.copy-alike p { margin: 0 0 6px; }
 .exp-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .exp-under { grid-column: 1 / -1; margin-left: 22px; }
 .exp-parts input:disabled + *, .exp-parts label:has(input:disabled) { opacity: .55; }
@@ -796,7 +818,7 @@ table.edit tr.note-row td { padding: 0 4px 8px; }
 @media print {
   body { display: block; overflow: visible; background: #fff; }
   body, body.no-side { grid-template-columns: 1fr; }
-  #topbar, #tabs, #side, #status, .tools, .card-tools, .src-tools, .src-mark, .fam-go, .ped-more, .ped-head button, .ped-head .muted, .alert-mark, .alert-line { display: none !important; }
+  #trees, #topbar, #tabs, #side, #status, .tools, .card-tools, .src-tools, .src-mark, .fam-go, .ped-more, .ped-head button, .ped-head .muted, .alert-mark, .alert-line { display: none !important; }
   #main, #main.fill { display: block; overflow: visible; padding: 0; }
   #main.charted { --chart: none; --chart-ink: var(--ink); --link-line: #888; } /* the background isn't printed */
   .nl-wrap { overflow: visible; }

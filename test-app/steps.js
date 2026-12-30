@@ -2724,6 +2724,311 @@ module.exports = {
     await t.until(`!document.querySelector('.overlay')`);
     assert.deepStrictEqual(await t.js(`[FT.app.tree.person('I1').notes, FT.app.tree.data.meta.noteDetails.find(x => x.text === 'An old letter').extra]`), [['An old letter'], ['0 NOTE An old letter', '1 LANG fr']]);
   },
+
+  // ---------- several trees open at once ----------
+  async 'several trees: each tab keeps its own place, and saves to its own file'(t) {
+    await ready(t);
+    const north = small(t, 'north', ['Una /Sample/', 'Tria /Sample/']), before = fs.readFileSync(t.tree, 'utf8');
+    const tabs = `[...document.querySelectorAll('.tree-tab')].map(x => x.querySelector('.tree-title').textContent + (x.querySelector('.dirty') ? '*' : '') + (x.matches('.active') ? '<' : ''))`;
+    assert.deepStrictEqual(await t.js(`[document.querySelector('#trees').hidden, ${tabs}]`), [true, []], 'no tabs with one tree');
+    // Unsaved changes stay in their own tab, with no question
+    await t.js(`FT.app.go('I19', 'pedigree'); FT.app.tree.toggleBookmark('I2'); FT.app.viewState.relationship = { other: 'I3' }; FT.app.command('openPath', ${JSON.stringify(north)}); 0`);
+    await t.until(`FT.app.path === ${JSON.stringify(north)}`);
+    const title = await t.js(`FT.Trees.title(FT.Trees.list[0])`);
+    assert.deepStrictEqual(await t.js(tabs), [title + '*', 'small<']);
+    assert.deepStrictEqual(await t.js(`[FT.app.tree.count, FT.app.current, FT.app.tree.dirty, (FT.app.viewState.relationship || {}).other || null, FT.app.tree.canUndo()]`), [2, 'I1', false, null, false]);
+    await t.js(`FT.app.go('I2', 'individual'); 0`);
+    await t.key('Tab', true);
+    await t.until(`FT.app.path === ${JSON.stringify(t.tree)}`);
+    assert.deepStrictEqual(await t.js(`[FT.app.current, FT.app.view, FT.app.tree.dirty, FT.app.viewState.relationship.other, FT.app.stepTo(-1) >= 0]`), ['I19', 'pedigree', true, 'I3', true]);
+    // A form with something typed in it asks first
+    await t.js(`document.querySelectorAll('.tree-name')[1].click(); 0`);
+    await t.until(`FT.app.path === ${JSON.stringify(north)}`);
+    assert.deepStrictEqual(await t.js(`[FT.app.current, FT.app.view]`), ['I2', 'individual']);
+    await t.click('Edit');
+    await t.type(GIVEN, 'Typed');
+    await t.js(`document.querySelectorAll('.tree-name')[0].click(); 0`);
+    await t.until(`document.querySelector('.overlay')`);
+    assert.deepStrictEqual(await t.dialogs(), [KEEP]);
+    await t.click('Keep editing');
+    assert.strictEqual(await t.js(`FT.app.path`), north);
+    await t.js(`document.querySelectorAll('.tree-name')[0].click(); 0`);
+    await t.until(`document.querySelector('.overlay')`);
+    await t.click('Save changes');
+    await t.until(`FT.app.path === ${JSON.stringify(t.tree)}`);
+    assert.deepStrictEqual(await t.js(tabs), [title + '*<', 'small*']);
+    // Saving one leaves the other alone
+    menu(t, 'save');
+    await t.until(`!FT.app.tree.dirty`);
+    assert.deepStrictEqual(await t.js(tabs), [title + '<', 'small*']);
+    assert.ok(fs.readFileSync(t.tree, 'utf8') !== before && !fs.readFileSync(north, 'utf8').includes('Typed'));
+    // Opening one that is open already goes to its tab, with its changes
+    menu(t, 'openPath', north.toUpperCase().replace(/GED$/, 'ged'));
+    await t.until(`FT.app.path === ${JSON.stringify(north)}`);
+    assert.deepStrictEqual(await t.js(`[FT.Trees.list.length, FT.app.tree.dirty]`), [2, true]);
+    // Closing asks about that tree only
+    menu(t, 'closeTree');
+    await t.until(`document.querySelector('.overlay')`);
+    await t.click('Cancel');
+    assert.strictEqual(await t.js(`FT.Trees.list.length`), 2);
+    menu(t, 'closeTree');
+    await t.until(`document.querySelector('.overlay')`);
+    await t.click('Save');
+    await t.until(`FT.Trees.list.length === 1`);
+    assert.ok(fs.readFileSync(north, 'utf8').includes('Typed'));
+    assert.deepStrictEqual(await t.js(`[FT.app.path, FT.app.current, document.querySelector('#trees').hidden]`), [t.tree, 'I19', true]);
+    // The last one too: back at the welcome screen
+    menu(t, 'closeTree');
+    await t.until(`document.querySelector('.empty-state')`);
+    assert.deepStrictEqual(await t.js(`[FT.app.tree, FT.app.current, document.body.classList.contains('no-side')]`), [null, null, true]);
+    await t.js(`FT.app.command('openPath', ${JSON.stringify(t.tree)}); 0`);
+    await t.until(`FT.app.path === ${JSON.stringify(t.tree)}`);
+  },
+
+  async 'several trees: up to four, and opened again at the next start'(t) {
+    await ready(t);
+    const files = ['a', 'b', 'c', 'd'].map(d => small(t, d, ['Una /' + d.toUpperCase() + '/'])), kept = () => JSON.parse(fs.readFileSync(path.join(t.dir, 'user', 'settings.json'), 'utf8'));
+    for (const f of files.slice(0, 3)) await open(t, f);
+    await toasts(t);
+    menu(t, 'openPath', files[3]);
+    await t.until(`document.querySelector('.toast')`);
+    assert.deepStrictEqual(await toasts(t), ['You can have up to 4 trees open at once. Close one first.']);
+    menu(t, 'new');
+    await t.until(`document.querySelector('.toast')`);
+    assert.strictEqual(await t.js(`FT.Trees.list.length`), 4);
+    // Trees with the same title are told apart by file name, and none can be saved or exported over another
+    t.answers.push({ filePath: files[0] }, { response: 0 });
+    t.asked.length = 0;
+    await t.js(`FT.app.command('saveAs').then(() => 0)`);
+    assert.deepStrictEqual(t.asked.map(a => a.options.message || a.kind), ['showSaveDialog', 'That file is open in another tab.', 'showSaveDialog']);
+    t.answers.push({ filePath: files[0] }, { response: 0 });
+    t.asked.length = 0;
+    await t.js(`FT.Storage.exportText('x.ged', '0 HEAD\\n0 TRLR\\n', 'ged').then(() => 0)`);
+    assert.strictEqual(t.asked[1].options.message, 'That file is a tree you have open.');
+    assert.ok(fs.readFileSync(files[0], 'utf8').includes('/A/'));
+    // The same ones next time, with the same one shown, and what was chosen for it
+    await t.js(`FT.Trees.show(FT.Trees.list[2]); FT.app.viewState.relationship = { other: 'I1' }; FT.app.saveViewState(); FT.app.setView('individual'); 0`);
+    await t.until(() => kept().lastFile === files[1]);
+    assert.deepStrictEqual(kept().openFiles, [t.tree, ...files.slice(0, 3)]);
+    const restart = async () => { const loaded = new Promise(done => t.win.webContents.once('did-finish-load', done)); t.win.webContents.reload(); await loaded; };
+    await restart();
+    await t.until(`FT.app.path === ${JSON.stringify(files[1])} && !FT.Trees.starting`);
+    assert.deepStrictEqual(await t.js(`[FT.Trees.list.map(d => FT.Trees.of(d).path), FT.app.viewState.relationship.other, FT.app.view]`), [[t.tree, ...files.slice(0, 3)], 'I1', 'individual']);
+    // One whose file has gone is left out
+    fs.unlinkSync(files[0]);
+    await restart();
+    await t.until(`FT.app.path === ${JSON.stringify(files[1])} && !FT.Trees.starting`);
+    assert.deepStrictEqual(await t.js(`FT.Trees.list.map(d => FT.Trees.of(d).path)`), [t.tree, files[1], files[2]]);
+  },
+
+  async 'several trees: unsaved changes in more than one'(t) {
+    await ready(t);
+    const north = small(t, 'north', ['Una /Sample/']), dir = path.join(t.dir, 'user', 'recovery'), before = fs.readFileSync(t.tree, 'utf8');
+    await t.js(`FT.app.tree.toggleBookmark('I2'); FT.app.command('openPath', ${JSON.stringify(north)}); 0`);
+    await t.until(`FT.app.path === ${JSON.stringify(north)}`);
+    await t.js(`FT.app.tree.toggleBookmark('I1'); FT.app.writeRecovery(); 0`);
+    await t.until(() => fs.existsSync(dir) && fs.readdirSync(dir).length === 4);
+    assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['unsaved 2.ged', 'unsaved 2.json', 'unsaved.ged', 'unsaved.json']);
+    assert.deepStrictEqual(['unsaved.json', 'unsaved 2.json'].map(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).path), [t.tree, north]);
+    // After a crash: a question about each
+    const loaded = new Promise(done => t.win.webContents.once('did-finish-load', done));
+    t.win.webContents.reload();
+    await loaded;
+    await t.until(`document.querySelector('.overlay')`);
+    await t.click('Restore');
+    await t.until(`document.querySelector('.overlay') && document.querySelector('.overlay').textContent.includes('small')`);
+    await t.click('Restore');
+    await t.until(`!FT.Trees.starting`);
+    assert.deepStrictEqual(await t.js(`FT.Trees.list.map(d => { const x = FT.Trees.of(d); return [x.path, x.tree.dirty, x.tree.data.bookmarks.length > 0, d.slot]; })`), [[t.tree, true, true, 1], [north, true, true, 2]]);
+    // Closing the window asks about each. Cancel leaves both open
+    assert.strictEqual(await t.close(), false);
+    await t.click("Don't save");
+    await t.until(`document.querySelector('.overlay') && document.querySelector('.overlay').textContent.includes('small')`);
+    assert.strictEqual(await t.js(`FT.app.path`), north, 'the one it is about is shown');
+    await t.click('Cancel');
+    assert.deepStrictEqual(await t.js(`FT.Trees.list.map(d => FT.Trees.of(d).tree.dirty)`), [true, true]);
+    assert.strictEqual(await t.close(), false);
+    await t.click('Save');
+    await t.until(`document.querySelector('.overlay') && !document.querySelector('.overlay').textContent.includes('small')`);
+    await t.click("Don't save");
+    await t.until(() => t.win.isDestroyed());
+    assert.ok(/_BKM|BOOKM/i.test(fs.readFileSync(north, 'utf8')) && fs.readFileSync(t.tree, 'utf8') === before);
+    assert.deepStrictEqual(fs.readdirSync(dir), []);
+  },
+
+  async 'several trees: dragging someone to another tree'(t) {
+    await ready(t);
+    const north = small(t, 'north', ['Una /Sample/']), media = path.join(path.dirname(t.tree), 'media'), id = await t.js(`FT.app.tree.people().find(p => (p.tags || []).includes('Test: PDF, TIFF and web address as photos')).id`);
+    fs.mkdirSync(media, { recursive: true });
+    const file = await t.js(`FT.app.tree.photos('${id}').map(x => x.rec.file).find(f => /^media/.test(f))`), name = decodeURIComponent(file.split('/').pop());
+    fs.writeFileSync(path.join(media, name), 'this one');
+    fs.mkdirSync(path.join(path.dirname(north), 'media'));
+    fs.writeFileSync(path.join(path.dirname(north), 'media', name), 'another with the same name');
+    await open(t, north);
+    await t.js(`FT.Trees.show(FT.Trees.list[0]); FT.app.go('${id}', 'family'); 0`);
+    const drag = (from, tab) => t.js(`{ const el = document.querySelector(${JSON.stringify(from)}), to = document.querySelectorAll('.tree-tab')[${tab}], d = new DataTransfer(), fire = (x, type) => x.dispatchEvent(new DragEvent(type, { dataTransfer: d, bubbles: true, cancelable: true }));
+      el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      const can = el.closest('[draggable=true]') !== null;
+      fire(el, 'dragstart'); const over = !fire(to, 'dragover'); fire(to, 'drop'); fire(el, 'dragend'); [can, over] }`);
+    // Not onto its own tab
+    await drag(`.sb-row[data-pid="${id}"]`, 0);
+    assert.deepStrictEqual(await t.dialogs(), []);
+    assert.deepStrictEqual(await drag(`.sb-row[data-pid="${id}"]`, 1), [true, true]);
+    await t.until(`document.querySelector('.overlay')`);
+    assert.deepStrictEqual(await t.dialogs(), ['Copy to another tree']);
+    const says = `document.querySelector('.overlay [role=status]').textContent`;
+    assert.strictEqual(await t.js(says), '1 person will be copied.');
+    if (process.env.FT_SHOT) fs.writeFileSync(process.env.FT_SHOT, (await t.win.webContents.capturePage()).toPNG());
+    await t.click('Copy');
+    await t.until(`document.querySelector('.toast')`);
+    assert.match((await toasts(t)).join(), /^Copied 1 person to "small"\. 2 files could not be found\.$/);
+    // It has its own copy of the photo, and the one that was there is left alone
+    assert.deepStrictEqual(await t.js(`[FT.app.tree.dirty, FT.Trees.of(FT.Trees.list[1]).tree.dirty, FT.Trees.of(FT.Trees.list[1]).tree.count, !!document.querySelectorAll('.tree-tab')[1].querySelector('.dirty')]`), [false, true, 2, true]);
+    const files = fs.readdirSync(path.join(path.dirname(north), 'media')), added = files.find(f => f !== name);
+    assert.strictEqual(fs.readFileSync(path.join(path.dirname(north), 'media', added), 'utf8'), 'this one');
+    assert.strictEqual(fs.readFileSync(path.join(path.dirname(north), 'media', name), 'utf8'), 'another with the same name');
+    assert.ok(await t.js(`Object.values(FT.Trees.of(FT.Trees.list[1]).tree.data.media).some(m => m.file === 'media/' + encodeURIComponent(${JSON.stringify(added)}))`));
+    assert.deepStrictEqual(await t.js(`Object.values(FT.Trees.of(FT.Trees.list[1]).tree.data.media).filter(m => /^media|test-tree|tree\\/media/.test(m.file)).map(m => m.file.startsWith('file:///') ? 'link' : 'copy').sort()`), ['copy', 'link', 'link'], 'what is missing is linked to where it should be');
+    // Someone else from the menu, then again with the family: only the others are new
+    await t.js(`FT.app.go('I1'); 0`);
+    menu(t, 'copyPerson');
+    await t.until(`document.querySelector('.overlay')`);
+    await t.click('Copy');
+    await t.until(`document.querySelector('.toast')`);
+    assert.deepStrictEqual(await toasts(t), ['Copied 1 person to "small"']);
+    menu(t, 'copyPerson');
+    await t.until(`document.querySelector('.overlay')`);
+    assert.strictEqual(await t.js(says), 'This person is already in "small".');
+    await t.js(`{ const x = document.querySelector('#copy-who'); x.value = 'family'; x.dispatchEvent(new Event('change')); 0 }`);
+    assert.match(await t.js(says), /^\d+ people will be copied\. 1 already in "small" won't be copied again/);
+    await t.click('Copy');
+    await t.until(`document.querySelector('.toast')`);
+    await t.js(`FT.Trees.show(FT.Trees.list[1]); 0`);
+    assert.deepStrictEqual(await t.js(`[FT.app.tree.checkLinks(), FT.app.tree.undoLabel().startsWith('Copy '), FT.app.current]`), [[], true, 'I1']);
+    // Undone there, in three steps
+    await t.js(`FT.app.command('undo').then(() => FT.app.command('undo')).then(() => FT.app.command('undo')).then(() => 0)`);
+    assert.deepStrictEqual(await t.js(`[FT.app.tree.count, FT.app.tree.dirty]`), [1, false]);
+    // One that has no file yet can't take photos
+    await t.js(`FT.Trees.add(); FT.app.setTree(new FT.Tree(FT.Tree.emptyData('New')), null); FT.Trees.show(FT.Trees.list[0]); FT.Trees.copyWindow('${id}', FT.Trees.list[2]); 0`);
+    await t.until(`document.querySelector('.overlay')`);
+    assert.deepStrictEqual(await t.js(`[document.querySelector('[data-part=media]').disabled, document.querySelector('.exp-under').textContent]`), [true, 'To include photos and files, save "New" first.']);
+    await t.click('Copy');
+    await t.until(`FT.Trees.of(FT.Trees.list[2]).tree.count === 1`);
+    await t.js(`FT.Trees.show(FT.Trees.list[2]); 0`);
+    assert.strictEqual(await t.js(`!!FT.app.current && FT.app.tree.meta.homePerson === FT.app.current`), true);
+  },
+
+  async 'several trees: a real drag with the mouse, from every place with a name'(t) {
+    await ready(t);
+    await open(t, small(t, 'north', ['Una /Sample/']));
+    await t.js(`FT.Trees.show(FT.Trees.list[0]); 0`);
+    const cdp = t.win.webContents.debugger, send = (m, p) => cdp.sendCommand('Input.' + m, p), mid = (el) => t.js(`{ const r = ${el}.getBoundingClientRect(); ({ x: Math.round(r.x + Math.min(40, r.width / 2)), y: Math.round(r.y + r.height / 2) }) }`);
+    cdp.attach('1.3');
+    await send('setInterceptDrags', { enabled: true });
+    for (const [view, from] of [['family', '.sb-row.sel'], ['family', '#main [data-pid="I1"]'], ['pedigree', '#main .pbox.root'], ['namelist', '#main tr.sel'], ['descendants', '#main a.plink'], ['timeline', '#main .tl text[data-pid="I1"]'], ['timeline', '#main .tl rect[data-pid="I1"]'], ['tree', '']]) {
+      await t.js(`FT.app.go('I1', '${view}'); FT.app.revealCurrent(); 0`);
+      await t.wait(150);
+      const look = `(({ x, y, zoom }) => [x, y, zoom])(FT.Views.tree.look('I1'))`, was = view === 'tree' && await t.js(look);
+      const a = was ? { x: Math.round(was[0]), y: Math.round(was[1]) } : await mid(`document.querySelector('${from}')`), b = await mid(`document.querySelectorAll('.tree-tab')[1]`);
+      const data = new Promise((done, no) => { cdp.on('message', (e, m, p) => { if (m === 'Input.dragIntercepted') done(p.data); }); setTimeout(() => no(new Error('No drag from ' + view + ' ' + from)), 3000); });
+      await send('dispatchMouseEvent', { type: 'mousePressed', ...a, button: 'left', clickCount: 1 });
+      for (const n of [4, 12, 24]) send('dispatchMouseEvent', { type: 'mouseMoved', x: a.x + n, y: a.y + n / 3, button: 'left', buttons: 1 }).catch(() => {}); // (not answered at once when a drag begins)
+      const d = await data;
+      assert.deepStrictEqual(d.items.map(x => [x.mimeType, x.data]), [['application/x-familytree-person', 'I1']], view + ': only the person, not a link');
+      for (const type of ['dragEnter', 'dragOver', 'drop']) await send('dispatchDragEvent', { type, ...b, data: d });
+      send('dispatchMouseEvent', { type: 'mouseReleased', ...b, button: 'left', clickCount: 1 }).catch(() => {});
+      await t.until(`document.querySelector('.overlay')`);
+      assert.deepStrictEqual(await t.dialogs(), ['Copy to another tree'], view);
+      if (process.env.FT_SHOT) { await t.wait(300); fs.writeFileSync(process.env.FT_SHOT, (await t.win.webContents.capturePage()).toPNG()); }
+      await t.click('Cancel');
+      cdp.removeAllListeners('message');
+      await t.until(`!document.querySelector('.drag-name')`);
+      if (was) assert.deepStrictEqual(await t.js(look), was, 'the chart stays where it is');
+    }
+    // Beside the names the Tree view still moves, and with one tree open it does so from anywhere
+    const pull = async (x, y) => {
+      const at = `(({ x, y }) => [Math.round(x), Math.round(y)])(FT.Views.tree.look('I1'))`, [x0, y0] = await t.js(at);
+      await send('dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      for (const n of [10, 20, 30]) await send('dispatchMouseEvent', { type: 'mouseMoved', x: x + n, y, button: 'left', buttons: 1 });
+      await send('dispatchMouseEvent', { type: 'mouseReleased', x: x + 30, y, button: 'left', clickCount: 1 });
+      const [x1, y1] = await t.js(at);
+      return [x1 - x0, y1 - y0];
+    };
+    const empty = await t.js(`{ const r = document.querySelector('#main canvas').getBoundingClientRect(); ({ x: Math.round(r.right - 60), y: Math.round(r.bottom - 8) }) }`);
+    assert.deepStrictEqual(await pull(empty.x, empty.y), [30, 0]);
+    await t.js(`FT.Trees.close(FT.Trees.list[1]); 0`);
+    await t.until(`FT.Trees.list.length === 1`);
+    await t.win.webContents.capturePage(); // (the chart is measured again, without the tabs, when the window is next drawn)
+    await t.wait(150);
+    const [x, y] = await t.js(`(({ x, y }) => [Math.round(x), Math.round(y)])(FT.Views.tree.look('I1'))`);
+    assert.deepStrictEqual(await pull(x, y), [30, 0]);
+    cdp.detach();
+  },
+
+  async 'several trees: closing one that is not shown'(t) {
+    await ready(t);
+    const [a, b] = ['a', 'b'].map(d => small(t, d, ['Una /' + d.toUpperCase() + '/'])), shut = (n) => t.js(`document.querySelectorAll('.tree-x')[${n}].click(); 0`);
+    await open(t, a);
+    await open(t, b);
+    // Nothing to save: it just goes, and a form that is open stays as it is
+    await t.js(`FT.app.go('I1', 'individual'); 0`);
+    await t.click('Edit');
+    await t.type(GIVEN, 'Typed');
+    await shut(1);
+    await t.until(`FT.Trees.list.length === 2`);
+    assert.deepStrictEqual(await t.js(`[FT.app.path, document.querySelector(${JSON.stringify(GIVEN)}).value, document.querySelectorAll('.overlay').length]`), [b, 'Typed', 0]);
+    await t.until(() => JSON.stringify(JSON.parse(fs.readFileSync(path.join(t.dir, 'user', 'settings.json'), 'utf8')).openFiles) === JSON.stringify([t.tree, b]));
+    menu(t, 'save'); // with what is in the form
+    await t.until(() => fs.readFileSync(b, 'utf8').includes('Typed'));
+    // With unsaved changes it is shown for the question, and then the one from before again
+    await open(t, a);
+    await t.js(`FT.app.tree.toggleBookmark('I1'); FT.Trees.show(FT.Trees.list[0]); 0`);
+    await shut(2);
+    await t.until(`document.querySelector('.overlay')`);
+    assert.strictEqual(await t.js(`FT.app.path`), a);
+    await t.click("Don't save");
+    await t.until(`FT.Trees.list.length === 2`);
+    assert.strictEqual(await t.js(`FT.app.path`), t.tree);
+  },
+
+  async 'several trees: someone who looks like a person already there'(t) {
+    await ready(t);
+    const [name, born] = await t.js(`{ const p = FT.app.tree.person('I1'), n = FT.app.tree.primaryName(p); [n.given + ' /' + n.surname + '/', FT.app.tree.birth(p).date] }`);
+    await open(t, small(t, 'north', [name + '\n1 BIRT\n2 DATE ' + born, 'Una /Sample/']));
+    await t.js(`FT.Trees.show(FT.Trees.list[0]); FT.Trees.copyWindow('I1', FT.Trees.list[1]); 0`);
+    await t.until(`document.querySelector('.overlay')`);
+    const says = `document.querySelector('.overlay [role=status]').textContent`, box = `document.querySelector('[data-same=I1]')`;
+    assert.deepStrictEqual(await t.js(`[${says}, ${box}.checked, document.querySelector('.copy-alike').hidden]`), ['1 person will be copied.', false, false]);
+    await t.js(`${box}.click(); 0`);
+    assert.deepStrictEqual(await t.js(`[${says}, ${box}.checked, document.activeElement.dataset.same || '']`), ['This person is already in "small".', true, '']);
+    await t.js(`{ const x = document.querySelector('#copy-who'); x.value = 'family'; x.dispatchEvent(new Event('change')); 0 }`);
+    assert.match(await t.js(says), /^\d+ people will be copied\. 1 already in "small"/);
+    if (process.env.FT_SHOT2) { await t.wait(300); fs.writeFileSync(process.env.FT_SHOT2, (await t.win.webContents.capturePage()).toPNG()); }
+    await t.click('Copy');
+    await t.until(`document.querySelector('.toast')`);
+    await t.js(`FT.Trees.show(FT.Trees.list[1]); 0`);
+    assert.deepStrictEqual(await t.js(`[FT.app.tree.people().filter(p => FT.app.tree.displayName(p) === FT.app.tree.displayName('I1')).length, FT.app.tree.person('I1').fams.length + FT.app.tree.person('I1').famc.length > 0, FT.app.tree.checkLinks()]`), [1, true, []]);
+  },
+
+  async 'several trees: the Tree view and the map stay as they were in each'(t) {
+    await ready(t);
+    const north = small(t, 'north', ['Una /Sample/']);
+    await t.js(`FT.app.setView('tree'); 0`);
+    await t.js(`document.querySelector('canvas').dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true })); 0`);
+    await t.wait(700);
+    const look = `{ const { x, y, zoom, root } = FT.Views.tree.look('I1'); [Math.round(x), Math.round(y), zoom, root] }`;
+    await open(t, north);
+    assert.strictEqual(await t.js(`FT.Views.tree.look('I1').people`), 1);
+    await t.js(`FT.Trees.show(FT.Trees.list[0]); 0`);
+    const was = await t.js(look);
+    await t.js(`FT.Trees.show(FT.Trees.list[1]); FT.Trees.show(FT.Trees.list[0]); 0`);
+    await t.wait(300);
+    assert.deepStrictEqual(await t.js(look), was);
+    for (const view of ['map', 'namelist', 'sources', 'timeline', 'relationship', 'descendants', 'pedigree', 'family', 'individual']) {
+      await t.js(`FT.app.setView('${view}'); FT.Trees.show(FT.Trees.list[1]); FT.app.setView('${view}'); FT.Trees.show(FT.Trees.list[0]); 0`);
+      assert.strictEqual(await t.js(`document.querySelectorAll('#main .warnlist').length`), 0, view);
+    }
+  },
 };
 
 module.exports['starting as chosen in the settings'].settings = { prefs: { startView: 'timeline', sideStart: 'bookmarks', namesAtStart: 'closed', sideList: 'left', textSize: 125, capitals: 'nonsense', theme: 'green', contrast: 'high' } };

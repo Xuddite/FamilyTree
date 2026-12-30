@@ -474,7 +474,7 @@
     for (const r of shown) {
       const sel = r.p.id === app.current;
       const tr = h('tr' + (sel ? '.sel' : ''), {
-        tabindex: '-1', 'aria-selected': sel ? 'true' : null,
+        tabindex: '-1', 'aria-selected': sel ? 'true' : null, 'data-drag': r.p.id,
         onclick: () => { app.go(r.p.id); if (app.current === r.p.id) focusSelected(); }, // so the arrow keys go on from here
         ondblclick: () => app.go(r.p.id, 'family'),
         oncontextmenu: (e) => { e.preventDefault(); FT.UI.personMenu(app, r.p.id, e.clientX, e.clientY); },

@@ -85,7 +85,7 @@
       program: () => {
         const as = { dmy: Dates.display('5 OCT 1959') + ' (day first)', mdy: Dates.display('10 MAY 1959') + ' (month first)' };
         return [
-          tick('openLast', 'Open last tree on startup', 'When off, FamilyTree opens to the list of recent files.'),
+          tick('openLast', 'Open last trees on startup', 'Opens every tree that was open last time. When off, FamilyTree opens to the list of recent files.'),
           choice('keepBackups', 'Backups to keep per tree', String, 'A backup is created each time you save. Once the limit is reached, the oldest is deleted.', fewer),
           choice('namesAtStart', 'Names sidebar on startup', { last: 'Same as last time', open: 'Open', closed: 'Closed' }),
           choice('typedDates', 'Interpret 5/10/1959 as', { ask: 'Ask each time', dmy: as.dmy, mdy: as.mdy, windows: 'Windows default: ' + as[Prefs.windowsDates] },

@@ -29,7 +29,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
-  let browserHandle = null; // File System Access handle when the browser supports it
+  const handles = new Map(); // by file name: File System Access handles, when the browser supports it
 
   let treePath = null, treeCount = 0; // the open tree's file, and how many there have been (see photoUrl)
 
@@ -46,8 +46,8 @@
       if (root.showOpenFilePicker) {
         try {
           const [hdl] = await root.showOpenFilePicker({ types: [{ description: 'Family tree', accept: { 'text/plain': ['.ged', '.gedcom'] } }] });
-          browserHandle = hdl;
           const f = await hdl.getFile();
+          handles.set(f.name, hdl);
           return { path: f.name, name: f.name, text: await f.text() };
         } catch (e) { if (e.name === 'AbortError') return null; }
       }
@@ -59,8 +59,8 @@
     /** Save to the current path (or ask for one). Returns {path, backup} or null if cancelled. */
     async save(path, text, suggestedName) {
       if (native) return path ? native.save(path, text) : native.saveAsDialog(suggestedName || 'Family Tree.ged', text);
-      if (browserHandle && path) {
-        const w = await browserHandle.createWritable();
+      if (path && handles.has(path)) {
+        const w = await handles.get(path).createWritable();
         await w.write(text); await w.close();
         return { path };
       }
@@ -72,7 +72,7 @@
       if (root.showSaveFilePicker) {
         try {
           const hdl = await root.showSaveFilePicker({ suggestedName: suggestedName || 'Family Tree.ged', types: [{ description: 'GEDCOM 7 family tree', accept: { 'text/plain': ['.ged'] } }] });
-          browserHandle = hdl;
+          handles.set(hdl.name, hdl);
           const w = await hdl.createWritable();
           await w.write(text); await w.close();
           return { path: hdl.name };
@@ -129,9 +129,14 @@
       if (/^(data|blob):/i.test(file || '')) return file;
       return native && file ? 'ftmedia://photo/' + encodeURIComponent(file) + '?t=' + treeCount : null;
     },
+    /** Which trees are open, in the order of their tabs, and which is shown: they are opened again at the next start */
+    setOpenTrees(paths, active) { if (native) native.setOpenTrees(paths, active); },
+    /** Copy files of one tree beside another. Returns { files: [[path in the first, path in the other]], missing } */
+    async copyMediaTo(from, to, files) { return native ? native.copyMediaTo(from, to, files) : { files: [], missing: 0 }; },
     async openPhoto(treePath, file) { if (native) return native.openPhoto(treePath, file); return null; },
 
-    async startup() { return native ? native.getStartup() : null; },
+    /** { files: [as open() gives], active }. restored: there is a tree open already, from restoring unsaved changes */
+    async startup(restored) { return native ? native.getStartup(!!restored) : { files: [], active: null }; },
     async recent() { return native ? native.recent() : []; },
     onMenu(cb) { if (native) native.onMenu(cb); },
     onCloseRequest(cb) { if (native) native.onCloseRequest(cb); },
@@ -199,11 +204,12 @@
     async mapData() { return native ? native.mapData() : null; },
 
     // ---------- recovery of unsaved changes (see main.js) ----------
-    saveRecovery(text, info) { if (native) native.saveRecovery(text, info); },
-    clearRecovery() { if (native) native.clearRecovery(); },
-    async recovery() { return native ? native.getRecovery() : null; },
-    async restoreRecovery() { return native ? native.restoreRecovery() : null; },
-    recoveryRestored() { if (native) native.recoveryRestored(); },
+    // slot: 1 to 4, a number each open tree has for this
+    saveRecovery(slot, text, info) { if (native) native.saveRecovery(slot, text, info); },
+    clearRecovery(slot) { if (native) native.clearRecovery(slot); },
+    async recovery() { return native ? native.getRecovery() : []; },
+    async restoreRecovery(slot) { return native ? native.restoreRecovery(slot) : null; },
+    recoveryRestored(slot) { if (native) native.recoveryRestored(slot); },
     async version() { return native ? native.version() : ''; },
   };
 

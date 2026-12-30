@@ -1,10 +1,11 @@
 /* app.js — the main window: top bar, tabs, the views, and every command
- * (open/save, navigation, adding relatives, undo...). */
+ * (open/save, navigation, adding relatives, undo...).
+ * With several trees open, all of this is about the one whose tab is chosen: see views/opentrees.js. */
 (function (root) {
   'use strict';
   const FT = root.FT;
   const { h, clear, personLink, toast, confirm, choose, pickPerson, nameText, ownerText, numberMark } = FT.UI;
-  const Storage = FT.Storage;
+  const { Storage, Trees } = FT;
   const Dates = FT.Dates;
 
   /** What went wrong, without what Electron puts in front of an error from main.js */
@@ -33,7 +34,7 @@
       this.bindKeys();
       Storage.onMenu((cmd, arg) => this.command(cmd, arg));
       Storage.onCloseRequest(() => this.requestClose());
-      root.addEventListener('beforeunload', (e) => { if (!Storage.isNative && ((this.tree && this.tree.dirty) || this.forms.some(f => f.changed()))) { e.preventDefault(); e.returnValue = ''; } });
+      root.addEventListener('beforeunload', (e) => { if (!Storage.isNative && (Trees.anyDirty() || this.forms.some(f => f.changed()))) { e.preventDefault(); e.returnValue = ''; } });
       this.bindDrop();
       let rz;
       root.addEventListener('focus', () => FT.Sidebar.drawDay()); // it may be another day by now
@@ -41,14 +42,24 @@
       try { this.viewState = JSON.parse(localStorage.getItem('ft.viewState') || '{}'); } catch (e) { this.viewState = {}; }
       const { startView } = FT.Prefs.values, first = startView === 'last' ? localStorage.getItem('ft.view') : startView;
       if (VIEW_ORDER.includes(first)) this.view = first;
-      let opened = await this.offerRecovery();
+      Trees.init(this);
+      Trees.starting = true;
+      const restored = await this.offerRecovery();
       setInterval(() => this.writeRecovery(), 60000);
       FT.program.version = await Storage.version().catch(() => '');
-      if (!opened) try {
-        const s = await Storage.startup();
-        opened = this.loadFile(s);
+      try {
+        const s = await Storage.startup(!!restored), view = this.view;
+        for (const f of s.files) {
+          if (f.path && Trees.withPath(f.path)) continue; // restored
+          this.view = view;
+          this.loadFile(f);
+        }
+        const first = (s.asked || !restored) && Trees.withPath(s.active) || restored || Trees.active;
+        if (first) Trees.show(first);
       } catch (e) { toast('Could not reopen the last file: ' + e.message, true); }
-      if (!opened) this.render();
+      Trees.starting = false;
+      Trees.note();
+      if (!this.tree) this.render();
       if (problem) confirm('Your settings', problem, 'OK');
     },
 
@@ -70,35 +81,44 @@
     // ---------- recovery of unsaved changes ----------
     /** Every minute while there are unsaved changes, keep a copy the program can restore after a crash or power cut. */
     writeRecovery() {
-      const t = this.tree;
       if (!Storage.isNative) return;
-      if (t && t.dirty) {
-        if (this._recoveredSeq === this._changeSeq) return; // nothing new since the last copy
-        try { Storage.saveRecovery(FT.Gedcom7.exportGedcom7(t), { title: t.meta.title, newName: this.newName }); }
-        catch (e) { console.error('Could not keep a recovery copy:', e); return; }
-        this._recoveredSeq = this._changeSeq;
-        this._hasRecovery = true;
-      } else if (this._hasRecovery) {
-        Storage.clearRecovery();
-        this._hasRecovery = false;
-        this._recoveredSeq = null;
+      for (const doc of Trees.list) {
+        const { tree: t, path, newName } = Trees.of(doc);
+        if (t && t.dirty) {
+          if (doc.recovered === doc.seq) continue; // nothing new since the last copy
+          try { Storage.saveRecovery(doc.slot, FT.Gedcom7.exportGedcom7(t), { title: t.meta.title, newName, path }); }
+          catch (e) { console.error('Could not keep a recovery copy:', e); continue; }
+          doc.recovered = doc.seq;
+          doc.hasRecovery = true;
+        } else if (doc.hasRecovery) {
+          Storage.clearRecovery(doc.slot);
+          doc.hasRecovery = false;
+          doc.recovered = null;
+        }
       }
     },
 
-    /** At start-up: if the program closed without saving last time, offer to bring those changes back. */
+    /** At start-up: if the program closed without saving last time, offer to bring those changes back, for each tree that had some.
+     * Returns the first that was restored, or null. */
     async offerRecovery() {
-      const info = await Storage.recovery();
-      if (!info) return false;
+      const list = await Storage.recovery();
+      for (const x of list) Trees.badSlots.add(x.slot); // until they are dealt with, no other tree uses their place
+      let first = null;
+      for (const x of list) { const doc = await this.offerOne(x); first = first || doc; }
+      return first;
+    },
+    async offerOne(info) {
+      const { slot } = info;
       const when = new Date(info.time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
       let r = null;
       while (!r) r = await choose('Restore unsaved changes?', // Escape isn't an answer: ask until one is chosen
         `FamilyTree closed before your latest changes to "${info.title || 'your tree'}" were saved. Do you want to restore them?\n\nLast autosaved: ${when}`,
         [{ key: 'discard', label: 'Discard', danger: true }, { key: 'restore', label: 'Restore', primary: true }]);
-      if (r === 'discard') { Storage.clearRecovery(); return false; }
-      const rec = await Storage.restoreRecovery();
+      if (r === 'discard') { Storage.clearRecovery(slot); Trees.badSlots.delete(slot); return null; }
+      const rec = await Storage.restoreRecovery(slot);
       if (!rec || rec.error || !rec.text || !this.load(rec.text, rec.path)) {
         toast((rec && rec.error) || 'The unsaved changes could not be restored. A copy is still in the recovery folder.', true);
-        return false;
+        return null;
       }
       this.newName = rec.path ? null : (rec.newName || null);
       this.tree.dirty = true;
@@ -107,12 +127,13 @@
       try { if (rec.saved) saved = FT.Gedcom7.readTreeFile(rec.saved, { title: Storage.baseName(rec.path).replace(/\.[^.]+$/, '').replace(/_+/g, ' ') }).data; } catch (e) { console.error('Could not compare with the saved tree:', e); }
       this.tree.setSaved(JSON.stringify(new FT.Tree(saved).data));
       this.syncDirty();
-      Storage.recoveryRestored();
-      this._hasRecovery = true;
-      this._recoveredSeq = this._changeSeq;
+      Storage.recoveryRestored(slot);
+      Trees.badSlots.delete(slot);
+      const doc = Trees.active; // its copy is still the one in that place
+      Object.assign(doc, { slot, hasRecovery: true, recovered: doc.seq });
       this.render();
-      toast('Unsaved changes restored. Save the tree to keep them.' + (rec.notOpened ? ` "${rec.notOpened}" was not opened. Save first, then open it again.` : ''), !!rec.notOpened);
-      return true;
+      toast('Unsaved changes restored. Save the tree to keep them.');
+      return doc;
     },
 
     // ---------- forms being filled in ----------
@@ -124,7 +145,7 @@
     inlineForm() { return this.forms.find(f => f.inline) || null; },
 
     /** Tell the program whether it has to ask before the window closes. */
-    syncDirty() { Storage.setDirty(!!(this.tree && this.tree.dirty) || this.forms.length > 0); },
+    syncDirty() { Storage.setDirty(Trees.anyDirty() || this.forms.length > 0); },
 
     /** Ask what to do with a form's typing, if there is any. Resolves true once the form is closed. */
     async finishForm(form) {
@@ -201,6 +222,7 @@
       FT.UI.menu([
         { label: 'New tree…', action: () => this.command('new') },
         { label: 'Open…', sub: 'Ctrl+O', action: () => this.command('open') },
+        { label: 'Close tree', disabled: !this.tree, action: () => this.command('closeTree') },
         { label: 'Save', sub: 'Ctrl+S', action: () => this.command('save') },
         { label: 'Review changes…', action: () => this.command('changes') },
         { label: 'Save as…', action: () => this.command('saveAs') },
@@ -265,6 +287,7 @@
         else if (ctrl && e.key.toLowerCase() === 'h') { e.preventDefault(); this.command('home'); }
         else if (ctrl && !inField && e.key.toLowerCase() === 'z') { e.preventDefault(); this.command(e.shiftKey ? 'redo' : 'undo'); }
         else if (ctrl && !inField && e.key.toLowerCase() === 'y') { e.preventDefault(); this.command('redo'); }
+        else if (ctrl && e.key === 'Tab') { e.preventDefault(); this.command(e.shiftKey ? 'previousTree' : 'nextTree'); }
         else if (ctrl && /^[1-9]$/.test(e.key)) { e.preventDefault(); this.setView(VIEW_ORDER[+e.key - 1]); }
         else if (e.key === 'BrowserBack' || e.key === 'BrowserForward') { e.preventDefault(); this.command(e.key === 'BrowserBack' ? 'back' : 'forward'); }
         else if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); this.command('back'); }
@@ -290,7 +313,7 @@
         const f = e.dataTransfer.files[0];
         if (!f) return;
         if (document.querySelector('.overlay')) { toast('Close the open window first, then drop the file again', true); return; }
-        if (!(await this.confirmDiscard())) return;
+        if (!(await this.finishForms())) return;
         // In the Windows program, open it from disk so Save writes back to that file
         const full = Storage.pathForFile(f);
         if (full) {
@@ -306,7 +329,7 @@
     /** Open what Storage handed back: { path, text, note }, { bundle } or { error } (or null if cancelled). */
     loadFile(f) {
       if (!f) return false;
-      if (f.bundle) { FT.Backup.restore(this, f.bundle); return false; } // a .gdz file is unpacked first
+      if (f.bundle) { if (Trees.room()) FT.Backup.restore(this, f.bundle); return false; } // a .gdz file is unpacked first
       if (f.error || f.text == null) { toast(f.error || 'That file could not be opened.', true); return false; }
       return this.load(f.text, f.path, f.note);
     },
@@ -316,14 +339,19 @@
      * An older GEDCOM (5.5.1, say) is opened as a new,
      * unsaved tree: Save then writes a GEDCOM 7 copy and the original file is left as it was.
      * note: something to tell the person about how the file was read (see decodeText in files.js).
+     * It gets a tab of its own. One that is open already is shown as it is.
      */
     load(text, path, note) {
+      const open = Trees.withPath(path);
+      if (open) { Trees.show(open); return true; }
+      if (!Trees.room()) { Trees.note(); return false; }
       const base = Storage.baseName(path || '').replace(/\.[^.]+$/, '');
       let r;
       try { r = FT.Gedcom7.readTreeFile(text, { title: base.replace(/_+/g, ' ') || 'Family Tree' }); }
       catch (e) { console.error('Could not open ' + (path || '') + ':', e); toast('Could not open: ' + e.message, true); return false; }
       const tree = new FT.Tree(r.data);
       const damaged = r.report.damaged ? `${r.report.damaged} damaged line${r.report.damaged === 1 ? '' : 's'} could not be read. ${r.report.damaged === 1 ? 'Its' : 'Their'} text was saved in notes.` : '';
+      Trees.add();
       if (r.kind === 'ged7') {
         this.setTree(tree, path);
         this.newName = null;
@@ -347,8 +375,10 @@
       return true;
     },
 
+    /** Put a tree in the tab that is shown, instead of what is there. (For a new tab, Trees.add comes first.) */
     setTree(tree, path) {
-      if (this.unsub) this.unsub();
+      const doc = Trees.active || Trees.add();
+      if (doc.unsub) doc.unsub();
       this.forms = [];
       const first = !this.tree, vs = this.viewState, was = vs.treeFile;
       this.tree = tree;
@@ -361,13 +391,16 @@
         if (vs.pedigree) delete vs.pedigree.alt;
         if (vs.namelist) vs.namelist.f = null; // the filters
         if (vs.map) delete vs.map.filter;
+        if (vs.treeFile && Trees.atStart.file === vs.treeFile) Trees.setChoices(Trees.atStart.choices); // several are opened at the start
         this.saveViewState();
       }
+      Trees.atStart.file = Trees.starting ? Trees.atStart.file : null;
       this.syncDirty();
       Storage.setTreePath(this.path);
       this.showTreeColor();
-      this.unsub = tree.onChange((kind) => this.onTreeChange(kind));
-      this._changeSeq = (this._changeSeq || 0) + 1;
+      doc.unsub = tree.onChange(() => { doc.seq++; if (doc === Trees.active) this.onTreeChange(); else Trees.changed(); });
+      doc.seq++;
+      Trees.note();
       this.history = []; this.histPos = -1; this.famChoice = {}; this.parentChoice = {}; this.highlight = null;
       this.recentPeople = this.loadRecentPeople();
       // A tree opens on the primary individual, or on whoever was looked at last (as chosen in the settings)
@@ -383,10 +416,10 @@
       if (path !== this.path) return; // another tree was opened meanwhile
       this.treeColor = color;
       FT.Look.tree(color);
+      Trees.draw();
     },
 
     onTreeChange() {
-      this._changeSeq = (this._changeSeq || 0) + 1;
       if (!this.current || !this.tree.person(this.current)) this.current = this.tree.meta.homePerson || this.tree.personIds()[0] || null;
       const form = this.inlineForm();
       if (form && !this.tree.person(form.pid)) this.removeForm(form);
@@ -401,7 +434,7 @@
     },
 
     async save(asNew) {
-      const tree = this.tree;
+      const tree = this.tree, doc = Trees.active;
       if (!tree) return false;
       const errs = tree.checkLinks();
       if (errs.length) { console.warn('Link problems before save:', errs); Storage.logError('Link problems before save: ' + errs.slice(0, 20).join('; ')); }
@@ -410,12 +443,16 @@
         const text = FT.Gedcom7.exportGedcom7(tree), saved = step(), json = JSON.stringify(tree.data);
         const r = asNew ? await Storage.saveAs(text, this.suggestedName()) : await Storage.save(this.path, text, this.suggestedName());
         if (!r) return false;
-        if (this.tree !== tree) { Storage.setTreePath(this.path); return true; } // another tree was opened meanwhile
-        this.path = r.path;
+        const own = Trees.of(doc); // another tab may have been chosen meanwhile
+        if (own.tree !== tree) { Storage.setTreePath(this.path); return true; } // or another tree put in this one
+        own.path = r.path;
+        own.newName = null;
         Storage.setTreePath(this.path);
-        this.noteViewTree();
-        this.showTreeColor(); // saved under another name, it may have changed
-        this.newName = null;
+        Trees.note();
+        if (doc === Trees.active) {
+          this.noteViewTree();
+          this.showTreeColor(); // saved under another name, it may have changed
+        }
         tree.markSaved();
         if (step() !== saved) tree.setSaved(json, saved); // changed while it was being saved: the file has the tree as it was then
         this.syncDirty();
@@ -449,7 +486,13 @@
     async requestClose() {
       if (this._closing) return; // already asking
       this._closing = true;
-      try { if (await this.confirmDiscard()) Storage.closeNow(); } finally { this._closing = false; }
+      try {
+        for (const doc of [Trees.active, ...Trees.list.filter(d => d !== Trees.active)]) {
+          if (doc && doc !== Trees.active) { if (!Trees.of(doc).tree.dirty) continue; Trees.show(doc); } // so it can be seen which one it is about
+          if (!(await this.confirmDiscard())) return;
+        }
+        Storage.closeNow();
+      } finally { this._closing = false; }
     },
 
     // ---------- photos and other files ----------
@@ -618,21 +661,22 @@
       }
       switch (cmd) {
         case 'new': {
-          if (!(await this.confirmDiscard())) return;
+          if (!(await this.finishForms()) || !Trees.room()) return;
           const tree = new FT.Tree(FT.Tree.emptyData('Family Tree'));
+          Trees.add();
           this.setTree(tree, null);
           this.newName = null;
           this.addPerson(true);
           break;
         }
         case 'open': {
-          if (!(await this.confirmDiscard())) return;
+          if (!(await this.finishForms()) || !Trees.room()) return;
           const f = await Storage.open();
           this.loadFile(f);
           break;
         }
         case 'openPath': {
-          if (!(await this.confirmDiscard())) return;
+          if (!(await this.finishForms())) return;
           const f = await Storage.openPath(arg);
           this.loadFile(f);
           break;
@@ -651,7 +695,11 @@
           break;
         }
         case 'backup': if (t && (await this.finishForms())) FT.Backup.backup(this); break;
-        case 'restore': if (await this.confirmDiscard()) await FT.Backup.restore(this); break;
+        case 'restore': if (await this.finishForms() && Trees.room()) await FT.Backup.restore(this); break;
+        case 'closeTree': await Trees.close(Trees.active); break;
+        case 'nextTree': Trees.step(1); break;
+        case 'previousTree': Trees.step(-1); break;
+        case 'copyPerson': if (this.current) await Trees.copyWindow(this.selected); break;
         case 'rename': {
           if (!t) return;
           const v = await promptText('Rename tree', 'Tree title:', t.meta.title);
@@ -916,6 +964,7 @@
       this.el.names.style.display = t && this.view !== 'namelist' ? '' : 'none';
       FT.Sidebar.render();
       this.renderStatus();
+      Trees.draw();
 
       const form = this.inlineForm(), focused = form && form.el.contains(document.activeElement) ? document.activeElement : null, scroll = this.el.main.scrollTop;
       const main = clear(this.el.main);
