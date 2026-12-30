@@ -4,6 +4,7 @@ dist/
 
 # Family tree data: never commit real names, dates or places
 *.ged
+*.gdz
 # (except the test tree, whose people are all made up)
 !test/test-tree.ged
 FamilyTree backups/
