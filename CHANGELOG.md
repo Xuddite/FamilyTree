@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Adding people
+- New: if someone you add looks like a person already in your tree, they are shown before anything is added. Go to that person, use them as the relative instead of adding a new one, keep editing, or add the new person anyway. The check compares names, dates, places and family. You can turn it off in File > Settings.
+
 ### Several trees at once
 - New: open up to four trees at the same time, each in its own tab. File > Open now adds a tab instead of replacing the tree you have open. With one tree open, no tabs are shown.
 - Trees with the same title show their file names instead, so you can tell them apart.

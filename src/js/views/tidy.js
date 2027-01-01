@@ -149,6 +149,24 @@
     draw();
   }
 
+  /** Before a new person is added: those already in the tree who may be the same one (from Match.matchesForNew).
+   * answer is called with { add: true }, { id } to use one of them instead, or null to go back to the form.
+   * linked: IDs of those who can't be chosen, because they are in that family already. relative: the person is added to a family. */
+  function newPersonDialog(app, matches, { linked, relative, answer }) {
+    const t = app.tree, shown = matches.slice(0, 5);
+    const d = dialog({ title: matches.length > 1 ? 'Possible duplicates' : 'Possible duplicate', onClose: (r) => answer(r || null),
+      // (no main button: it would have the focus, and holding Ctrl+Enter in the form would press it)
+      buttons: [{ label: 'Keep editing' }, { label: 'Add anyway', action: (close) => close({ add: true }) }] });
+    d.el.classList.add('dup-dialog');
+    d.body.append(h('p.muted', { style: { marginTop: 0 } }, 'This person may already be in your tree. If you choose someone below, the details you typed won\'t be saved.'),
+      ...shown.map(x => h('div.dup', { 'data-id': x.id },
+        h('div.dup-who', h('div', who(t, x.id)), h('div.muted', h('b', x.level), ': ' + x.reasons.join(', '))),
+        h('div.dup-do', linked.includes(x.id) ? h('span.muted', 'Already in this family')
+          : h('button.btn.small', { type: 'button', onclick: () => d.close({ id: x.id }) }, relative ? 'Use this person' : 'Go to this person')))),
+      ...matches.length > shown.length ? [h('p.muted', `Showing the first ${shown.length} of ${matches.length}.`)] : []);
+    return d;
+  }
+
   // ---------------- places ----------------
   function placesDialog(app, start) {
     const t = app.tree;
@@ -275,5 +293,5 @@
     setTimeout(() => find.focus(), 0);
   }
 
-  FT.Tidy = { different, mergeForm, duplicatesDialog, placesDialog };
+  FT.Tidy = { different, mergeForm, duplicatesDialog, newPersonDialog, placesDialog };
 })(window);

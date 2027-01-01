@@ -753,8 +753,7 @@
       if (!this.tree) return;
       const fields = await FT.PersonEditor.open(this, null, { title: first ? 'Add the first person' : 'Add a person' });
       if (!fields) return;
-      const id = this.tree.addPerson(fields);
-      this.go(id);
+      this.go(fields.existing || this.tree.addPerson(fields));
     },
 
     setHome(pid) {
@@ -762,14 +761,18 @@
       toast(nameText(this.tree, pid) + ' is now the primary individual.' + (FT.Prefs.values.startWith === 'home' ? ' FamilyTree will open to this person.' : ''));
     },
 
-    /** Ask for an existing person or create one. Returns {id} (existing), {fields} (new) or null. */
-    async getPerson(title, defaults, exclude, hint, skipLabel) {
+    /** Ask for an existing person or create one. Returns {id} (existing), {fields} (new) or null.
+     * family: { parents, spouses, children }, the IDs of those they will be linked to. */
+    async getPerson(title, defaults, exclude, family, hint, skipLabel) {
       const r = await pickPerson(this, { title, exclude, hint, skipLabel });
       if (!r) return null;
       if (r.skip) return { skip: true };
       if (r.id) return { id: r.id };
-      const fields = await FT.PersonEditor.open(this, null, { title, defaults });
-      return fields ? { fields } : null;
+      // Possible duplicates who have that place in the family already are shown, but can't be chosen
+      const t = this.tree, linked = exclude.concat((family.spouses || []).flatMap(id => t.spouseFamilies(id).map(sf => sf.spouse && sf.spouse.id)),
+        (family.children || []).flatMap(id => t.parentFamilies(id).flatMap(pf => [pf.family.husband, pf.family.wife])));
+      const fields = await FT.PersonEditor.open(this, null, { title, defaults, family, linked });
+      return fields && (fields.existing ? { id: fields.existing } : { fields });
     },
 
     /** Make a change; if the tree won't allow it, say why instead (nothing is changed then). */
@@ -784,7 +787,7 @@
     async addSpouse(pid) {
       const t = this.tree, p = t.person(pid);
       const sex = p.sex === 'M' ? 'F' : p.sex === 'F' ? 'M' : 'U';
-      const r = await this.getPerson('Add a spouse for ' + nameText(t, p), { sex }, [pid], 'Choose an existing person or add a new one.');
+      const r = await this.getPerson('Add a spouse for ' + nameText(t, p), { sex }, [pid], { spouses: [pid] }, 'Choose an existing person or add a new one.');
       if (!r) return;
       const fid = t.change('Add spouse', () => {
         const sid = r.id || t.addPerson(r.fields);
@@ -824,7 +827,7 @@
         : (t.person(parentId) && t.person(parentId).sex !== 'F' ? t.person(parentId) : null);
       const surname = father ? t.primaryName(father).surname : (parentId ? t.primaryName(t.person(parentId)).surname : '');
       const exclude = f ? [f.husband, f.wife, ...f.children].filter(Boolean) : [parentId];
-      const r = await this.getPerson('Add a child', { names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, exclude, 'Choose an existing person or add a new one.');
+      const r = await this.getPerson('Add a child', { names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, exclude, { parents: f ? [f.husband, f.wife].filter(Boolean) : [parentId] }, 'Choose an existing person or add a new one.');
       if (!r) return;
       const cid = this.tryChange('Add child', () => {
         const id = r.id || t.addPerson(r.fields);
@@ -848,8 +851,9 @@
       const sex = t.emptySlotSex(pf && pf.family, role);
       const surname = sex === 'M' ? t.primaryName(p).surname : '';
       const label = t.parentLabel({ sex }).toLowerCase();
+      const partner = pf && pf.family[role === 'husband' ? 'wife' : 'husband'];
       const r = await this.getPerson(`Add ${label} of ${nameText(t, p)}`,
-        { sex, names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, [pid]);
+        { sex, names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, [pid], { children: [pid], spouses: partner ? [partner] : [] });
       if (!r || r.skip) return;
       this.tryChange('Add ' + label, () => {
         const id = r.id || t.addPerson(r.fields);
@@ -874,9 +878,9 @@
         if (!ok) return;
       }
       const p = t.person(pid);
-      const fr = await this.getPerson('Father (or first parent) of ' + nameText(t, p), { sex: 'M', names: [{ type: 'birth', given: '', surname: t.primaryName(p).surname }] }, [pid], null, 'Skip (unknown)');
+      const fr = await this.getPerson('Father (or first parent) of ' + nameText(t, p), { sex: 'M', names: [{ type: 'birth', given: '', surname: t.primaryName(p).surname }] }, [pid], { children: [pid] }, null, 'Skip (unknown)');
       if (!fr) return;
-      const mr = await this.getPerson('Mother (or second parent) of ' + nameText(t, p), { sex: 'F' }, [pid], null, 'Skip (unknown)');
+      const mr = await this.getPerson('Mother (or second parent) of ' + nameText(t, p), { sex: 'F' }, [pid, fr.id].filter(Boolean), { children: [pid], spouses: fr.id ? [fr.id] : [] }, null, 'Skip (unknown)');
       if (!mr) return;
       if (fr.skip && mr.skip) return;
       this.tryChange('Add parents', () => {

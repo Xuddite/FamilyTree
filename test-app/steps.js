@@ -930,6 +930,71 @@ module.exports = {
     assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
   },
 
+  async 'adding someone who looks like a person already there'(t) {
+    await ready(t);
+    const data = `JSON.stringify(FT.app.tree.data)`, count = `FT.app.tree.count`, before = await t.js(data), n = await t.js(count), I401 = await t.js(`FT.app.tree.person('I401').names[0]`);
+    const surname = 'input[placeholder="Surname"]', shown = `[...document.querySelectorAll('.dup')].map(x => x.dataset.id)`, FORM = 'Add a person', ASK = 'Possible duplicate';
+    const fill = async (name) => { await t.until(`document.querySelector('${GIVEN}')`); await t.type(GIVEN, name.given); await t.type(surname, name.surname); };
+    const use = (id) => t.js(`document.querySelector('.dup[data-id="${id}"] button').click(); 0`);
+    const asks = async () => { const d = await t.dialogs(); return d.length === 2 && d[1].startsWith(ASK); };
+
+    // Going back keeps what was typed; choosing the other person adds nobody
+    await t.js(`FT.app.command('addPerson'); 0`);
+    await fill(I401);
+    await t.click('Add person');
+    assert.ok(await asks());
+    assert.ok((await t.js(shown)).includes('I401'));
+    await press(t, 'Enter');
+    assert.ok(await asks(), 'Enter does not add them by itself');
+    await t.click('Keep editing');
+    assert.deepStrictEqual([await t.dialogs(), await t.js(`document.querySelector('${GIVEN}').value`), await t.js(data) === before], [[FORM], I401.given, true]);
+    await t.click('Add person');
+    await t.key('Escape');
+    assert.deepStrictEqual(await t.dialogs(), [FORM]);
+    await t.click('Add person');
+    await use('I401');
+    await t.until(`!document.querySelector('.overlay') && FT.app.current === 'I401'`);
+    assert.strictEqual(await t.js(data), before);
+
+    // Added anyway
+    await t.js(`FT.app.command('addPerson'); 0`);
+    await fill(I401);
+    await t.click('Add person');
+    await t.click('Add anyway');
+    await t.until(`${count} === ${n + 1}`);
+    await t.js(`FT.app.command('undo'); 0`);
+    assert.strictEqual(await t.js(data), before);
+
+    // As a relative: linked to the person who is there. Someone who is in the family already can't be chosen
+    const [dad, kid] = await t.js(`{ const x = FT.app.tree, dad = x.personIds().find(id => x.allChildren(id).length && !['I401', 'I405'].includes(id) && x.spouseFamilies(id).length === 1); [dad, x.allChildren(dad)[0].id] }`);
+    const loner = await t.js(`{ const id = FT.app.tree.addPerson({ sex: 'M', names: [{ type: 'birth', given: 'Peregrine', surname: 'Lonely' }] }); id }`), m = await t.js(count);
+    const addChild = async (id) => { await t.js(`FT.app.addChildTo('${dad}'); 0`); await t.click('+ New person'); await fill(await t.js(`FT.app.tree.person('${id}').names[0]`)); await t.click('Add person'); };
+    await addChild(kid);
+    assert.strictEqual(await t.js(`document.querySelector('.dup[data-id="${kid}"] .dup-do').textContent`), 'Already in this family');
+    await t.click('Keep editing');
+    await t.key('Escape');
+    await t.click('Discard');
+    await t.until(`!document.querySelector('.overlay')`);
+    await addChild(loner);
+    await use(loner);
+    await t.until(`FT.app.tree.allChildren('${dad}').some(p => p.id === '${loner}')`);
+    assert.deepStrictEqual(await t.js(`[${count}, FT.app.tree.checkLinks()]`), [m, []]);
+
+    // Closing the form from elsewhere closes the question too
+    await t.js(`FT.app.command('addPerson'); 0`);
+    await fill(I401);
+    await t.click('Add person');
+    await t.js(`FT.app.forms[0].discard(); 0`);
+    assert.deepStrictEqual(await t.dialogs(), []);
+
+    // Turned off in the settings
+    await t.js(`FT.Prefs.set('checkDuplicates', false); FT.app.command('addPerson'); 0`);
+    await fill(I401);
+    await t.click('Add person');
+    await t.until(`${count} === ${m + 1}`);
+    assert.deepStrictEqual(await t.dialogs(), []);
+  },
+
   async 'correcting a place everywhere'(t) {
     await ready(t);
     const right = 'Elmsworth, Northshire, Fictland', rows = `[...document.querySelectorAll('.places-dialog tbody tr')].map(x => x.dataset.place)`;

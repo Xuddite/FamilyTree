@@ -17,6 +17,7 @@
     typedDates: { std: 'ask', values: ['ask', 'dmy', 'mdy', 'windows'] }, // how to read 5/10/1959 when it is typed
     spellCheck: { std: 'windows', values: ['windows', 'off'], language: true }, // 'windows' (its languages), 'off', or a language such as 'en-GB'
     countyCheck: { std: false, values: YES_NO }, // when a place is typed, and in Tools > Places (see placebox.js)
+    checkDuplicates: { std: true, values: YES_NO }, // when a person is added (see newPersonDialog in tidy.js)
     units: { std: 'cm', values: ['cm', 'in'] }, // for the size of printed charts
     // General
     startWith: { std: 'home', values: ['home', 'last'] },

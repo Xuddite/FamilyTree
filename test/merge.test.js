@@ -199,6 +199,28 @@ test('likely duplicates are found, with the reasons, and different people are no
   assert.deepStrictEqual(like(named('Constructor', 'Hartley'), named('Constructor', 'Hartley')), ['Possible']);
 });
 
+test('someone about to be added who looks like a person already there', () => {
+  const t = open(TEXT), start = JSON.stringify(t.data), [a, b] = twice(t), son = t.allChildren(a)[0], wife = t.spouseFamilies(a)[0].spouse.id;
+  const named = (given, surname, date, sex) => ({ sex: sex || 'U', names: [{ type: 'birth', given, surname }], events: date ? [{ type: 'BIRT', date }] : [] });
+  const like = (fields, family) => Match.matchesForNew(t, fields, family), ids = (...x) => like(...x).map(r => r.id);
+  const again = (id) => { const { sex, names, events } = t.person(id); return { sex, names, events }; };
+
+  assert.deepStrictEqual(ids(again(a)).slice(0, 2).sort(), [a, b].sort());
+  assert.deepStrictEqual([ids(named('Zebedee', 'Nobody', '1850')), ids(named('', '')), ids(named('', 'Quillfeather'))], [[], [], []]);
+  // By their relatives too: the same parents make it more likely, and nobody is their own parent, child or spouse
+  const plain = like(again(son.id)).find(r => r.id === son.id), child = like(again(son.id), { parents: [a, wife] }).find(r => r.id === son.id);
+  assert.ok(child.score > plain.score && child.reasons.includes('same parents'));
+  for (const family of [{ parents: [a] }, { spouses: [a] }, { children: [a] }]) assert.ok(!ids(again(a), family).includes(a), JSON.stringify(family));
+  assert.ok(!ids(again(son.id), { children: [a] }).includes(son.id), 'nor is a father the son of his own child');
+  assert.ok(like(again(wife), { spouses: [a], children: [son.id] }).find(r => r.id === wife).reasons.includes('same spouse'));
+  // With no dates of their own, their family's say when they lived
+  const [u, old] = pair(named('John', 'Hartley', '1820'), named('Kate', 'Hartley', '1990'));
+  assert.deepStrictEqual(Match.matchesForNew(u, named('John', 'Hartley')).map(r => r.id), [old]);
+  assert.deepStrictEqual(Match.matchesForNew(u, named('John', 'Hartley'), { parents: [u.personIds()[1]] }), []);
+  assert.deepStrictEqual(Match.matchesForNew(new Tree(), named('John', 'Hartley')), []);
+  assert.strictEqual(JSON.stringify(t.data), start, 'looking changes nothing');
+});
+
 test('a brother named after one who had died is not a duplicate', () => {
   const [t, a, b] = pair({ events: [{ type: 'BIRT', date: '1880' }, { type: 'DEAT', date: '1880' }] }, { events: [{ type: 'BIRT', date: '1882' }] });
   const f = t.addFamily(t.addPerson({}), t.addPerson({}));

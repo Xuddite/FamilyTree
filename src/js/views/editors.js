@@ -349,7 +349,9 @@
 
   const PersonEditor = {
     buildForm, okToDiscard,
-    /** Edit (pid) or create (pid=null). Resolves the new field values, or null if cancelled. */
+    /** Edit (pid) or create (pid=null). Resolves the new field values, or null if cancelled.
+     * A new person who looks like someone in the tree is asked about first: resolves { existing: id } if that one is chosen.
+     * opts.family: who the new person will be linked to (see Match.matchesForNew). opts.linked: see newPersonDialog in tidy.js. */
     open(app, pid, opts) {
       opts = opts || {};
       const t = app.tree;
@@ -357,13 +359,23 @@
       const form = buildForm(app, person, opts.defaults);
       const original = JSON.stringify(form.getFields());
       return new Promise((resolve) => {
-        const finish = (close) => FT.unansweredDate(form.el) || close(!person || entry.changed() ? form.getFields() : null);
+        let asking = null; // the window about possible duplicates, while it is open
+        const finish = (close) => {
+          if (asking || FT.unansweredDate(form.el)) return;
+          const fields = !person || entry.changed() ? form.getFields() : null;
+          const matches = !person && FT.Prefs.values.checkDuplicates ? FT.Match.matchesForNew(t, fields, opts.family) : [];
+          if (!matches.length) { close(fields); return; }
+          asking = FT.Tidy.newPersonDialog(app, matches, { linked: opts.linked || [], relative: !!opts.family, answer: (r) => {
+            asking = null;
+            if (r) close(r.add ? fields : { existing: r.id });
+          } });
+        };
         const entry = app.addForm({ what: person ? nameText(t, person) : 'the new person', changed: () => JSON.stringify(form.getFields()) !== original,
           save: () => finish(d.close), discard: () => d.close(null) });
         const cancel = async (close) => { if (await okToDiscard(entry)) close(null); };
         const d = dialog({
           title: opts.title || (person ? 'Edit ' + nameText(t, person) : 'New person'),
-          onClose: (r) => { app.removeForm(entry); resolve(r || null); },
+          onClose: (r) => { if (asking) asking.close(); app.removeForm(entry); resolve(r || null); },
           onEnter: finish,
           cancel,
           buttons: [

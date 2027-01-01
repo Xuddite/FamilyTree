@@ -154,7 +154,7 @@
 
   async function fillSpouse(app, fam) {
     const t = app.tree, role = fam.husband ? 'wife' : 'husband';
-    const r = await app.getPerson('Add spouse', { sex: t.emptySlotSex(fam, role) }, [fam.husband, fam.wife].filter(Boolean));
+    const r = await app.getPerson('Add spouse', { sex: t.emptySlotSex(fam, role) }, [fam.husband, fam.wife].filter(Boolean), { spouses: [fam.husband, fam.wife].filter(Boolean), children: fam.children });
     if (!r || r.skip) return;
     app.tryChange('Add spouse', () => t.setSpouse(fam.id, role, r.id || t.addPerson(r.fields)));
   }

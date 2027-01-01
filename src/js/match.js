@@ -161,6 +161,31 @@
       .filter(r => r && r.score >= 30 && !Merge.problem(t, pid, r.id)).sort((x, y) => y.score - x.score);
   }
 
+  /** People already in the tree who may be the one about to be added, the most alike first: [{ id, score, level, reasons }]
+   * fields: as for Tree.addPerson. family: the IDs of those they will be linked to, { parents, spouses, children }. Changes nothing. */
+  function matchesForNew(t, fields, family) {
+    const { parents = [], spouses = [], children = [] } = family || {}, NEW = 'new';
+    // The tree as it would be with them in it: only the records that would be different are copies
+    const u = Object.create(t), people = Object.assign({}, t.data.people), families = Object.assign({}, t.data.families);
+    u.data = Object.assign({}, t.data, { people, families });
+    const me = people[NEW] = Object.assign(M.blankPerson(NEW), fields, { id: NEW, famc: [], fams: [] });
+    const join = (husband, wife, kids) => {
+      const fam = 'new family ' + (me.fams.length + me.famc.length);
+      families[fam] = Object.assign(M.blankFamily(fam), { husband, wife, children: kids });
+      return fam;
+    };
+    if (parents.length) me.famc.push({ fam: join(parents[0], parents[1] || null, [NEW]) });
+    // Their children are the children of the first couple, if there is one
+    for (const s of spouses.length || !children.length ? spouses : [null]) {
+      const kids = me.fams.length ? [] : children, fam = join(NEW, s, kids);
+      me.fams.push(fam);
+      for (const c of kids) people[c] = Object.assign({}, people[c], { famc: people[c].famc.concat({ fam }) });
+    }
+    const info = describer(t), a = describe(u, me), other = { tree: t, info, same: (p, q) => p.id === q.id };
+    return t.personIds().map(id => { const r = likeness(u, a, info(id), (x) => (x === NEW ? a : info(x)), other); return r && { id, score: r.score, level: level(r.score), reasons: r.reasons }; })
+      .filter(r => r && r.level && !Merge.problem(u, NEW, r.id)).sort((x, y) => y.score - x.score || M.idNum(x.id) - M.idNum(y.id));
+  }
+
   /** For people who are to be copied from one tree to another: gives a function that finds those who may be there already with another
    * unique ID, the most alike first: [{ id, there, score, level, reasons, key }]. Each person is in only one of the pairs.
    * known: Map of those who are certainly there (their ID here to their ID there), who are left out. */
@@ -206,7 +231,7 @@
     return out;
   }
 
-  const api = { duplicates, matchesFor, between, alikePlaces, pairKey, distance };
+  const api = { duplicates, matchesFor, matchesForNew, between, alikePlaces, pairKey, distance };
   if (isNode) module.exports = api;
   else root.FT.Match = api;
 })(typeof window !== 'undefined' ? window : globalThis);
