@@ -516,6 +516,57 @@ module.exports = {
     await t.until(`FT.app.viewState.pedigree.gens === 7`);
   },
 
+  async 'photos in the Pedigree and Family views'(t) {
+    await ready(t);
+    t.win.setContentSize(1280, 800);
+    await t.until(`innerWidth === 1280`);
+    await t.wait(400); // the chart is drawn again for the new size
+    const tree = await t.js(`JSON.stringify(FT.app.tree.data)`), shown = `[...document.querySelectorAll('.photo-under, .photo-left')].map(x => x.dataset.drag)`;
+    const draw = (pid, gens) => t.js(`FT.app.viewState.pedigree = { gens: ${gens} }; FT.app.go('${pid}', 'pedigree'); FT.app.render(); 0`);
+    const tick = (key) => t.js(`document.querySelector('.set-dialog [data-key="${key}"]').click(); 0`);
+    const missing = await t.js(`FT.app.tree.people().find(p => (p.tags || []).includes('Test: missing photo file')).id`);
+
+    // Off to start with in Pedigree, and on in Family
+    await draw('I1', 4);
+    assert.strictEqual(await t.js(`document.querySelectorAll('.ped-photo').length`), 0);
+    await t.js(`FT.app.go('I1', 'family'); 0`);
+    assert.strictEqual(await t.js(`document.querySelectorAll('.card-photo').length`), 1);
+
+    // Both change straight away
+    await t.js(`FT.app.command('settings'); [...document.querySelectorAll('.set-tabs button')].find(b => b.textContent === 'Display').click(); 0`);
+    await tick('photosFamily');
+    await t.until(`!document.querySelector('.card-photo')`);
+    await tick('photosPedigree');
+    await t.click('Done');
+    await t.js(`FT.app.tree.change('Test', () => { const x = FT.app.tree, pf = x.primaryParents('I1'); pf.father.media = [{ id: 'M1' }]; pf.mother.media = [{ id: 'M3' }]; }); 0`);
+    const father = await t.js(`FT.app.tree.primaryParents('I1').father.id`);
+
+    // Inside the box, beside the name. One whose file is missing leaves no gap
+    for (const g of [3, 4, 5]) {
+      await draw('I1', g);
+      await t.until(`${shown}.length === 2`);
+      await t.wait(100);
+      const m = await t.js(`[...document.querySelectorAll('.pbox:not(.blank)')].slice(0, 3).map(b => { const i = b.matches('.photo-under, .photo-left') && b.querySelector('.ped-photo'), r = b.getBoundingClientRect(), x = i && i.getBoundingClientRect();
+        const apart = (e) => { const q = e.getBoundingClientRect(); return q.left >= x.right || q.top >= x.bottom || q.bottom <= x.top; };
+        return { id: b.dataset.drag, has: !!i, fits: !x || (x.left >= r.left && x.top >= r.top && x.bottom <= r.bottom && [...b.querySelectorAll('.n, .y')].every(apart)) }; })`);
+      assert.deepStrictEqual(m.map(x => [x.fits, x.has]), [[true, true], [true, true], [true, false]], g + ' generations ' + JSON.stringify(m));
+      assert.deepStrictEqual(await t.js(shown), ['I1', father]);
+      assert.strictEqual(await t.js(`[...document.querySelectorAll('.pbox:not(.blank)')].filter(b => [...b.querySelectorAll('.n, .y')].some(x => x.getBoundingClientRect().bottom > b.getBoundingClientRect().bottom - 1 || x.getBoundingClientRect().top < b.getBoundingClientRect().top + 1)).length`), 0, 'no line is cut off at the top or bottom');
+      // A name has as much room as without a photo, and dates and places end with a whole part
+      assert.strictEqual(await t.js(`document.querySelector('.pbox.root .n').clientWidth === document.querySelector('.pbox[data-slot="3"] .n').clientWidth`), true);
+      assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.pbox .y[data-ways]')].filter(y => y.scrollWidth > y.clientWidth && y.textContent !== JSON.parse(y.dataset.ways).pop()).map(y => y.textContent)`), []);
+      assert.deepStrictEqual(await t.js(`(() => { const x = document.querySelector('#main'); return [x.scrollHeight - x.clientHeight, x.scrollWidth - x.clientWidth]; })()`), [0, 0], g + ' generations');
+    }
+    await draw(missing, 4);
+    await t.wait(200);
+    assert.strictEqual(await t.js(`document.querySelectorAll('.photo-under, .photo-left').length`), 0);
+    // No room in a box of one line
+    await draw('I1', 7);
+    assert.strictEqual(await t.js(`document.querySelectorAll('.pbox.one-line .ped-photo').length`), 0);
+    await t.js(`FT.app.tree.undo(); 0`);
+    assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), tree);
+  },
+
   async 'the Family view: one click shows details, two go there'(t) {
     await ready(t);
     await t.js(`FT.app.go('I159', 'family'); 0`);

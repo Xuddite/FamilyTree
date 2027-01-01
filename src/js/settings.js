@@ -58,6 +58,8 @@
     contrast: { std: 'standard', values: ['standard', 'high', 'maximum'] },
     chartColor: { std: '', values: [''], color: true }, // '#rrggbb', or '' for the theme's own
     sideList: { std: 'right', values: ['right', 'left'] },
+    photosPedigree: { std: false, values: YES_NO }, // in boxes of two lines or more
+    photosFamily: { std: true, values: YES_NO }, // in the details at the top
     textSize: { std: 100, values: [80, 90, 100, 110, 125, 150, 175, 200], min: 50, max: 300 }, // per cent; anything between is kept, such as a zoom from before there were settings
   };
 

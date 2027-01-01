@@ -161,7 +161,7 @@
 
   /** The highlighted person's details. Always the same height, so nothing below it moves. */
   function details(app, p, pid) {
-    const t = app.tree, photo = t.mainPhoto(p), b = t.birth(p);
+    const t = app.tree, photo = FT.Prefs.values.photosFamily && t.mainPhoto(p), b = t.birth(p);
     const line = (label, e, more) => h('tr', h('th', label), h('td', e ? [FT.V.eventText(e), more] : h('span.muted', '—')));
     const age = (e) => { const a = b && e && FT.V.ageText(b.date, e.date); return a ? h('span.muted', ' (' + a + ')') : null; };
     const weddings = t.spouseFamilies(p.id).flatMap(sf => t.events(sf.family, 'MARR').map(m => ({ m, sf })));

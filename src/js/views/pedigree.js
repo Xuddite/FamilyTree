@@ -162,7 +162,7 @@
       const hasMore = last && t.primaryParents(p.id);
       const npf = t.parentFamilies(p.id).length;
       const lbl = n > 1 ? linkLabel(slots[childN], p, via[childN]) : '';
-      const b = h('div.pbox.sex-' + p.sex + (n === 1 ? '.root' : '') + (BH < 38 ? '.one-line' : '') + (BH < 18 ? '.tiny' : ''), {
+      const b = h('div.pbox.sex-' + p.sex + (n === 1 ? '.root' : '') + (BH < 38 ? '.one-line' : BH < 62 ? '.two-line' : '') + (BH < 18 ? '.tiny' : ''), {
         ...act((e) => { app.go(p.id); if (e.type === 'keydown') focusSlot(app.el.main, 1); }),
         'data-slot': n, 'data-drag': p.id, style,
         onmouseenter: (e) => showCard(e.currentTarget, p, n > 1 ? via[childN] : null),
@@ -174,6 +174,7 @@
       h('div.n', lbl ? h('span.tagpill.ped-tag', { title: FT.V.pediLabel(via[childN].pedi) + ' parent of ' + nameText(t, slots[childN]) }, lbl) : null,
         FT.Alerts.mark(t, p), nameText(t, p), numberMark(p), t.meta.homePerson === p.id ? h('span.home-star', ' ★') : null),
       boxDetail(t, p, BH),
+      FT.Prefs.values.photosPedigree && BH >= 38 ? boxPhoto(app, p, BH) : null,
       npf > 1 && !last ? h('button.ped-switch', {
         title: 'Has ' + npf + ' sets of parents. Showing: ' + parentsName(t, shownParents(p)) + '. Click to switch.',
         onclick: (e) => { e.stopPropagation(); cycleParents(p); },
@@ -207,6 +208,7 @@
 
     wrap.appendChild(box);
     el.appendChild(wrap);
+    fit(box);
     // A long list of children moves up, or makes the chart taller, rather than running off the bottom
     const over = side.offsetTop + side.offsetHeight - H;
     if (over > 0) side.style.top = Math.max(HEAD, side.offsetTop - over) + 'px';
@@ -291,6 +293,25 @@
     return rows;
   }
 
+  /** Their main photo: under the name and beside the dates, so it takes no room from the name, or at the left of a box of two lines. One that can't be shown leaves no gap: the Individual page says what is wrong with it. */
+  function boxPhoto(app, p, BH) {
+    const photo = app.tree.mainPhoto(p), img = photo && FT.V.photoImg(app, photo.rec, 'ped-photo');
+    if (!img || img.tagName !== 'IMG') return null;
+    const under = BH >= 62, size = under ? Math.round(BH) - 30 : 24;
+    Object.assign(img, { alt: '', draggable: false, decoding: 'async' });
+    img.style.width = img.style.height = size + 'px';
+    img.addEventListener('load', () => { const box = img.closest('.pbox'); if (box) { box.classList.add(under ? 'photo-under' : 'photo-left'); fit(box); } });
+    return img;
+  }
+
+  /** Dates and places too long for their box: whole parts are left out at the end, rather than stopping in the middle of a word.
+   * The full text is in the tooltip and the details shown when pointing at the box. */
+  function fit(host) {
+    for (const el of host.querySelectorAll('.y[data-ways]')) {
+      for (const text of JSON.parse(el.dataset.ways)) { el.textContent = text; if (el.scrollWidth <= el.clientWidth) break; }
+    }
+  }
+
   function boxDetail(t, p, BH) {
     if (BH < 38) return h('span.y', t.lifespan(p));
     const b = t.birth(p), d = t.death(p);
@@ -298,8 +319,14 @@
       const text = e ? [FT.Dates.display(e.date), full ? e.place : ''].filter(Boolean).join(' · ') : '';
       return text ? short + ' ' + text : '';
     };
-    if (BH >= 62) return [line('b.', b, true), line('d.', d, true)].filter(Boolean).map(x => h('div.y', { title: x }, x));
-    return h('div.y', [line('b.', b), line('d.', d)].filter(Boolean).join('  ·  ') || t.lifespan(p) || '');
+    // ways: the text, and shorter ones to use if it doesn't fit (see fit)
+    const row = (ways) => h('div.y', { title: ways[0], 'data-ways': JSON.stringify(ways) }, ways[0]);
+    if (BH >= 62) return [['b.', b], ['d.', d]].filter(([short, e]) => line(short, e, true)).map(([short, e]) => {
+      const parts = (e.place || '').split(',').map(x => x.trim()).filter(Boolean);
+      return row([line(short, e, true), ...parts.slice(1).map((x, i) => line(short, { date: e.date, place: parts.slice(0, parts.length - 1 - i).join(', ') }, true))]);
+    });
+    const dates = [line('b.', b), line('d.', d)].filter(Boolean).join('  ·  '), years = t.lifespan(p) || '';
+    return row([dates || years, years].filter((x, i, all) => x && x !== all[i - 1]).concat(dates || years ? [] : ['']));
   }
 
   FT.Views.pedigree = { label: 'Pedigree', icon: '🌳', render };

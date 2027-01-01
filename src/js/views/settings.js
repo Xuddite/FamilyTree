@@ -11,7 +11,7 @@
   const ON_TAB = {
     program: ['openLast', 'keepBackups', 'namesAtStart', 'typedDates', 'spellCheck', 'checkDuplicates', 'countyCheck', 'units'],
     general: ['startWith', 'startView', 'sideStart', 'capitals', 'nicknames', 'number', 'dateFormat', 'problemAlerts'],
-    display: ['theme', 'contrast', 'chartColor', 'sideList', 'textSize'],
+    display: ['theme', 'contrast', 'chartColor', 'photosPedigree', 'photosFamily', 'sideList', 'textSize'],
   };
   const FOLDER_ROWS = [
     ['trees', 'Trees', 'Default (last tree\'s folder)', 'Default location for Open and Save as.'],
@@ -144,6 +144,8 @@
         choice('theme', 'Theme', (v) => THEMES[v] + (v === Settings.LIST.theme.std ? ' (default)' : '')),
         choice('contrast', 'Contrast', { standard: 'Standard', high: 'High', maximum: 'Maximum' }),
         color('chartColor', 'Chart background', { now: Prefs.values.chartColor, none: 'Theme default', start: pageColor(), save: (v) => Prefs.set('chartColor', v) }, 'Background colour for Pedigree, Family and Tree. It isn\'t printed.'),
+        tick('photosPedigree', 'Show photos in Pedigree', 'Shows each person\'s main photo where the boxes are large enough. Showing fewer generations makes the boxes larger.'),
+        tick('photosFamily', 'Show photos in Family', 'Shows the selected person\'s main photo.'),
         choice('sideList', 'Names sidebar position', { right: 'Right', left: 'Left' }),
         choice('textSize', 'UI scale', (v) => v + '%', 'Also available as Zoom in the View menu.'),
       ],

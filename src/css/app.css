@@ -506,6 +506,7 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .pbox.sex-M { border-left-color: var(--male); }
 .pbox.sex-F { border-left-color: var(--female); }
 .pbox.root { background: var(--gold-soft); }
+.pbox.two-line { display: flex; flex-direction: column; justify-content: center; padding-top: 0; padding-bottom: 0; }
 .pbox.one-line { display: flex; align-items: center; gap: 7px; padding: 0 9px; font-size: .9em; }
 .pbox.one-line .n { flex: 0 1 auto; min-width: 0; }
 .pbox.one-line .y { flex: none; }
@@ -516,6 +517,12 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .pbox.tiny .tagpill { font-size: 1em; padding: 0 4px; }
 .pbox .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pbox .y { font-size: .82em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ped-photo { display: none; } /* until it has loaded */
+:is(.photo-under, .photo-left) > .ped-photo { display: block; position: absolute; left: 6px; border-radius: 50%; object-fit: cover; }
+.photo-under > .ped-photo { top: 25px; }
+.photo-under > .y { margin-left: 39px; }
+.photo-left > .ped-photo { left: 4px; top: calc(50% - 12px); }
+.pbox.photo-left { padding-left: 33px; }
 .pbox.blank { border-style: dashed; border-left-width: 1px; color: var(--muted); background: transparent; display: flex; align-items: center; font-size: .88em; }
 .ped-card {
   position: fixed; z-index: 20; pointer-events: none; width: max-content; max-width: calc(100vw - 12px);
