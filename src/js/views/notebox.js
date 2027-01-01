@@ -45,9 +45,16 @@
     const buttons = BUTTONS.map(([cmd, label, title, tag]) => h('button.note-btn.' + tag, { type: 'button', title, 'aria-label': title.replace(/ \(.*/, ''), 'aria-pressed': 'false', tabindex: '-1', 'data-cmd': cmd,
       onmousedown: (e) => e.preventDefault(), // the cursor stays in the note
       onclick: () => run(cmd) }, label));
-    const el = h('div.note-box', h('div.note-tools', { role: 'toolbar', 'aria-label': 'Formatting' }, buttons), area);
+    const wipe = h('button.note-btn.note-x', { type: 'button', title: 'Clear', 'aria-label': 'Clear', tabindex: '-1', onmousedown: (e) => e.preventDefault(), onclick: () => {
+      area.focus();
+      getSelection().selectAllChildren(area);
+      command('delete'); // (Ctrl+Z brings it back)
+      if (area.querySelector('li')) command('delete'); // the last item of a list takes another
+      read(); state();
+    } }, '×');
+    const el = h('div.note-box', h('div.note-tools', { role: 'toolbar', 'aria-label': 'Formatting' }, buttons, wipe), area);
     const show = () => { area.innerHTML = R.toEditor(now); blank(); }; // (made by richtext.js: only its own few tags, and text)
-    const blank = () => area.classList.toggle('blank', !area.textContent && !area.querySelector('li'));
+    const blank = () => { wipe.hidden = area.classList.toggle('blank', !area.textContent && !area.querySelector('li')); };
     const read = () => { now = R.fromHtml(area.innerHTML, true); blank(); if (opts.oninput) opts.oninput(); };
     /** Which buttons are pressed in, where the cursor is */
     const state = () => { const here = area.contains(document.activeElement) || area === document.activeElement; for (const b of buttons) b.setAttribute('aria-pressed', String(here && document.queryCommandState(b.dataset.cmd))); };

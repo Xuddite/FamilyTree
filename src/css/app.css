@@ -380,7 +380,7 @@ table.grid .mark { color: var(--muted); font-size: .85em; }
 /* ---------- name list ---------- */
 .nl-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
 .nl-filters input[type=text], .nl-filters input[type=number], .nl-filters select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
-.nl-filters input.yr { width: 5.5em; }
+.nl-filters input.yr { width: 6.5em; }
 .nl-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: auto; flex: 0 1 auto; min-height: 180px; }
 #main.snug { padding: 8px 12px 6px; }
 #main.fill { display: flex; flex-direction: column; padding-bottom: 14px; }
@@ -731,7 +731,7 @@ table.grid.merge .src-option { padding: 0 0 3px; cursor: pointer; }
 .prob-top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .prob-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; border-bottom: 1px solid var(--line-soft); }
 .prob-limits { display: flex; align-items: center; gap: 6px; flex: none; color: var(--muted); }
-.prob-limits .f { width: 4.6em; color: var(--ink); }
+.prob-limits .f { width: 6em; color: var(--ink); }
 
 /* ---------- reports ---------- */
 .dialog.rep-dialog { width: min(1240px, 100%); height: 90vh; }
@@ -790,12 +790,22 @@ table.grid.merge .src-option { padding: 0 0 3px; cursor: pointer; }
 .living-why { font-size: .88em; }
 .f { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); min-width: 0; }
 .f:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+/* The X in the corner of every box to type in, which deletes its text (see ui.js). !important: the boxes set their own padding and background */
+input:is(:not([type]), [type=text], [type=search], [type=number]), textarea { padding-right: 24px !important; }
+input[type=search]::-webkit-search-cancel-button { display: none; } /* the browser's own */
+:is(input:is(:not([type]), [type=text], [type=search], [type=number]), textarea):read-write:not(:placeholder-shown):is(:hover, :focus) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Cpath d='M1 1l8 8M9 1l-8 8' stroke='%23555' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important; background-position: right 7px var(--x-top, center) !important;
+}
+textarea { --x-top: top 8px; }
+.on-x { cursor: pointer; }
 .f.bad { border-color: var(--warn); background: var(--warn-soft); }
 textarea.f { width: 100%; min-height: 70px; resize: vertical; line-height: 1.4; }
 table.edit { width: 100%; border-collapse: collapse; }
 table.edit th { text-align: left; font-size: .8em; color: var(--muted); font-weight: 500; padding: 0 4px 3px; }
 table.edit td { padding: 2px 4px; vertical-align: top; }
 table.edit td .f { width: 100%; }
+table.edit td .f:placeholder-shown { padding-right: 8px !important; } /* room for the example in the small ones */
 table.edit .hint { font-size: .78em; color: var(--muted); padding: 1px 2px 0; min-height: 1em; }
 table.edit .hint.bad { color: var(--warn); }
 .src-row .hint { font-size: .88em; color: var(--muted); min-height: 1.2em; }
@@ -807,6 +817,7 @@ table.edit tr.note-row td { padding: 0 4px 8px; }
 .note-box:focus-within { border-color: var(--accent); }
 .note-tools { display: flex; gap: 2px; padding: 2px 4px; border-bottom: 1px solid var(--line-soft); }
 .note-btn { min-width: 26px; height: 22px; padding: 0 5px; border: 0; border-radius: 4px; background: none; cursor: pointer; line-height: 1; }
+.note-btn.note-x { margin-left: auto; font-size: 1.15em; } .note-btn[hidden] { display: none; }
 .note-btn.b { font-weight: 700; } .note-btn.i { font-style: italic; }
 .note-btn:hover, .note-btn[aria-pressed=true] { background: var(--line-soft); }
 .note-btn[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--accent); }

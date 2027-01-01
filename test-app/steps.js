@@ -567,6 +567,101 @@ module.exports = {
     assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), tree);
   },
 
+  async 'every text box has an X that deletes its text'(t) {
+    await ready(t);
+    t.win.setContentSize(1280, 800);
+    await t.until(`innerWidth === 1280`);
+    t.win.webContents.debugger.attach(); // a hidden window never has the focus: this one acts as if it does
+    await t.win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+    const BOX = 'input:not([type]), input[type=text], input[type=search], input[type=number], textarea';
+    /** Click where the X is, as a person would */
+    const clickX = async (el) => {
+      const at = await t.js(`{ const b = ${el}; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); ({ x: Math.round(r.right - 12), y: Math.round(b.tagName === 'TEXTAREA' ? r.top + 13 : r.top + r.height / 2) }) }`);
+      t.win.webContents.sendInputEvent({ type: 'mouseMove', ...at });
+      for (const type of ['mouseDown', 'mouseUp']) t.win.webContents.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 });
+      await t.wait(60);
+    };
+    /** Fill each box on the screen and clear it with its X */
+    const all = async (where, atLeast, pause) => {
+      const list = `[...document.querySelectorAll('${where}')].flatMap(x => [...x.querySelectorAll('${BOX}')]).filter(x => x.offsetWidth && !x.disabled && !x.readOnly)`, n = await t.js(list + '.length');
+      assert.ok(n >= atLeast, where + ': ' + n + ' boxes');
+      for (let i = 0; i < n; i++) {
+        if (pause) await t.wait(pause); // the Name List makes its boxes again after a change
+        await t.js(`window.boxes = ${list}; 0`);
+        const b = `window.boxes[${i}]`, what = where + ' ' + await t.js(b + '.outerHTML');
+        const look = `getComputedStyle(${b}).backgroundImage !== 'none'`;
+        await t.js(`${b}.focus(); ${b}.value = ''; 0`);
+        assert.strictEqual(await t.js(look), false, 'no X when empty: ' + what);
+        await t.js(`${b}.value = '12'; 0`);
+        assert.strictEqual(await t.js(look), true, 'an X: ' + what);
+        await clickX(b);
+        assert.deepStrictEqual(await t.js(`[${b}.value, document.activeElement === ${b}]`), ['', true], what);
+      }
+    };
+
+    // The Name List: the list follows
+    await t.js(`FT.app.setView('namelist'); 0`);
+    const count = `document.querySelector('#main h1 .muted').textContent`, everyone = await t.js(count), name = `document.querySelector('[data-focus-key=nl-text]')`;
+    await t.type('[data-focus-key=nl-text]', 'har');
+    await t.until(`${count} !== ${JSON.stringify(everyone)}`);
+    await clickX(name);
+    await t.until(`${count} === ${JSON.stringify(everyone)}`);
+    // Clicking in the text itself only puts the cursor there
+    await t.type('[data-focus-key=nl-text]', 'har');
+    await clickAt(t, name);
+    assert.strictEqual(await t.js(name + '.value'), 'har');
+    // Ctrl+Z brings the text back
+    await t.js(`${name}.select(); document.execCommand('insertText', false, 'hart'); 0`);
+    await t.wait(400);
+    await clickX(name);
+    assert.strictEqual(await t.js(name + '.value'), '');
+    await t.js(`document.execCommand('undo'); 0`);
+    assert.strictEqual(await t.js(name + '.value'), 'hart');
+    await clickX(name);
+    await t.until(`${count} === ${JSON.stringify(everyone)}`);
+
+    await all('#main .nl-filters', 4, 500);
+    await editInline(t);
+    await all('#side', 1);
+    await all('#main', 12);
+    // Notes have one among their buttons
+    await t.click('Cancel');
+    await t.wait(200);
+    if ((await t.dialogs()).length) await t.click('Discard');
+    await t.js(`FT.app.editPerson('I1'); 0`);
+    await t.js(`[...document.querySelectorAll('.overlay .iconbtn')].find(b => b.title === 'Add a note').click(); window.note = document.activeElement; 0`);
+    const area = 'window.note', x = `${area}.closest('.note-box').querySelector('.note-x')`;
+    await t.js(`${area}.focus(); getSelection().selectAllChildren(${area}); document.execCommand('insertText', false, 'One'); document.execCommand('insertUnorderedList'); document.execCommand('insertParagraph'); document.execCommand('insertText', false, 'Two'); 0`);
+    assert.deepStrictEqual(await t.js(`[${area}.textContent.length, ${area}.querySelectorAll('li').length, ${x}.hidden]`), [6, 2, false]);
+    await clickAt(t, x);
+    assert.deepStrictEqual(await t.js(`[${area}.textContent, ${area}.querySelectorAll('li').length, ${x}.hidden, document.activeElement === ${area}]`), ['', 0, true, true]);
+    // In a large box it is in the corner, where it is clicked
+    await t.js(`{ const x = document.querySelector('.overlay textarea'); x.focus(); x.value = 'Tall'; 0 }`);
+    assert.strictEqual(await t.js(`getComputedStyle(document.querySelector('.overlay textarea')).backgroundPosition`), 'calc(100% - 7px) 8px');
+    await clickX(`document.querySelector('.overlay textarea')`);
+    assert.strictEqual(await t.js(`document.querySelector('.overlay textarea').value`), '');
+    await t.click('Cancel');
+    await t.wait(200);
+    if ((await t.dialogs()).length) await t.click('Discard');
+    await t.until(`!document.querySelector('.overlay')`);
+    for (const [cmd, n] of [['findEverywhere', 1], ['advancedSearch', 1]]) {
+      await t.js(`FT.app.command('${cmd}'); 0`);
+      await t.until(`document.querySelector('.overlay')`);
+      await all('.overlay', n);
+      await t.js(`document.querySelector('.overlay header .x').click(); 0`);
+      await t.until(`!document.querySelector('.overlay')`);
+    }
+    await t.js(`FT.app.command('problems'); 0`);
+    await t.until(`document.querySelector('.overlay')`);
+    await t.click('Options…');
+    // A box that can't be empty goes back to what it was, as when its text is deleted by hand
+    const limit = `document.querySelector('.prob-options [data-key=deathAge]')`, was = await t.js(limit + '.value');
+    await clickX(limit);
+    assert.strictEqual(await t.js(limit + '.value'), '');
+    await t.js(`document.activeElement.blur(); 0`);
+    assert.strictEqual(await t.js(limit + '.value'), was);
+  },
+
   async 'the Family view: one click shows details, two go there'(t) {
     await ready(t);
     await t.js(`FT.app.go('I159', 'family'); 0`);

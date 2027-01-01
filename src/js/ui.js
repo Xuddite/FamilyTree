@@ -37,6 +37,27 @@
   }
   function numberMark(p, hasId) { const n = numberText(p, hasId); return n ? h('span.num-after', n) : null; }
 
+  // ---------- the X in a text box ----------
+  /* Every box to type in has an X in its corner that deletes all its text, shown while the box has text and is pointed at or has the
+   * cursor. It is drawn by app.css as part of the box itself, so a box needs nothing of its own for it. */
+  const TEXT_BOX = 'input:not([type]), input[type=text], input[type=search], input[type=number], textarea', X_SIZE = 24;
+  /** The box whose X is at the mouse, if any */
+  function clearAt(e) {
+    const box = e.target;
+    if (!(box instanceof Element) || !box.matches(TEXT_BOX) || !box.matches(':read-write:not(:placeholder-shown)')) return null;
+    const r = box.getBoundingClientRect(), right = r.left + box.clientLeft + box.clientWidth; // (left of a scroll bar)
+    return e.clientX >= right - X_SIZE && e.clientX < right && (box.tagName !== 'TEXTAREA' || e.clientY < r.top + X_SIZE) ? box : null;
+  }
+  /** Delete the text as if it was done by hand: Ctrl+Z brings it back, and the box reports the change as usual */
+  function clearBox(box) {
+    box.focus();
+    box.select();
+    document.execCommand('delete');
+  }
+  document.addEventListener('mousemove', (e) => { if (e.target instanceof Element && e.target.matches(TEXT_BOX)) e.target.classList.toggle('on-x', !!clearAt(e)); });
+  document.addEventListener('mousedown', (e) => { if (e.button === 0 && clearAt(e)) e.preventDefault(); });
+  document.addEventListener('click', (e) => { const box = clearAt(e); if (box) { e.preventDefault(); clearBox(box); } });
+
   /** h('div.card.sex-M', {onclick}, child, 'text', [more]) */
   function h(sel, attrs, ...kids) {
     const m = /^([a-z0-9]+)?((?:[.#][\w-]+)*)$/i.exec(sel) || [];
@@ -54,6 +75,7 @@
         else el.setAttribute(k, v === true ? '' : v);
       }
     }
+    if (el.matches(TEXT_BOX) && !el.placeholder) el.placeholder = ' '; // so that app.css can tell when it is empty
     append(el, kids);
     return el;
   }

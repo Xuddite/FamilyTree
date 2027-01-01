@@ -11,6 +11,9 @@
 - In Pedigree, places that are too long for their box now end with a whole name, such as "Elmsworth, Northshire", instead of being cut off in the middle of a word. Point at a person to see the full place.
 - Fixed: the bottom of the dates was cut off in Pedigree's smaller boxes.
 
+### Text boxes
+- Every text box now has an X in its corner that deletes all the text in it. Before, only the search boxes had one. It appears when you point at a box with text in it or type in it, and `Ctrl+Z` brings the text back.
+
 ### Several trees at once
 - New: open up to four trees at the same time, each in its own tab. File > Open now adds a tab instead of replacing the tree you have open. With one tree open, no tabs are shown.
 - Trees with the same title show their file names instead, so you can tell them apart.

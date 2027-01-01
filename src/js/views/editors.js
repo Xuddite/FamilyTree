@@ -304,7 +304,7 @@
     const nick = h('input.f', { type: 'text', value: (src.nicks || []).join(', '), placeholder: 'e.g. Tom, Tommy' });
     const title = h('input.f', { type: 'text', value: src.title || '', placeholder: 'e.g. Duke of York' });
     const refn = h('input.f', { type: 'text', value: src.refn || '', style: { width: '9em' } });
-    const fsid = h('input.f', { type: 'text', value: src.fsid || '', placeholder: 'e.g. LRPW-WQQ', style: { width: '9em' } });
+    const fsid = h('input.f', { type: 'text', value: src.fsid || '', placeholder: 'e.g. LRPW-WQQ', style: { width: '10.5em' } });
     const tags = h('input.f', { type: 'text', value: (src.tags || []).join(', '), placeholder: 'e.g. Emigrants, To research', style: { flex: '1', minWidth: '12em' } });
     const descr = h('textarea.f', { spellcheck: 'true', rows: 2, placeholder: 'Height, hair and eye colour, distinguishing marks…' }, src.description || '');
     const never = h('input', { type: 'checkbox', checked: !!src.neverMarried });
