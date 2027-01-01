@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Map
+- The Map view opens faster the first time. Places are now looked up in the background after the program starts.
+
 ## 2.3.0 (2027-01-01)
 
 ### Adding people

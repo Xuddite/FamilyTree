@@ -329,14 +329,35 @@
 
   // ---------- what the place list has ----------
   const found = new Map(); // place: what the finder said (see find in places.js), or null if it can't be asked
+  const asking = new Map(); // place: the question it is in now, so that it isn't asked twice
   /** Look up places that weren't yet, a few at a time. got() is called after each few, and stops it by returning false. */
   async function lookUp(places, got) {
-    const todo = places.filter(p => !found.has(p));
-    for (let i = 0; i < todo.length; i += 10) {
-      const some = todo.slice(i, i + 10), answers = await Storage.findPlaces(some);
-      some.forEach((p, j) => found.set(p, answers[j]));
+    for (let some; (some = places.filter(p => !found.has(p)).slice(0, 10)).length;) {
+      const asked = some.find(p => asking.has(p));
+      if (asked !== undefined) await asking.get(asked);
+      else {
+        const job = Storage.findPlaces(some).then(answers => some.forEach((p, j) => found.set(p, answers[j]))).finally(() => some.forEach(p => asking.delete(p)));
+        for (const p of some) asking.set(p, job);
+        await job;
+      }
       if (got() === false) return;
     }
+  }
+
+  let preparing = false;
+  /** Read the map and look up the places of the open trees when the window has nothing else to do, so that the Map view doesn't have to wait
+   * for them: opening the lists of large countries takes seconds. If it fails, the Map view tries again, and says so. */
+  function prepare() {
+    if (preparing || !Storage.isNative) return;
+    preparing = true;
+    const { Trees } = FT;
+    const todo = () => [...new Set([Trees.active, ...Trees.list].filter(Boolean).flatMap(d => { const t = Trees.of(d).tree; return t ? [...t.placePositions()].filter(([p, x]) => !x.at.length && !found.has(p)).map(x => x[0]) : []; }))];
+    requestIdleCallback(async () => {
+      try {
+        await load();
+        for (let places; (places = todo()).length;) await lookUp(places, () => true); // again, if another tree was opened meanwhile
+      } catch (e) { console.error('Could not prepare the map:', e); } finally { preparing = false; }
+    }, { timeout: 2000 });
   }
 
   const KINDS = { s: 'city, town or village', x: 'part of a town', h: 'former settlement', n: 'country', 1: 'province or state', 2: 'county', d: 'district', o: 'former district', i: 'island', r: 'region', l: 'locality', f: 'farm', m: 'mine', c: 'church or cemetery' };
@@ -419,5 +440,5 @@
     };
   }
 
-  FT.PlaceMap = { create, panel, lookUp, status, found: (place) => found.get(place) };
+  FT.PlaceMap = { create, panel, lookUp, prepare, status, found: (place) => found.get(place) };
 })(window);

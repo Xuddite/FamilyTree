@@ -60,6 +60,7 @@
       Trees.starting = false;
       Trees.note();
       if (!this.tree) this.render();
+      FT.PlaceMap.prepare();
       if (problem) confirm('Your settings', problem, 'OK');
     },
 
@@ -408,6 +409,7 @@
       const start = last || (tree.meta.homePerson && tree.person(tree.meta.homePerson) ? tree.meta.homePerson : tree.personIds()[0]);
       this.current = null;
       if (start) this.go(start); else this.render();
+      if (!Trees.starting) FT.PlaceMap.prepare(); // at the start, once they are all open
     },
 
     /** The strip in the open tree's own colour (File > Settings > General) */

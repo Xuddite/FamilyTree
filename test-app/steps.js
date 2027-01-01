@@ -1290,6 +1290,29 @@ module.exports = {
     assert.deepStrictEqual(await press('text.axis'), [true, false]);
   },
 
+  async 'the places are looked up before the map is opened'(t) {
+    await ready(t);
+    const all = (places) => `${JSON.stringify(places)}.every(p => FT.PlaceMap.found(p))`;
+    await t.until(`[...FT.app.tree.placePositions()].every(([p, x]) => x.at.length || FT.PlaceMap.found(p))`);
+    assert.strictEqual(await t.js(`document.querySelectorAll('.place-map').length`), 0);
+    await t.click('⌖Map');
+    assert.match(await t.js(`document.querySelector('.tree-head').textContent`), /on the map/); // at once, with nothing left to look up
+
+    // Another tree opened later too. Places with a saved position aren't looked up
+    await t.js(`FT.app.view = 'family'; FT.app.load('0 HEAD\\n1 GEDC\\n2 VERS 7.0\\n0 @I1@ INDI\\n1 NAME Ann /Example/\\n1 BIRT\\n2 PLAC Hallstatt, Austria\\n1 DEAT\\n2 PLAC Ushuaia, Argentina\\n3 MAP\\n4 LATI S54.8\\n4 LONG W68.3\\n0 TRLR\\n', null); 0`);
+    await t.until(all(['Hallstatt, Austria']));
+    assert.strictEqual(await t.js(`FT.PlaceMap.found('Ushuaia, Argentina') === undefined`), true);
+
+    // Asked for twice at the same time, each place is only looked up once
+    assert.deepStrictEqual(await t.js(`(async () => {
+      const { Storage, PlaceMap } = FT, was = Storage.findPlaces, asked = [];
+      Storage.findPlaces = (names) => { asked.push(...names); return was(names); };
+      await Promise.all([PlaceMap.lookUp(['Vienna, Austria', 'Graz, Austria'], () => true), PlaceMap.lookUp(['Graz, Austria', 'Linz, Austria'], () => true)]);
+      Storage.findPlaces = was;
+      return asked;
+    })()`), ['Vienna, Austria', 'Graz, Austria', 'Linz, Austria']);
+  },
+
   async 'the map of everyone and of one life'(t) {
     await ready(t);
     const place = 'Elmsworth, Northshire, Fictland', item = (p) => `[...document.querySelectorAll('.map-side .item')].find(x => x.dataset.key.endsWith(':${p}'))`, side = `document.querySelector('.map-side').textContent`;
