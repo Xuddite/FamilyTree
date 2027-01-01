@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.0 (2027-01-01)
 
 ### Adding people
 - New: if someone you add looks like a person already in your tree, they are shown before anything is added. Go to that person, use them as the relative instead of adding a new one, keep editing, or add the new person anyway. The check compares names, dates, places and family. You can turn it off in File > Settings.
