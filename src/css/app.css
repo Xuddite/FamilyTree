@@ -477,6 +477,29 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .tree-foot .tree-zoom { position: static; flex: none; flex-direction: row; }
 .tree-foot .tree-zoom .btn { width: 30px; height: 28px; }
 .tree-sign { display: inline-flex; }
+/* With little height, such as in a small window with large text, the filters and the key are behind a button each, so that the map or
+ * chart keeps its room. data-open on .tree says which of them is open (see folds in common.js). */
+.tree-fold, .tree-folds { display: none; }
+@media screen {
+  .tree { position: relative; container: tree / size; }
+  @container tree (max-height: 380px) {
+    .tree-head { flex-wrap: nowrap; padding: 4px 10px; gap: 8px; }
+    .tree-head h1 { font-size: 1.1em; }
+    .tree-head > .muted { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tree-head .tools { flex: none; flex-wrap: nowrap; }
+    .tree-head .tree-word { display: none; }
+    .tree-fold { display: inline-block; }
+    .tree-folds { display: flex; gap: 6px; margin-left: auto; flex: none; }
+    .tree-folds + .tools { margin-left: 0; }
+    .tree-head:has(~ .tree-foot) { padding-right: 154px; } /* its zoom buttons go beside the heading */
+    .tree-foot { position: absolute; top: 4px; right: 10px; padding: 0; border: 0; background: none; }
+    .tree .tree-pop { display: none; }
+    .tree[data-open=options] .tree-pop.options, .tree[data-open=key] .tree-pop.key { display: flex; flex-wrap: wrap; position: absolute; z-index: 5; right: 8px; max-width: calc(100% - 16px); padding: 8px 12px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 3px 12px rgba(0,0,0,.2); }
+    .tree[data-open=options] .tree-pop.options { top: 42px; }
+    .tree[data-open=key] .tree-pop.key { bottom: 8px; }
+    .tree[data-open=key] .tree-foot .tree-pop.key { top: 38px; right: -2px; bottom: auto; width: max-content; max-width: calc(100cqw - 16px); }
+  }
+}
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* ---------- map ---------- */
@@ -496,8 +519,9 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .map-side .find-list .item .sub { flex: none; }
 .map-side .find-list .item:has(.map-n) { justify-content: flex-start; gap: 9px; }
 .map-ev { min-width: 0; }
-.map-unsure { margin-right: 10px; }
-.map-filters { flex: none; margin: 0; padding: 0 14px 8px; }
+.map-do { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.map-options { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 0 14px 8px; }
+.map-filters { margin: 0; }
 .map-n, .map-sign { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: var(--panel); font-size: .8em; font-weight: 600; }
 .map-n.off { background: var(--unk-soft); color: var(--muted); }
 .map-sign { min-width: 14px; height: 14px; }
@@ -649,7 +673,30 @@ table.grid.merge .src-option { padding: 0 0 3px; cursor: pointer; }
 .place-rename { display: flex; gap: 8px; }
 .place-rename .f { flex: 1; min-width: 0; }
 .place-rename .btn { flex: none; }
-.place-map { position: relative; height: 250px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.place-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.place-top h3 { margin: 2px 0 0; font-size: 1.15em; overflow-wrap: anywhere; min-width: 0; }
+.place-nav { flex: none; display: flex; align-items: center; gap: 8px; }
+.place-top + .place-panel .tidy-head { display: none; } /* right under its name, it needs no heading */
+.place-pick { display: flex; flex-wrap: wrap; gap: 6px 14px; flex: none; }
+.place-pick label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.place-pick select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); min-width: 0; max-width: 17em; }
+@media (max-height: 520px) { /* a small window with large text: each side scrolls as a whole, and the map fits */
+  .overlay:has(> .places-dialog) { padding: 0; }
+  .dialog.places-dialog { height: 100vh; max-height: 100vh; border-radius: 0; }
+  .dialog.places-dialog > header { padding-top: 4px; padding-bottom: 4px; }
+  .dialog.places-dialog > footer { padding-top: 4px; padding-bottom: 4px; }
+  .dialog.places-dialog .body { overflow: hidden; padding-top: 8px; padding-bottom: 4px; }
+  .places-dialog .src-listing { overflow: auto; }
+  .places-dialog .src-listing > * { flex: none; }
+  .places-dialog .src-listing .nl-wrap { overflow: visible; }
+  .places-dialog .place-all { flex-wrap: wrap; }
+}
+.place-did:empty { display: none; }
+.place-did .tidy-done { margin: 0; }
+.place-count { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.place-count progress { width: 90px; accent-color: var(--ok); }
+.places-dialog td.saved { color: var(--ok); font-weight: 600; }
+.place-map { position: relative; height: clamp(190px, 42vh, 480px); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .place-map[hidden] { display: none; }
 .place-map .tree-zoom { left: 8px; top: 8px; }
 .place-map .tree-zoom .btn { width: 28px; height: 28px; }
@@ -663,7 +710,7 @@ table.grid.merge .src-option { padding: 0 0 3px; cursor: pointer; }
 .place-hand label { flex: none; }
 .place-hand .f { flex: 1; min-width: 0; }
 .place-wrong { color: var(--warn); font-size: .9em; }
-.place-do { display: flex; gap: 8px; margin: 10px 0; }
+.place-do { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; padding: 6px 0; position: sticky; bottom: 0; background: var(--panel); z-index: 1; } /* always in view: it is what this is for */
 
 .place-county:not(:empty) { margin-bottom: 8px; color: var(--warn); }
 .place-county .tidy-alike { color: var(--ink); }

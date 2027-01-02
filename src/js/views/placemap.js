@@ -1,10 +1,13 @@
-/* views/placemap.js — the outline map, and the part of Tools > Places that says where a place is: the position saved in the tree,
+/* views/placemap.js — the map, and the part of Tools > Places that says where a place is: the position saved in the tree,
  * what the place list has for it, and setting it by hand. Everything comes with the program, so nothing is looked up online. */
 (function (root) {
   'use strict';
   const FT = root.FT;
   const { h, clear } = FT.UI;
   const { Position, Storage } = FT;
+  /** The first part of a place, which is what to call it on the map */
+  const short = (place) => place.split(',').map(x => x.trim()).find(Boolean) || place;
+  const CREDIT = '© OpenStreetMap contributors';
   const plural = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
 
   const RAD = Math.PI / 180, AROUND = 40075; // km around the world
@@ -45,8 +48,33 @@
     }).catch((e) => { loading = null; throw e; });
   }
 
+  // From close by, the map is drawn from blocks with an accurate coast, lakes, borders and main roads, read as they come into view
+  const CLOSE = 12, MOST = 150; // degrees of longitude in view; blocks to remember
+  const blocks = new Map(), awaited = new Map(); // number: the block, null if it is only sea, or false if it can't be read; and who is waiting for it
+  /** The blocks for a part of the world: [{ x, y, b }], with b undefined until it has been read. then() is called when more of them are. */
+  function inView([x0, y0, x1, y1], then) {
+    const n = FT.MapFile.BLOCKS, at = (v) => Math.max(0, Math.min(n - 1, Math.floor(v * n))), out = [], ask = [];
+    for (let y = at(y0); y <= at(y1); y++) for (let x = at(x0); x <= at(x1); x++) {
+      const id = y * n + x, b = blocks.get(id);
+      out.push({ x, y, b });
+      if (b !== undefined) { blocks.delete(id); blocks.set(id, b); } // used last, so forgotten last
+      else if (awaited.has(id)) awaited.get(id).add(then);
+      else { awaited.set(id, new Set([then])); ask.push(id); }
+    }
+    if (ask.length) {
+      const done = (read) => {
+        const tell = new Set();
+        ask.forEach((id, i) => { blocks.set(id, read(i)); awaited.get(id).forEach(f => tell.add(f)); awaited.delete(id); });
+        for (const id of blocks.keys()) { if (blocks.size <= MOST) break; blocks.delete(id); }
+        tell.forEach(f => f());
+      };
+      Storage.mapBlocks(ask).then(got => { const read = got.map((b, i) => b && FT.MapFile.block(b, ask[i])); done(i => read[i]); }).catch(e => { console.error(e); done(() => false); });
+    }
+    return out;
+  }
+
   /** A map to look at and click on. One of two kinds:
-   * - to set a position: onPick(position, id) is a click, or Enter for the middle; id if it was on a pin. pins(list) are { id, lat, lon, kind: 'on' (chosen) | 'saved' | 'other' }.
+   * - to set a position: onPick(position, id) is a click, or Enter for the middle; id if it was on a pin. pins(list) are { id, lat, lon, name, kind: 'on' (chosen) | 'saved' | 'other' | 'town' (an ordinary place, not a pin) }.
    * - to show things: over(pen, colours) draws them on top, with at(point) for where they are. onClick(x, y), onHover(x, y) (null when the mouse leaves) and onFit()
    *   are up to the caller. boxes() gives the parts of the canvas it uses, to keep names away from them. label says what it is, for a screen reader. */
   function create({ onPick, label, over, onClick, onHover, onFit, boxes }) {
@@ -97,7 +125,7 @@
     const colors = () => {
       const page = document.documentElement, key = page.dataset.theme + '|' + page.dataset.contrast;
       if (M.colors && M.colors.key === key) return M.colors;
-      const x = h('i'), c = { key, water: '#d3e2ea', edge: '#7d9aa8' };
+      const x = h('i'), c = { key, water: '#d3e2ea', edge: '#7d9aa8', roads: ['#dcb9a2', '#e6d0b0', '#ebe0cb'] }; // (roads are pale: they help to find the way, but most events are older than they are)
       document.body.append(x);
       for (const n of ['panel', 'ink', 'muted', 'line', 'link-line', 'accent', 'warn', 'gold']) { x.style.color = 'var(--' + n + ')'; c[n] = getComputedStyle(x).color; }
       x.remove();
@@ -121,6 +149,7 @@
       pen.setTransform(dpr, 0, 0, dpr, 0, 0);
       pen.fillStyle = c.water;
       pen.fillRect(0, 0, M.w, M.h);
+      const near = M.map && wide < CLOSE ? inView(v, draw) : [];
       if (M.map) {
         const { countries, provinces, lakes, rivers } = M.map;
         const fill = (layer, color) => {
@@ -140,12 +169,15 @@
           pen.strokeStyle = color; pen.lineWidth = width; pen.lineJoin = 'round';
           pen.stroke();
         };
-        fill(countries, c.panel);
-        if (wide < 40) stroke(provinces, c.line, 1);
-        if (wide < 30) stroke(rivers, c.edge, 0.7);
-        if (wide < 90) fill(lakes, c.water);
-        stroke(countries, c['link-line'], 1.2);
-        names(c, v, wide);
+        if (!near.length || near.some(n => !n.b && n.b !== null)) { // in outline, until all of it has been read
+          fill(countries, c.panel);
+          if (wide < 40) stroke(provinces, c.line, 1);
+          if (wide < 30) stroke(rivers, c.edge, 0.7);
+          if (wide < 90) fill(lakes, c.water);
+          stroke(countries, c['link-line'], 1.2);
+        }
+        for (const n of near) if (n.b || n.b === null) paintBlock(n, c, v, wide);
+        names(c, v, wide, near);
       }
       if (over) over(pen, c); else pins(c);
       scale(c);
@@ -153,6 +185,29 @@
         pen.strokeStyle = c.ink; pen.lineWidth = 1;
         pen.beginPath(); pen.moveTo(M.w / 2 - 8, M.h / 2); pen.lineTo(M.w / 2 + 8, M.h / 2); pen.moveTo(M.w / 2, M.h / 2 - 8); pen.lineTo(M.w / 2, M.h / 2 + 8); pen.stroke();
       }
+    };
+    /** One block of the detailed map, over the outline map */
+    const paintBlock = ({ x, y, b }, c, v, wide) => {
+      const n = FT.MapFile.BLOCKS, left = Math.round(sx(x / n)), top = Math.round(sy(y / n)), w = Math.round(sx((x + 1) / n)) - left, high = Math.round(sy((y + 1) / n)) - top;
+      pen.save();
+      pen.beginPath(); pen.rect(left, top, w, high); pen.clip();
+      pen.fillStyle = c.water; pen.fillRect(left, top, w, high);
+      const path = (list, closed) => { pen.beginPath(); for (const l of list) if (meets(l.box, v)) { trace(l.at, false, false); if (closed) pen.closePath(); } };
+      const line = (list, color, width, dash) => { path(list); pen.strokeStyle = color; pen.lineWidth = width; pen.setLineDash(dash || []); pen.stroke(); };
+      if (b) {
+        const thick = wide < 0.6 ? 1.8 : wide < 2 ? 1.3 : 1;
+        pen.lineJoin = 'round';
+        path(b.land, true); pen.fillStyle = c.panel; pen.fill();
+        pen.strokeStyle = c.edge; pen.lineWidth = 1; pen.stroke();
+        path(b.water, true); pen.fillStyle = c.water; pen.fill();
+        if (wide < 2) line(b.roads[2], c.roads[2], thick);
+        if (wide < 5) line(b.roads[1], c.roads[1], 1.1 * thick);
+        if (wide < 8) line(b.roads[0], c.roads[0], 1.4 * thick);
+        if (wide < 5) line(b.borders[2], c['link-line'], 1.1, [2, 3]);
+        line(b.borders[1], c['link-line'], 1.3, [6, 3]);
+        line(b.borders[0], c.muted, 1.6, [8, 3, 2, 3]);
+      }
+      pen.restore();
     };
     /** Where else a name this wide fits inside a country, on the part of it in view: [[x, y]], the nearest to (x0, y0) first */
     const elsewhere = (s, v, w, x0, y0) => {
@@ -185,10 +240,24 @@
       const far = ([x, y]) => Math.abs(x - x0) + 2 * Math.abs(y - y0);
       return out.sort((a, b) => far(a) - far(b));
     };
-    const names = (c, v, wide) => {
-      const taken = boxes ? boxes() : M.pins.map(p => [sx(px(p.lon)) - 8, sy(py(p.lat)) - 22, sx(px(p.lon)) + 8, sy(py(p.lat)) + 4]);
+    /** The name of the chosen pin, in bold beside it. It is always there if the pin is in view, also where it covers something else. */
+    const nameChosen = (c, taken) => {
+      const p = M.pins.find(p => p.kind === 'on' && p.name), px0 = p && sx(px(p.lon)), py0 = p && sy(py(p.lat)) - 10;
+      if (!p || px0 < 0 || px0 > M.w || py0 < 0 || py0 > M.h) return;
+      pen.font = '700 13.5px "Segoe UI", sans-serif';
+      let text = p.name;
+      while (text.length > 4 && pen.measureText(text).width > Math.min(240, M.w - 20)) text = text.replace(/.…?$/, '…');
+      const w = pen.measureText(text).width, ways = [[px0 + 12, py0], [px0 - 12 - w, py0], [px0 - w / 2, py0 - 19], [px0 - w / 2, py0 + 19]].map(([x, y]) => ({ x, y, box: [x - 2, y - 9, x + w + 2, y + 9] }));
+      const inside = ways.filter(({ box: b }) => b[0] >= 2 && b[2] <= M.w - 2 && b[1] >= 2 && b[3] <= M.h - 2), way = inside.find(({ box }) => !taken.some(o => meets(o, box))) || inside[0] || ways[0];
+      taken.push(way.box);
+      pen.strokeStyle = c.panel; pen.lineWidth = 4; pen.lineJoin = 'round'; pen.strokeText(text, way.x, way.y);
+      pen.fillStyle = c.ink; pen.fillText(text, way.x, way.y);
+    };
+    const names = (c, v, wide, near) => {
+      const taken = boxes ? boxes() : M.pins.filter(p => p.kind !== 'town').map(p => [sx(px(p.lon)) - 8, sy(py(p.lat)) - 22, sx(px(p.lon)) + 8, sy(py(p.lat)) + 4]);
       const marks = taken.length;
       taken.push([0, M.h - 26, 110, M.h]); // the scale
+      if (near.length) taken.push([M.w - 160, M.h - 16, M.w, M.h]); // who made the detailed map
       /** true if there was room for it */
       const put = (text, x, y, font, color, dot) => {
         pen.font = font;
@@ -201,6 +270,17 @@
         return true;
       };
       pen.textBaseline = 'middle'; pen.textAlign = 'left';
+      if (!over) nameChosen(c, taken);
+      // The town that was found, when the chosen pin is somewhere else: always there, with its name on a side that is free
+      const found = M.pins.filter(p => p.kind === 'town');
+      for (const p of found) {
+        const x = sx(px(p.lon)), y = sy(py(p.lat)), font = '600 12px "Segoe UI", sans-serif';
+        pen.font = font;
+        const w = pen.measureText(p.name).width;
+        pen.beginPath(); pen.arc(x, y, 3, 0, 7); pen.fillStyle = c.ink; pen.fill(); pen.strokeStyle = c.panel; pen.lineWidth = 1.5; pen.stroke();
+        taken.push([x - 4, y - 4, x + 4, y + 4]); // no other name over it
+        [[x + 6 + w / 2, y], [x - 6 - w / 2, y], [x, y + 13], [x, y - 13]].some(([x, y]) => put(p.name, x, y, font, c.ink));
+      }
       const shapes = (layer, font, color) => { for (const s of layer.shapes) if (s.name && s.boxes.some(b => meets(b, v))) put(s.name, sx(px(s.at[0])), sy(py(s.at[1])), font, color); };
       if (wide > 5) for (const s of M.map.countries.shapes) {
         if (!s.name || !s.boxes.some(b => meets(b, v))) continue;
@@ -213,11 +293,37 @@
         if (taken.slice(0, marks).some(o => meets(o, [x - w / 2, y - 7, x + w / 2, y + 7]))) [-18, 18, -34, 34, -50, 50].some(by => s.boxes.some(b => sy(b[1]) < y + by && sy(b[3]) > y + by && sx(b[0]) < x && sx(b[2]) > x) && to(Math.max(w / 2 + 3, Math.min(M.w - w / 2 - 3, x)), y + by));
       }
       if (wide < 14) shapes(M.map.provinces, 'italic 12px "Segoe UI", sans-serif', c.muted);
-      if (wide < 60) for (const [name, lat, lon] of M.towns.slice(0, wide > 20 ? 15 : 60)) put(name, sx(px(lon)), sy(py(lat)), '11.5px "Segoe UI", sans-serif', c.ink, true);
+      const towns = (list) => { for (const [name, lat, lon] of list) if (!found.some(p => p.name === name && km(p, { lat, lon }) < 3)) put(name, sx(px(lon)), sy(py(lat)), '11.5px "Segoe UI", sans-serif', c.ink, true); };
+      if (wide < 60) towns(M.towns.slice(0, wide > 20 ? 15 : 60));
+      if (!near.length) return;
+      roadNumbers(c, v, wide, near, taken); // where the names of places leave room
+      pen.font = '10.5px "Segoe UI", sans-serif'; pen.textAlign = 'right';
+      pen.strokeStyle = c.panel; pen.lineWidth = 3; pen.strokeText(CREDIT, M.w - 5, M.h - 8);
+      pen.fillStyle = c.muted; pen.fillText(CREDIT, M.w - 5, M.h - 8);
+    };
+    /** The numbers of the main roads, each once in a while along the road */
+    const roadNumbers = (c, v, wide, near, taken) => {
+      const placed = new Map();
+      pen.font = '9.5px "Segoe UI", sans-serif'; pen.textAlign = 'center';
+      for (const kind of wide < 1.3 ? [0, 1, 2] : wide < 4 ? [0] : []) for (const { b } of near) for (const l of b ? b.roads[kind] : []) {
+        const text = l.ref.split(';')[0].trim();
+        if (!text || text.length > 8 || !meets(l.box, v) || Math.max(l.box[2] - l.box[0], l.box[3] - l.box[1]) * M.k < 40) continue;
+        const w = pen.measureText(text).width / 2 + 4, others = placed.get(text) || [], n = l.at.length / 2;
+        for (const part of [0.5, 0.25, 0.75]) {
+          const i = Math.floor(n * part) * 2, x = sx(l.at[i]), y = sy(l.at[i + 1]), box = [x - w, y - 7, x + w, y + 7];
+          if (box[0] < 2 || box[2] > M.w - 2 || box[1] < 2 || box[3] > M.h - 2 || others.some(o => Math.hypot(o[0] - x, o[1] - y) < 170) || taken.some(o => meets(o, box))) continue;
+          taken.push(box); placed.set(text, others.concat([[x, y]]));
+          pen.beginPath(); pen.roundRect(x - w, y - 6.5, 2 * w, 13, 3);
+          pen.fillStyle = c.panel; pen.fill(); pen.strokeStyle = c.roads[kind]; pen.lineWidth = 1; pen.stroke();
+          pen.fillStyle = c.muted; pen.fillText(text, x, y + 0.5);
+          break;
+        }
+      }
+      pen.textAlign = 'left';
     };
     const pins = (c) => {
       const order = { other: 0, saved: 1, on: 2 };
-      for (const p of M.pins.slice().sort((a, b) => order[a.kind] - order[b.kind])) {
+      for (const p of M.pins.filter(p => p.kind !== 'town').sort((a, b) => order[a.kind] - order[b.kind])) {
         const x = sx(px(p.lon)), y = sy(py(p.lat)), r = p.kind === 'on' ? 7 : 5.5;
         pen.beginPath();
         pen.arc(x, y - r * 2, r, Math.PI * 0.85, Math.PI * 0.15);
@@ -269,7 +375,7 @@
     canvas.addEventListener('pointerup', (e) => {
       if (!up(e) || far > 4) return;
       if (onClick) { onClick(e.offsetX, e.offsetY); return; }
-      const x = e.offsetX, y = e.offsetY, pin = M.pins.find(p => p.kind !== 'on' && Math.hypot(sx(px(p.lon)) - x, sy(py(p.lat)) - 9 - y) < 11);
+      const x = e.offsetX, y = e.offsetY, pin = M.pins.find(p => !['on', 'town'].includes(p.kind) && Math.hypot(sx(px(p.lon)) - x, sy(py(p.lat)) - 9 - y) < 11);
       if (pin) onPick({ lat: pin.lat, lon: pin.lon }, pin.id); else pick(x, y);
     });
     canvas.addEventListener('pointercancel', up);
@@ -364,33 +470,37 @@
   const WIDE = { n: 2500, 1: 900, 2: 200, r: 300, o: 200, i: 200 }; // km to show around it, 50 for the rest
   const SHORT = { exact: 'Exact match', choose: 'Choose', check: 'Check', in: 'Town only', near: 'Area only', area: 'Area', none: 'Not found' };
   const SAYS = {
-    exact: 'Found in the place list, but not saved yet.',
+    exact: 'Found in the place list, but not saved yet. If this is the right place, save it.',
     choose: 'Several places have this name. Choose the right one.',
     check: 'This may be the right place. Check it before saving.',
-    in: 'Only the town was found, not the place itself. Click the map to set the position more exactly.',
+    in: 'Only the town was found, not the exact place. Click the map to set the position more exactly.', // (with its name, see says)
     near: 'Only the area was found, not the place itself. Click the map to set the position.',
     area: 'This is an area, so the position is its centre.',
     none: 'Not found in the place list. Click the map or enter coordinates.',
   };
-  /** How a place is doing, for the list: { text, done }. saved: from placePositions */
+  /** How a place is doing, for the list: { text, done, key }. saved: from placePositions; key: saved, partly, differs, or how sure the finder is */
   function status(place, saved) {
-    if (saved && saved.at.length) return saved.at.length > 1 ? { text: 'Differs' } : saved.without ? { text: 'Partly saved' } : { text: 'Saved', done: true };
+    if (saved && saved.at.length) return saved.at.length > 1 ? { text: 'Differs', key: 'differs' } : saved.without ? { text: 'Partly saved', key: 'partly' } : { text: 'Saved', done: true, key: 'saved' };
     const f = found.get(place);
-    return { text: f ? SHORT[f.sure] : '' };
+    return { text: f ? SHORT[f.sure] : '', key: f ? f.sure : '' };
   }
 
-  /** Where a place is, to see and change. save(place, position or null) puts it in the tree. Returns { el, show(place, saved), update(), map }. */
-  function panel({ save }) {
+  /** Where a place is, to see and change. save(place, position or null) puts it in the tree, and saveNext(place, position) also goes on to
+   * the next place. Returns { el, show(place, saved), update(), focus(), map }. */
+  function panel({ save, saveNext }) {
     let place = null, saved = null, options = [], on = null, touched = false;
     const says = h('div.muted.place-says', { 'aria-live': 'polite' }), list = h('div.place-options', { role: 'radiogroup', 'aria-label': 'Position' });
     const hand = h('input.f', { type: 'text', placeholder: 'Latitude, longitude', 'aria-label': 'Coordinates', title: 'For example: 53.83, -1.95 or 53°49′48″N 1°57′0″W' }), wrong = h('div.place-wrong');
-    const saveButton = h('button.btn.primary', { type: 'button', onclick: () => { const p = chosen(); if (p) save(place, p); } }, 'Save position');
+    const nextButton = h('button.btn.primary', { type: 'button', title: 'Save this position and go to the next place that isn\'t saved', onclick: () => { const p = chosen(); if (p) saveNext(place, p); } }, 'Save and next');
+    nextButton.addEventListener('keydown', (e) => { if (e.repeat) e.preventDefault(); }); // holding Enter down doesn't save places that nobody has seen
+    const saveButton = h('button.btn', { type: 'button', onclick: () => { const p = chosen(); if (p) save(place, p); } }, 'Save position');
     const removeButton = h('button.btn', { type: 'button', onclick: () => save(place, null) }, 'Remove position');
     const map = create({ onPick: (p, id) => { if (id) choose(id); else { hand.value = Position.text(p); choose('hand'); } } });
     map.ready.catch(e => { console.error(e); says.textContent = 'The map could not be opened.'; });
     const handBox = h('input', { type: 'radio', name: 'place-position', 'aria-label': 'Set by hand', onchange: () => choose('hand') });
     const handRow = h('div.place-hand', h('label', handBox, ' Set by hand'), hand);
-    const el = h('div.place-panel', h('h4.tidy-head', 'Position'), says, map.el, list, handRow, wrong, h('div.place-do', saveButton, removeButton));
+    const el = h('div.place-panel', h('h4.tidy-head', 'Position'), says, map.el, list, handRow, wrong, h('div.place-do', nextButton, saveButton, removeButton));
+    let wanted = false; // the keyboard should be at the button that saves it, once there is something to save
 
     const chosen = () => (on === 'hand' ? Position.parse(hand.value) : (options.find(o => o.id === on) || {}).p) || null;
     const choose = (id) => { on = id; touched = true; mark(); const p = chosen(); if (p) map.reveal([p], 50); };
@@ -404,8 +514,14 @@
       handBox.checked = on === 'hand';
       wrong.textContent = on === 'hand' && hand.value.trim() && !p ? 'Enter coordinates as latitude, longitude. For example: 53.83, -1.95' : '';
       saveButton.disabled = !p || (saved.at.length === 1 && !saved.without && Position.same(p, saved.at[0]));
+      nextButton.disabled = saveButton.disabled;
       removeButton.hidden = !saved.at.length;
-      map.pins([...options.map(o => ({ id: o.id, ...o.p, kind: o.id === on ? 'on' : o.saved ? 'saved' : 'other' })), ...(on === 'hand' && p ? [{ id: 'hand', ...p, kind: 'on' }] : [])]);
+      if (wanted && (!document.activeElement || document.activeElement === document.body || el.contains(document.activeElement)) && el.isConnected) {
+        const to = !nextButton.disabled ? nextButton : list.querySelector('input') || (found.has(place) ? hand : null);
+        if (to) { wanted = false; to.focus({ preventScroll: true }); }
+      }
+      const lone = options.filter(o => !o.saved).length === 1 && p; // one town was found, and something else is chosen: it isn't something to choose from
+      map.pins([...options.map(o => ({ id: o.id, ...o.p, name: o.name, kind: o.id === on ? 'on' : o.saved ? 'saved' : lone && 'sxh'.includes(o.kind) ? 'town' : 'other' })), ...(on === 'hand' && p ? [{ id: 'hand', ...p, name: short(place), kind: 'on' }] : [])]);
     };
     /** Everything there is to choose from */
     const update = (fresh) => {
@@ -414,15 +530,15 @@
       const about = (x) => [x.name, ...(x.areas || []), x.countryName].filter(Boolean).join(', ');
       options = saved.at.map((p, i) => {
         const x = all.find(y => Position.same(y, p));
-        return { id: 's' + i, p: { lat: p.lat, lon: p.lon }, saved: true, text: many ? 'Saved for ' + plural(p.uses, 'event') : 'Saved position', sub: x ? about(x) : Position.text(p) };
+        return { id: 's' + i, p: { lat: p.lat, lon: p.lon }, saved: true, name: short(place), text: many ? 'Saved for ' + plural(p.uses, 'event') : 'Saved position', sub: x ? about(x) : Position.text(p) };
       });
-      all.forEach((x, i) => { if (!saved.at.some(p => Position.same(p, x))) options.push({ id: 'f' + i, p: { lat: x.lat, lon: x.lon }, kind: x.kind, text: about(x), sub: KINDS[x.kind] }); });
+      all.forEach((x, i) => { if (!saved.at.some(p => Position.same(p, x))) options.push({ id: 'f' + i, p: { lat: x.lat, lon: x.lon }, kind: x.kind, name: [x.name, all.length > 1 && (x.areas || [])[0]].filter(Boolean).join(', '), text: about(x), sub: KINDS[x.kind] }); });
       if (fresh || !touched) on = saved.at.length === 1 ? 's0' : !saved.at.length && f && ['exact', 'check', 'in', 'area'].includes(f.sure) ? 'f0' : null;
       const away = saved.at.length === 1 && f && f.sure === 'exact' ? km(saved.at[0], f.at) : 0;
       says.textContent = saved.at.length > 1 ? 'Events at this place have different positions. Choose one to use for all of them.'
         : saved.without && saved.at.length ? `Not saved for ${plural(saved.without, 'event')} at this place yet.`
           : away > 25 ? `The place list has this place ${Math.round(away).toLocaleString()} km from the saved position.`
-            : saved.at.length ? '' : f ? SAYS[f.sure] : f === null ? 'Enter coordinates to set the position.' : 'Looking up…';
+            : saved.at.length ? 'Saved in your tree.' : f ? (f.sure === 'in' ? SAYS.in.replace('the town', () => f.at.name) : SAYS[f.sure]) : f === null ? 'Enter coordinates to set the position.' : 'Looking up…';
       clear(list).append(...options.map(o => h('label', h('input', { type: 'radio', name: 'place-position', value: o.id, onchange: () => choose(o.id) }), h('span', o.text, h('span.muted', ' · ' + o.sub)))));
       mark();
       if (fresh || !touched) {
@@ -432,8 +548,10 @@
     };
     return {
       el, map, update,
+      /** Put the keyboard where this place can be saved, as soon as that is known */
+      focus() { wanted = true; mark(); },
       show(p, s) {
-        place = p; saved = s || { at: [], without: 0 }; touched = false; hand.value = '';
+        wanted = false; place = p; saved = s || { at: [], without: 0 }; touched = false; hand.value = '';
         update(true);
         if (!found.has(p)) lookUp([p], () => { if (place === p) update(); }).catch(e => { console.error(e); if (place === p) says.textContent = 'The place list could not be opened.'; });
       },

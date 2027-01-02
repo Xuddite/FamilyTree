@@ -204,9 +204,10 @@ async function makeMap(from) {
   console.log('map: ' + mb(small.length));
 }
 
-(async () => {
+if (require.main === module) (async () => {
   const [from, only] = process.argv.slice(2);
   if (!from) throw new Error('Say which folder the downloaded files are in');
   if (only !== 'places') await makeMap(from);
   if (only !== 'map') await makePlaces(from);
 })().catch(e => { console.error(e.message); process.exitCode = 1; });
+module.exports = { whole, pack, mb, OUT };

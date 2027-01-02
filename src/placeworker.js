@@ -1,11 +1,9 @@
-/* placeworker.js — the place finder and the map, in a thread of their own: opening the list of a large country can take a second, and the
+/* placeworker.js — the place finder, in a thread of its own: opening the list of a large country can take a second, and the
  * window shouldn't wait for it. main.js starts this when it is first needed, and ends it when it has not been used for a while.
  * A message is { id, what, args }; the answer is { id, result } or { id, error }. */
 'use strict';
 const { parentPort } = require('worker_threads');
-const fs = require('fs');
 const path = require('path');
-const zlib = require('zlib');
 const { Places } = require('./places.js');
 const Text = require('./placetext.js');
 
@@ -28,7 +26,6 @@ const DO = {
     for (const l of (codes.length ? codes : ['towns']).map(c => places.list(c))) if (l) out.push(...l.inside(box, most));
     return out.sort((a, b) => b[3] - a[3]).slice(0, most).map(x => x.slice(0, 3));
   },
-  map: () => zlib.brotliDecompressSync(fs.readFileSync(path.join(__dirname, 'data', 'map.bin'))),
 };
 parentPort.on('message', ({ id, what, args }) => {
   try {

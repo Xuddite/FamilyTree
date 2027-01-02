@@ -24,7 +24,7 @@
     el.map.el.append(el.tip);
     el.head = h('div.view-head.tree-head');
     el.side = h('div.map-side');
-    el.legend = h('div.tree-key');
+    el.legend = h('div.tree-key.tree-pop.key');
     // The filters stay as they are while the rest is drawn again, so that typing isn't interrupted
     let typing = 0;
     const change = (values) => { if (S !== el) return; Object.assign(el.st.filter, values); app.saveViewState(); update(); };
@@ -35,7 +35,10 @@
     el.clear = h('button.btn.small', { onclick: () => { clearTimeout(typing); el.st.filter = {}; app.saveViewState(); update(); el.type.focus(); } }, 'Clear filters');
     el.filters = h('div.nl-filters.map-filters', el.type, h('span.muted', 'Years'), el.from, h('span.muted', '–'), el.to, el.clear);
     el.says = h('div.map-says');
-    el.host = h('div.tree', el.head, el.filters, h('div.map-cols', h('div.tree-area', el.map.el, el.says), el.side), el.legend);
+    el.unsure = h('input', { type: 'checkbox', onchange: (e) => set('unsure', e.target.checked) });
+    const unsure = h('label.map-unsure', { title: 'Positions that need checking, or where only the town or area was found' }, el.unsure, ' Show uncertain positions');
+    el.host = h('div.tree', el.head, h('div.map-options.tree-pop.options', el.filters, unsure), h('div.map-cols', h('div.tree-area', el.map.el, el.says), el.side), el.legend);
+    el.folds = FT.V.folds(el.host);
     el.map.ready.then((map) => { if (!map) el.says.textContent = 'The map is not available here.'; }, (e) => { console.error(e); el.says.textContent = 'The map could not be opened.'; });
   }
 
@@ -202,8 +205,8 @@
       h('h1', { title: title.join('') }, title),
       h('span.muted', S.waiting ? `Looking up places… ${S.waiting} left` : `${plural(on, 'place')} on the map`),
       h('div.tools',
-        h('label.map-unsure', { title: 'Positions that need checking, or where only the town or area was found' }, h('input', { type: 'checkbox', 'data-key': 'unsure', checked: st.unsure, onchange: (e) => set('unsure', e.target.checked) }), ' Show uncertain positions'),
-        h('span.muted', 'Show'), button('all', 'Everyone'), button('one', nameText(t, me), 'The life of the selected person'))));
+        S.folds('options', 'Filters', filtered() || !st.unsure), S.folds('key', 'Key'),
+        h('span.muted.tree-word', 'Show'), button('all', 'Everyone'), button('one', nameText(t, me), 'The life of the selected person'))));
   }
 
   const filtered = () => { const f = S.st.filter; return !!(f.type || f.from || f.to); };
@@ -213,6 +216,7 @@
     S.type.value = f.type || '';
     for (const name of ['from', 'to']) if (S[name].value !== (f[name] || '')) S[name].value = f[name] || '';
     S.clear.hidden = !filtered();
+    S.unsure.checked = S.st.unsure;
   }
 
   /** Draw a part again, and keep the keyboard where it was */
@@ -243,12 +247,14 @@
     let out;
     if (S.place) {
       const there = S.all.filter(v => v.place === S.place).sort((a, b) => Dates.compare(FT.sortDate(a.event), FT.sortDate(b.event))), who = Whereabouts.byPerson(there), ids = new Set(there.flatMap(v => v.ids));
-      const f = PlaceMap.found(S.place), status = statusOf(S.place), saved = S.saved.get(S.place).at.length;
+      const f = PlaceMap.found(S.place), saved = S.saved.get(S.place).at.length, sure = !saved && f && ['exact', 'check'].includes(f.sure);
+      const save = () => { const n = t.setPlacePositions([[S.place, { lat: f.at.lat, lon: f.at.lon }]]); FT.UI.toast(`Position saved for ${plural(n, 'event')} — Ctrl+Z to undo`); };
       out = [back(S.group ? 'Places here' : one ? 'Life of ' + nameText(t, app.current) : 'All places', leave),
         h('h3', S.place),
-        h('div.muted', saved > 1 ? 'Events here have different saved positions.' : saved ? 'Saved position' : !f ? 'Not on the map' : f.sure === 'none' ? 'Not found in the place list'
-          : { exact: 'Exact match in the place list, not saved', choose: 'Several places have this name', check: 'This position needs checking', in: 'Only the town was found: ', near: 'Only the area was found: ', area: 'The centre of the area' }[f.sure] + (['in', 'near'].includes(f.sure) ? f.at.name : '')),
-        h('div', { style: { margin: '6px 0 10px' } }, h('button.btn.small', { 'data-key': 'edit', onclick: () => FT.Tidy.placesDialog(app, S.place) }, status || !saved ? 'Set position…' : 'Edit position…')),
+        h('div.muted', saved > 1 ? 'Events here have different saved positions.' : saved ? 'Position saved in your tree' : !f ? 'Not on the map' : f.sure === 'none' ? 'Not found in the place list'
+          : { exact: 'Exact match in the place list, not saved yet', choose: 'Several places have this name', check: 'This position needs checking', in: 'Only the town was found: ', near: 'Only the area was found: ', area: 'The centre of the area' }[f.sure] + (['in', 'near'].includes(f.sure) ? f.at.name : '')),
+        h('div.map-do', sure ? h('button.btn.small.primary', { 'data-key': 'save', title: 'If this is the right place, save its position in your tree', onclick: save }, 'Save position') : null,
+          h('button.btn.small', { 'data-key': 'edit', onclick: () => FT.Tidy.placesDialog(app, S.place) }, saved || sure ? 'Edit position…' : 'Set position…')),
         h('h4', `Who was here (${people(ids.size)})`),
         h('div.map-who', who.map(({ id, visits }) => h('div.rel' + (one && id === app.current ? '.me' : ''), id ? link(id) : 'Unknown couple', visits.map(v => {
           const d = FT.V.dateText(v.event), other = id && v.ids.find(x => x !== id);

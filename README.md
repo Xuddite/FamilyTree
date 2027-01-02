@@ -67,4 +67,4 @@ FamilyTree is built with [Electron](https://www.electronjs.org/).
 
 [MIT](LICENSE): free to use, change and share.
 
-The place names in `src/data` are from [GeoNames](https://www.geonames.org/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), selected and repacked. The map outlines are from [Natural Earth](https://www.naturalearthdata.com/) (public domain).
+The place names in `src/data` are from [GeoNames](https://www.geonames.org/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), selected and repacked. The map outlines are from [Natural Earth](https://www.naturalearthdata.com/) (public domain). The detailed coast, lakes, borders and roads (`src/data/detail.bin`) are © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), made from their data with `tools/make-map-detail.js`, and that file is available under the same [Open Database License](https://opendatacommons.org/licenses/odbl/).

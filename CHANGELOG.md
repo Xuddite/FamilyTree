@@ -98,7 +98,13 @@
 ### Settings
 - "UI scale" is now "Text and button size", first on the Display tab. The tabs are called "Startup and saving", "Folders", "Names and dates" and "Display", and the window grows to show more settings.
 
-### Map
+### Map and places
+- The map is much more detailed from close by: an accurate coastline, lakes and wide rivers, the borders of counties and regions, and the main roads in the background, for the whole world. It still works without the internet. The program is about 31 MB larger.
+- Places is made for checking positions one after the other. "Save and next" saves a position and goes to the next place that isn't saved.
+- In Places, you can show only the places that aren't saved, need checking or weren't found, and sort by country and county, position or how often a place is used. It shows how many places have a saved position.
+- The map in Places is larger, and the selected place has its name on it. If only the town of a church or street was found, the pin says so. Once you move it, the town stays on the map with its own name.
+- In the Map view, an exact match can be saved with "Save position", without opening Places.
+- With larger text in a small window, the filters and key of Map and Tree are behind buttons, so the map and the chart keep their room.
 - The Map view opens faster the first time. Places are now looked up in the background after the program starts.
 
 ## 2.3.0 (2027-01-01)

@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const { read } = require('../src/js/mapfile.js');
+const { read, blocksIn, block, BLOCKS } = require('../src/js/mapfile.js');
 
 const map = read(zlib.brotliDecompressSync(fs.readFileSync(path.join(__dirname, '../src/data/map.bin'))));
 
@@ -49,6 +49,44 @@ test('every shape on the map is closed, and neighbours share their border', () =
   const [france, spain, japan] = ['FR', 'ES', 'JP'].map(lines), both = (a, b) => [...a].filter(n => b.has(n)).length;
   assert.ok(both(france, spain) > 0);
   assert.strictEqual(both(france, japan), 0);
+});
+
+const packed = fs.readFileSync(path.join(__dirname, '../src/data/detail.bin')), where = blocksIn(packed);
+const at = (lon, lat) => [lon / 360 + 0.5, 0.5 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / (2 * Math.PI)];
+/** The block a place is in, and where it is on the map */
+function near(lon, lat) {
+  const [x, y] = at(lon, lat), id = Math.floor(y * BLOCKS) * BLOCKS + Math.floor(x * BLOCKS);
+  return { x, y, b: where.has(id) ? block(zlib.brotliDecompressSync(packed.subarray(...where.get(id))), id) : null, metre: 1 / (40075017 * Math.cos(lat * Math.PI / 180)) };
+}
+const inside = (list, x, y) => list.reduce((n, { at: p }) => { let c = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > y) !== (p[j + 1] > y) && x < (p[j] - p[i]) * (y - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) c = !c; return c ? !n : n; }, false);
+/** How far the nearest of these lines is, in metres */
+function away(list, { x, y, metre }) {
+  let least = Infinity;
+  for (const { at: p } of list) for (let i = 2; i < p.length; i += 2) {
+    const dx = p[i] - p[i - 2], dy = p[i + 1] - p[i - 1], u = Math.max(0, Math.min(1, ((x - p[i - 2]) * dx + (y - p[i - 1]) * dy) / (dx * dx + dy * dy || 1)));
+    least = Math.min(least, Math.hypot(p[i - 2] + u * dx - x, p[i - 1] + u * dy - y));
+  }
+  return least / metre;
+}
+
+test('the detailed map has land, sea, lakes and borders in the right places', () => {
+  for (const [name, lon, lat, land] of [['Whitby', -0.63, 54.47, true], ['the sea off Whitby', -0.5, 54.56, false], ['Ryde, on the Isle of Wight', -1.17, 50.72, true], ['the Solent', -1.2, 50.76, false], ['Halifax, Nova Scotia', -63.6, 44.65, true], ['Sydney', 151.1, -33.87, true]]) {
+    const p = near(lon, lat);
+    assert.strictEqual(inside(p.b.land, p.x, p.y), land, name);
+  }
+  const lake = near(-79.0, 43.5), town = near(-80.25, 43.55); // Lake Ontario and Guelph
+  assert.ok(lake.b.water.some(r => inside([r], lake.x, lake.y)) && !town.b.water.some(r => inside([r], town.x, town.y)));
+  const border = near(7.5886, 47.5897); // the three countries' corner near Basel
+  assert.ok(away(border.b.borders[0], border) < 1000);
+  assert.strictEqual(near(-30, 45).b, null); // the Atlantic
+});
+
+test('main roads on the detailed map are where they are in the world, with their numbers', () => {
+  for (const [ref, kind, lon, lat] of [['M25', 0, -0.2387, 51.6877], ['A1(M)', 0, -1.3900, 54.0950], ['401', 0, -79.3470, 43.7669]]) {
+    const p = near(lon, lat), roads = p.b.roads[kind].filter(l => l.ref.split(';').includes(ref));
+    assert.ok(roads.length, ref);
+    assert.ok(away(roads, p) < 1500, ref + ' is ' + Math.round(away(roads, p)) + ' m away');
+  }
 });
 
 test('names on the map are at a place inside the shape, for nearly all countries', () => {

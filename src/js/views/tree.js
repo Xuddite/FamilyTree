@@ -93,11 +93,12 @@
     el.said = h('div.sr-only', { 'aria-live': 'polite' });
     el.area = h('div.tree-area', el.canvas, el.who, el.tip, el.said);
     el.head = h('div.view-head.tree-head');
-    el.legend = h('div.tree-signs');
+    el.legend = h('div.tree-signs.tree-pop.key');
     // The zoom buttons are under the chart, where they don't cover anyone
     el.host = h('div.tree', el.head, el.area, h('div.tree-key.tree-foot', el.legend,
       h('div.tree-zoom', zoomer('+', 'Zoom in (+)', () => zoom(1.4)), zoomer('−', 'Zoom out (−)', () => zoom(1 / 1.4)),
         zoomer('⛶', 'Fit to window (0)', fit), zoomer('◎', 'Go to selected person', () => goTo(S.app.current)))));
+    el.folds = FT.V.folds(el.host);
     listen(el.canvas);
     charts.set(el.t, el);
     new ResizeObserver(() => { if (S === el && measure()) draw(); }).observe(el.area);
@@ -186,7 +187,8 @@
     clear(S.head).append(
       h('h1', { title: 'Tree of ' + nameText(t, lay.root) }, 'Tree of ', nameText(t, lay.root), lay.root === home ? h('span.home-star', { title: 'Primary individual' }, ' ★') : null),
       h('span.muted', `${n} ${n === 1 ? 'person' : 'people'} · ${gens} ${gens === 1 ? 'generation' : 'generations'}`),
-      h('div.tools',
+      h('div.tree-folds', S.folds('options', 'Show', st.show !== 'all'), S.folds('key', 'Key')),
+      h('div.tools.tree-pop.options',
         home && t.person(home) && lay.root !== home ? h('button.btn.small', { title: 'Centre the tree on the primary individual', onclick: () => centreOn(home) }, 'Back to ★ ' + nameText(t, home)) : '',
         h('span.muted', 'Show'),
         Object.entries(SHOW).map(([k, label]) => h('button.btn.small' + (st.show === k ? '.primary' : ''), { 'aria-pressed': String(st.show === k), onclick: () => setShow(k) }, label))));

@@ -86,5 +86,19 @@
     return el;
   }
 
-  FT.V = { dateText, eventText, lifeEvents, vitalTable, pediLabel, addedParentLabel, childTags, ageText, MAIN_TYPES, photoImg, player };
+  /** For a view with a map or chart (.tree): buttons for what is folded away when there is little height (.tree-pop, see app.css). Returns
+   * button(name, label, on), to be made again whenever its heading is. name: options or key; on: something other than usual is chosen there. */
+  function folds(host) {
+    const draw = () => { for (const b of host.querySelectorAll('.tree-fold')) b.setAttribute('aria-expanded', String(host.dataset.open === b.dataset.fold)); };
+    const close = () => { if (!host.dataset.open) return false; delete host.dataset.open; draw(); return true; };
+    host.addEventListener('pointerdown', (e) => { if (!e.target.closest('.tree-fold, .tree-pop')) close(); });
+    host.addEventListener('keydown', (e) => {
+      const b = e.key === 'Escape' && [...host.querySelectorAll('.tree-fold')].find(x => x.dataset.fold === host.dataset.open);
+      if (!b || !b.offsetParent || !close()) return; // (not folded now: Escape does what it always does)
+      e.stopPropagation(); b.focus();
+    });
+    return (name, label, on) => h('button.btn.small.tree-fold' + (on ? '.primary' : ''), { type: 'button', 'data-fold': name, 'data-key': 'fold-' + name, 'aria-expanded': String(host.dataset.open === name), onclick: () => { if (host.dataset.open === name) close(); else { host.dataset.open = name; draw(); } } }, label);
+  }
+
+  FT.V = { folds, dateText, eventText, lifeEvents, vitalTable, pediLabel, addedParentLabel, childTags, ageText, MAIN_TYPES, photoImg, player };
 })(window);

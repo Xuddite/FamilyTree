@@ -765,7 +765,7 @@
           break;
         case 'printPage': Storage.printPage(); break;
         case 'shortcuts': shortcutsWindow(); break;
-        case 'about': FT.UI.notice('About FamilyTree', 'FamilyTree ' + (await Storage.version()) + '\nA family tree editor that keeps your tree in a standard GEDCOM 7 (.ged) file, readable by other family tree programs.\nEverything stays on this computer.\n\nPlace names: GeoNames (geonames.org), CC BY 4.0. Map: Natural Earth.'); break;
+        case 'about': FT.UI.notice('About FamilyTree', 'FamilyTree ' + (await Storage.version()) + '\nA family tree editor that keeps your tree in a standard GEDCOM 7 (.ged) file, readable by other family tree programs.\nEverything stays on this computer.\n\nPlace names: GeoNames (geonames.org), CC BY 4.0. Map: Natural Earth, and © OpenStreetMap contributors (openstreetmap.org/copyright), Open Database Licence.'); break;
       }
     },
 

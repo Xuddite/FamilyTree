@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld('ftNative', {
   suggestPlaces: (typed, style, most) => ipcRenderer.invoke('suggestPlaces', typed, style, most),
   checkPlaces: (list, style) => ipcRenderer.invoke('checkPlaces', list, style),
   mapData: () => ipcRenderer.invoke('mapData'),
+  mapBlocks: (ids) => ipcRenderer.invoke('mapBlocks', ids),
   version: () => ipcRenderer.invoke('version'),
   onMenu: (cb) => ipcRenderer.on('menu', (e, cmd, arg) => cb(cmd, arg)),
   onCloseRequest: (cb) => ipcRenderer.on('close-request', () => cb()),

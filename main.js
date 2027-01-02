@@ -169,36 +169,41 @@ async function checkSpelling() {
 }
 
 // ---------- places and the map ----------
-// Looked up in the lists that come with the program (src/data), in a thread of its own (placeworker.js)
-let placeWorker = null, placeEnd = null, placeAsked = 0;
-const placeWaiting = new Map(); // number of the question: { resolve, reject }
-function askPlaces(what, ...args) {
-  if (!placeWorker) {
-    const w = placeWorker = new Worker(path.join(__dirname, 'src', 'placeworker.js'));
-    const over = (why) => {
-      if (placeWorker !== w) return;
-      placeWorker = null;
-      for (const x of placeWaiting.values()) x.reject(new Error(why));
-      placeWaiting.clear();
-    };
-    w.on('message', ({ id, result, error }) => {
-      const x = placeWaiting.get(id);
-      placeWaiting.delete(id);
-      if (x) { if (error) x.reject(new Error(error)); else x.resolve(result); }
-      clearTimeout(placeEnd); // not used for five minutes: give the memory back
-      placeEnd = setTimeout(() => { if (!placeWaiting.size && placeWorker === w) { placeWorker = null; w.terminate(); } }, 5 * 60000);
-    });
-    w.on('error', (e) => { logError('places', e.stack || e.message); over(e.message); });
-    w.on('exit', () => over('The place finder stopped'));
-  }
-  return new Promise((resolve, reject) => { const id = ++placeAsked; placeWaiting.set(id, { resolve, reject }); placeWorker.postMessage({ id, what, args }); });
+// Looked up in the lists that come with the program (src/data), in threads of their own: one finds places (placeworker.js), and one
+// reads the map (mapworker.js), so that the map never waits for a place to be found
+function thread(file) {
+  let worker = null, end = null, asked = 0;
+  const waiting = new Map(); // number of the question: { resolve, reject }
+  return (what, ...args) => {
+    if (!worker) {
+      const w = worker = new Worker(path.join(__dirname, 'src', file));
+      const over = (why) => {
+        if (worker !== w) return;
+        worker = null;
+        for (const x of waiting.values()) x.reject(new Error(why));
+        waiting.clear();
+      };
+      w.on('message', ({ id, result, error }) => {
+        const x = waiting.get(id);
+        waiting.delete(id);
+        if (x) { if (error) x.reject(new Error(error)); else x.resolve(result); }
+        clearTimeout(end); // not used for five minutes: give the memory back
+        end = setTimeout(() => { if (!waiting.size && worker === w) { worker = null; w.terminate(); } }, 5 * 60000);
+      });
+      w.on('error', (e) => { logError('places', e.stack || e.message); over(e.message); });
+      w.on('exit', () => over('The place finder stopped'));
+    }
+    return new Promise((resolve, reject) => { const id = ++asked; waiting.set(id, { resolve, reject }); worker.postMessage({ id, what, args }); });
+  };
 }
+const askPlaces = thread('placeworker.js'), askMap = thread('mapworker.js');
 ipcMain.handle('findPlaces', (e, names) => askPlaces('find', names.map(n => String(n).slice(0, 1000))));
 ipcMain.handle('placesInside', (e, box, codes, most) => askPlaces('inside', box.map(Number), codes.map(String), Number(most)));
 ipcMain.handle('placeStyle', (e, list) => askPlaces('style', list));
 ipcMain.handle('suggestPlaces', (e, typed, style, most) => askPlaces('suggest', String(typed).slice(0, 300), style, Number(most)));
 ipcMain.handle('checkPlaces', (e, list, style) => askPlaces('check', list, style));
-ipcMain.handle('mapData', () => askPlaces('map'));
+ipcMain.handle('mapData', () => askMap('map'));
+ipcMain.handle('mapBlocks', (e, ids) => askMap('blocks', ids.map(Number)));
 
 // ---------- the colour of the open tree ----------
 const treeColor = (file) => { const c = file && (settings.treeColors[fileKey(file)] || settings.treeColors[path.resolve(file).toLowerCase()]); return Settings.isColor(c) ? c : ''; };

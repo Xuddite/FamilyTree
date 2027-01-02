@@ -1260,12 +1260,125 @@ module.exports = {
     assert.strictEqual(await t.js(`document.querySelector('.place-all button').textContent`), 'Save all exact matches (2)');
     await t.click('Save all exact matches (2)');
     assert.deepStrictEqual([await t.js(cell('Hallstatt, Austria')), await t.js(cell(other))], ['Saved', 'Check']);
-    await t.js(`[...document.querySelectorAll('.src-listing input[type=checkbox]')][1].click(); 0`);
+    await t.js(`{ const x = document.querySelector('.place-pick select'); x.value = 'unsaved'; x.dispatchEvent(new Event('change')); 0 }`);
     assert.ok(!(await t.js(`!!document.querySelector('.places-dialog tr[data-place="Hallstatt, Austria"]')`)), 'only those without one');
     await t.click('Close');
     await t.key('s', true);
     await t.until(`!FT.app.tree.dirty`);
     assert.match(fs.readFileSync(t.tree, 'utf8'), /\n2 PLAC Hallstatt, Austria\r?\n3 MAP\r?\n4 LATI N47\.\d+\r?\n4 LONG E13\.\d+/);
+  },
+
+  async 'checking places one after the other'(t) {
+    await ready(t);
+    const mine = ['Hallstatt, Austria', 'Newport, England', 'Ripon, Yorkshire, England'];
+    await t.js(`FT.app.tree.change('Test', () => { for (const place of ${JSON.stringify(mine)}) FT.app.tree.person('I1').events.push({ type: 'RESI', place }); }); 0`);
+    const rows = () => t.js(`[...document.querySelectorAll('.places-dialog tbody tr')].map(x => x.dataset.place)`), name = `document.querySelector('.place-top h3').textContent`;
+    const pick = (n, value) => t.js(`{ const x = document.querySelectorAll('.place-pick select')[${n}]; x.value = '${value}'; x.dispatchEvent(new Event('change')); 0 }`), option = (v) => t.js(`document.querySelector('.place-pick option[value=${v}]').textContent`);
+    // What is written on the map of the panel, whenever it is drawn
+    await t.js(`{ const P = CanvasRenderingContext2D.prototype, { fillText } = P; window.written = []; P.fillText = function (text, ...at) { written.push([text, this.font]); return fillText.call(this, text, ...at); };
+      const { panel } = FT.PlaceMap; FT.PlaceMap.panel = (o) => { const p = panel(o), { pins } = p.map; p.map.pins = (list) => { window.pinned = list; pins(list); }; return p; }; } 0`);
+    await t.js(`FT.app.command('places'); 0`);
+    await t.until(`document.querySelector('.place-all .muted').textContent === '' && !document.querySelector('.place-map').hidden`);
+    const all = (await rows()).length;
+    assert.strictEqual(await t.js(`document.querySelector('.place-count').textContent`), `0 of ${all} places saved`);
+
+    // By how sure the position is, and in another order
+    await pick(0, 'exact');
+    assert.deepStrictEqual([await rows(), await option('exact')], [['Hallstatt, Austria', 'Ripon, Yorkshire, England'], 'Not saved: exact match (2)']);
+    await pick(0, 'check');
+    assert.deepStrictEqual(await rows(), ['Newport, England']);
+    await pick(0, 'all'); await pick(1, 'used');
+    const used = await t.js(`[...document.querySelectorAll('.places-dialog tbody tr')].map(x => +x.children[2].textContent)`);
+    assert.deepStrictEqual(used, used.slice().sort((a, b) => b - a));
+    await pick(1, 'area');
+    const order = await rows();
+    assert.ok(order.indexOf('Hallstatt, Austria') < order.indexOf('Newport, England') && order.indexOf('Newport, England') < order.indexOf('Ripon, Yorkshire, England'));
+
+    // The chosen place has its name on the map, in bold, and the main roads are there
+    await t.js(`written.length = 0; document.querySelector('.places-dialog tr[data-place="Ripon, Yorkshire, England"]').click(); 0`);
+    await t.until(`written.some(([text, font]) => text === 'Ripon' && /^(700|bold) /.test(font)) && written.some(x => x[0] === 'A1(M)') && written.some(x => /OpenStreetMap/.test(x[0]))`);
+
+    // With the marker moved somewhere else, the town that was found is an ordinary place on the map. Chosen again, it has the pin
+    const pins = () => t.js(`window.pinned.map(p => p.name + ': ' + p.kind)`);
+    await t.type('.place-hand input[type=text]', '54.2, -1.6');
+    assert.deepStrictEqual(await pins(), ['Ripon: town', 'Ripon: on']);
+    await t.js(`written.length = 0; 0`);
+    await t.until(`written.some(([text, font]) => text === 'Ripon' && /^600 /.test(font))`);
+    await t.js(`document.querySelector('.place-options input').click(); 0`);
+    assert.deepStrictEqual(await pins(), ['Ripon: on']);
+
+    // Save and next: saved, and on to the next that isn't, with the keyboard ready for it. Holding Enter down saves only the first.
+    await pick(0, 'exact'); await pick(1, 'name');
+    await t.js(`document.querySelector('.places-dialog tr[data-place="Hallstatt, Austria"]').click(); [...document.querySelectorAll('.place-do button')][0].focus(); 0`);
+    assert.strictEqual(await t.js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }))`), false);
+    await press(t, 'Enter', '\r');
+    assert.deepStrictEqual([await t.js(name), await rows(), await t.js(`document.activeElement.textContent`)], ['Ripon, Yorkshire, England', ['Ripon, Yorkshire, England'], 'Save and next']);
+    assert.strictEqual(await t.js(`FT.app.tree.placePositions().get('Hallstatt, Austria').at.length`), 1);
+    await press(t, 'Enter', '\r'); // the last one
+    assert.deepStrictEqual([await rows(), await t.js(`document.querySelector('.place-count').textContent`)], [[undefined], `2 of ${all} places saved`]);
+    await t.click('Undo');
+    assert.deepStrictEqual(await rows(), ['Ripon, Yorkshire, England']);
+
+    // Several places with one name: none is chosen, so nothing can be saved until one is
+    await pick(0, 'check');
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.place-do button')].slice(0, 2).map(b => b.disabled)`), [true, true]);
+    await t.js(`document.querySelector('.place-options input').click(); 0`);
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.place-do button')].slice(0, 2).map(b => b.disabled)`), [false, false]);
+
+    // With the arrows through the list, without saving; what is typed stays while the list is drawn again
+    await pick(0, 'all');
+    const list = await rows();
+    await t.js(`document.querySelector('.places-dialog tbody tr').click(); document.querySelector('.place-nav button:last-child').click(); 0`);
+    assert.strictEqual(await t.js(name), list[1]);
+    assert.strictEqual(await t.js(`document.querySelector('.place-nav span').textContent`), `2 of ${list.length}`);
+
+    // A place opened from elsewhere is in the list, whatever it showed last
+    await pick(0, 'saved');
+    await t.click('Close');
+    await t.js(`FT.Tidy.placesDialog(FT.app, 'Newport, England'); 0`);
+    assert.strictEqual(await t.js(name), 'Newport, England');
+  },
+
+  async 'a position can be saved from the map'(t) {
+    await ready(t);
+    await t.js(`FT.app.tree.change('Test', () => { FT.app.tree.person('I1').events.push({ type: 'RESI', date: '1990', place: 'Hallstatt, Austria' }); }); FT.app.go('I1', 'map'); 0`);
+    const item = `[...document.querySelectorAll('.map-side .item')].find(x => x.dataset.key === 'place:Hallstatt, Austria')`;
+    await t.until(item);
+    await t.js(`${item}.click(); 0`);
+    assert.ok((await t.js(`document.querySelector('.map-side').textContent`)).includes('not saved yet'));
+    await t.click('Save position');
+    assert.strictEqual(await t.js(`FT.app.tree.placePositions().get('Hallstatt, Austria').at.length`), 1);
+    assert.ok((await t.js(`document.querySelector('.map-side').textContent`)).includes('Position saved in your tree'));
+    await t.js(`FT.app.tree.undo(); 0`);
+    assert.strictEqual(await t.js(`FT.app.tree.placePositions().get('Hallstatt, Austria').at.length`), 0);
+  },
+
+  async 'the map and the tree keep their room in a small window with large text'(t) {
+    await ready(t);
+    const high = `document.querySelector('.tree-area canvas').getBoundingClientRect().height`, seen = (css) => t.js(`(() => { const x = document.querySelector('${css}'), r = x && x.getBoundingClientRect(); return !!r && r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; })()`);
+    t.win.setSize(900, 600);
+    t.win.webContents.setZoomFactor(1.5);
+    for (const [view, inside, key] of [['map', '.map-filters select', '.tree-key'], ['tree', '.tree-head .tools', '.tree-signs']]) {
+      await t.js(`FT.app.go('I1', '${view}'); 0`);
+      await t.until(`document.querySelector('.tree-area canvas') && innerWidth < 700 && ${high} > 170`); // it was 65 and 105
+      assert.deepStrictEqual([await seen(inside), await seen(key)], [false, false], view);
+      for (const [n, what] of [['options', inside], ['key', key]]) {
+        await t.js(`document.querySelector('.tree-fold[data-fold=${n}]').click(); 0`);
+        assert.ok(await seen(what), view + ': ' + n);
+        assert.strictEqual(await t.js(`document.querySelector('.tree-fold[data-fold=${n}]').getAttribute('aria-expanded')`), 'true');
+      }
+      await t.js(`document.querySelector('.tree-fold').focus(); 0`);
+      await t.key('Escape');
+      assert.deepStrictEqual([await seen(key), await t.js(`document.activeElement.dataset.fold`), await t.js(`FT.app.view`)], [false, 'key', view]);
+    }
+    // With room for them, they are where they always were
+    t.win.setSize(1366, 768);
+    t.win.webContents.setZoomFactor(1);
+    for (const [view, inside, key] of [['map', '.map-filters select', '.tree-key'], ['tree', '.tree-head .tools', '.tree-signs']]) {
+      await t.js(`FT.app.go('I1', '${view}'); 0`);
+      await t.until(`innerWidth > 1300 && document.querySelector('${inside}')`);
+      assert.deepStrictEqual([await seen(inside), await seen(key), await seen('.tree-fold')], [true, true, false], view);
+    }
   },
 
   async 'suggesting places and checking counties'(t) {
@@ -1393,9 +1506,9 @@ module.exports = {
     assert.deepStrictEqual(await shows(), far, 'and back again');
 
     // Uncertain positions can be hidden
-    await t.js(`document.querySelector('.tree-head input[type=checkbox]').click(); 0`);
+    await t.js(`document.querySelector('.map-unsure input').click(); 0`);
     assert.ok((await t.js(side)).split('Not on the map (')[1].includes('New York, USA'));
-    await t.js(`document.querySelector('.tree-head input[type=checkbox]').click(); 0`);
+    await t.js(`document.querySelector('.map-unsure input').click(); 0`);
 
     // Only marriages, and only some years. A year without any says so, and the filters can be cleared
     const filter = (n, value) => t.js(`{ const x = document.querySelectorAll('.map-filters select, .map-filters input')[${n}]; x.value = '${value}'; x.dispatchEvent(new Event(${n} ? 'input' : 'change', { bubbles: true })); 0 }`);
@@ -1439,7 +1552,7 @@ module.exports = {
     await t.type('.place-hand input[type=text]', '40.7, -74');
     await t.click('Save position');
     await t.js(`[...document.querySelectorAll('.places-dialog footer button')].pop().click(); 0`);
-    assert.ok((await t.js(side)).includes('Saved position'));
+    assert.ok((await t.js(side)).includes('Position saved in your tree'));
   },
 
   async 'finding words everywhere'(t) {

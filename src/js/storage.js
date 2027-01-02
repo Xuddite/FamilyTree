@@ -207,6 +207,8 @@
     async checkPlaces(list, style) { return native ? native.checkPlaces(list, style) : list.map(() => null); },
     /** The outline map, as bytes for FT.MapFile.read, or null */
     async mapData() { return native ? native.mapData() : null; },
+    /** Blocks of the detailed map, by number, each as bytes for FT.MapFile.block, or null where there is only sea */
+    async mapBlocks(ids) { return native ? native.mapBlocks(ids) : ids.map(() => null); },
 
     // ---------- recovery of unsaved changes (see main.js) ----------
     // slot: 1 to 4, a number each open tree has for this

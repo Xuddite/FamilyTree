@@ -169,29 +169,55 @@
   }
 
   // ---------------- places ----------------
+  /* Which places the list shows, by how sure their position is. A position that is saved has been confirmed: until then it is only what was found. */
+  const SHOW = { all: 'All places', unsaved: 'Not saved', exact: 'Not saved: exact match', check: 'Not saved: needs checking', part: 'Not saved: town or area only', none: 'Not saved: not found', differs: 'Partly saved or different positions', saved: 'Saved' };
+  const SORT = { name: 'Name', area: 'Country and county', position: 'Position', used: 'Most used' };
+  const GROUP = { exact: 'exact', choose: 'check', check: 'check', in: 'part', near: 'part', area: 'part', none: 'none', partly: 'differs', differs: 'differs', saved: 'saved' };
+  const listing = { show: 'all', sort: 'name' }; // as it was left, until the program is closed
+
   function placesDialog(app, start) {
     const t = app.tree;
+    if (start) listing.show = 'all'; // it has to be in the list
     let place = start || null, last = () => null, usage, alike, saved, shown = [], open = true;
     const find = h('input.f', { type: 'search', placeholder: 'Search places…' });
-    const only = h('input', { type: 'checkbox' }), onlyText = h('span'), unsaved = h('input', { type: 'checkbox' }), unsavedText = h('span'), wrong = h('input', { type: 'checkbox' }), wrongText = h('span'), wrongRow = h('label', { hidden: true }, wrong, wrongText), body = h('tbody'), side = h('div.src-detail');
+    const only = h('input', { type: 'checkbox' }), onlyText = h('span'), choice = (label, names, key) => h('select', { 'aria-label': label, onchange: (e) => { listing[key] = e.target.value; drawList(); } }, Object.entries(names).map(([k, text]) => h('option', { value: k }, text))), show = choice('Show', SHOW, 'show'), sort = choice('Sort by', SORT, 'sort'), wrong = h('input', { type: 'checkbox' }), wrongText = h('span'), wrongRow = h('label', { hidden: true }, wrong, wrongText), body = h('tbody'), side = h('div.src-detail');
 
-    const { status, found, lookUp } = FT.PlaceMap, isSaved = (p) => status(p, saved.get(p)).done;
+    const did = h('div.place-did', { 'aria-live': 'polite' });
+    const { status, found, lookUp } = FT.PlaceMap, groupOf = (p) => GROUP[status(p, saved.get(p)).key] || '', isSaved = (p) => groupOf(p) === 'saved', fits = (p) => listing.show === 'all' || (listing.show === 'unsaved' ? !isSaved(p) : groupOf(p) === listing.show);
     const savePositions = (list) => {
       const n = t.setPlacePositions(list), p = list[0][1];
       last = doneLine(t, list.length > 1 ? `Saved the position of ${plural(list.length, 'place')} (${plural(n, 'event')}).` : `${p ? 'Saved' : 'Removed'} the position of "${list[0][0]}" (${plural(n, 'event')}).`, refresh);
       refresh();
     };
-    const panel = FT.PlaceMap.panel({ save: (p, at) => savePositions([[p, at]]) });
+    /** The next place in the list that isn't saved yet, after the one shown and then from the top */
+    const nextUnsaved = () => { const i = shown.indexOf(place); return shown.slice(i + 1).concat(shown.slice(0, Math.max(0, i))).find(p => !isSaved(p)); };
+    const panel = FT.PlaceMap.panel({
+      save: (p, at) => savePositions([[p, at]]),
+      saveNext: (p, at) => {
+        place = nextUnsaved() || p;
+        const ended = place === p;
+        savePositions([[p, at]]);
+        toRow();
+        if (ended) toast('Every place in this list has a saved position'); else panel.focus();
+      },
+    });
+    const step = (by) => { const p = shown[shown.indexOf(place) + by]; if (!p) return; choose(p); toRow(); };
+    const choose = (p) => { place = p; for (const r of body.children) r.classList.toggle('sel', r.dataset.place === p); drawSide(); };
+    const toRow = () => { const row = body.querySelector('tr.sel'); if (row) row.scrollIntoView({ block: 'nearest' }); };
     // Those the list is certain about can be saved together
     const exact = () => [...usage.keys()].filter(p => !saved.get(p).at.length && found(p) && found(p).sure === 'exact').map(p => [p, { lat: found(p).at.lat, lon: found(p).at.lon }]);
-    const allButton = h('button.btn', { type: 'button', onclick: () => { const list = exact(); if (list.length) savePositions(list); } }), progress = h('span.muted');
+    const allButton = h('button.btn', { type: 'button', title: 'Saves them without checking each one. You can undo it.', onclick: () => { const list = exact(); if (list.length) savePositions(list); } }), progress = h('span.muted'), bar = h('progress', { 'aria-hidden': 'true' }), count = h('span');
     /** What is known about where each place is, in the list */
     const mark = () => {
-      for (const r of body.children) if (r.dataset.place) r.children[1].textContent = status(r.dataset.place, saved.get(r.dataset.place)).text;
+      for (const r of body.children) if (r.dataset.place) { const s = status(r.dataset.place, saved.get(r.dataset.place)); r.children[1].textContent = s.text; r.children[1].classList.toggle('saved', !!s.done); }
       const left = [...usage.keys()].filter(p => found(p) === undefined).length, n = exact().length;
       progress.textContent = left ? `Looking up places… ${usage.size - left} of ${usage.size}` : '';
       allButton.textContent = `Save all exact matches (${n})`; allButton.disabled = !n || !!left;
-      unsavedText.textContent = ` Only show places without a saved position (${[...usage.keys()].filter(p => !isSaved(p)).length})`;
+      const groups = [...usage.keys()].map(groupOf), many = { all: groups.length, unsaved: groups.filter(g => g !== 'saved').length };
+      for (const g of groups) many[g] = (many[g] || 0) + 1;
+      for (const o of show.options) { o.textContent = `${SHOW[o.value]} (${many[o.value] || 0})`; o.hidden = !many[o.value] && !['all', 'unsaved', 'saved', listing.show].includes(o.value); }
+      bar.max = Math.max(1, groups.length); bar.value = many.saved || 0;
+      count.textContent = `${many.saved || 0} of ${plural(groups.length, 'place')} saved`;
     };
     // The county check, if it is on in the settings: place => what it says. An event's date counts only if no event there is later.
     let county = new Map(), countyFor = -1;
@@ -213,26 +239,31 @@
     };
     let sayCounty = null;
     const markCounty = (r) => { const on = county.has(r.dataset.place), pill = r.querySelector('.county'); if (on && !pill) r.children[0].append(h('span.tagpill.county', 'check county')); else if (!on && pill) pill.remove(); };
-    const lookUpAll = () => lookUp([...usage.keys()], () => { if (open) mark(); return open; }).catch(e => { console.error(e); progress.textContent = 'The place list could not be opened.'; });
+    const lookUpAll = () => lookUp([...usage.keys()], () => { if (open) { if (listing.show === 'all' && listing.sort !== 'position') mark(); else drawList(true); } return open; }).catch(e => { console.error(e); progress.textContent = 'The place list could not be opened.'; });
 
     const refresh = () => { usage = t.placeUsage(); saved = t.placePositions(); alike = Match.alikePlaces([...usage.keys()]); if (!usage.has(place)) place = null; drawList(); lookUpAll(); checkCounties().catch(e => console.error(e)); };
-    const drawList = () => {
+    const parts = (p) => p.split(',').map(x => x.trim()).reverse().join(', '); // the country first, then the county
+    const RANK = ['check', 'differs', 'part', 'none', 'exact', '', 'saved']; // those that need the most attention first
+    const ORDER = { name: () => 0, area: (a, b) => parts(a).localeCompare(parts(b)), position: (a, b) => RANK.indexOf(groupOf(a)) - RANK.indexOf(groupOf(b)), used: (a, b) => usage.get(b) - usage.get(a) };
+    /** stay: what is shown beside it stays as it is, with anything typed there, if it is still about the same place */
+    const drawList = (stay) => {
       const words = fold(find.value).split(/\s+/).filter(Boolean);
-      const list = [...usage.keys()].filter(p => (!only.checked || alike.has(p)) && (!unsaved.checked || !isSaved(p)) && (!wrong.checked || county.has(p)) && words.every(w => fold(p).includes(w))).sort((a, b) => a.localeCompare(b));
+      const list = [...usage.keys()].filter(p => (!only.checked || alike.has(p)) && fits(p) && (!wrong.checked || county.has(p)) && words.every(w => fold(p).includes(w))).sort((a, b) => ORDER[listing.sort](a, b) || a.localeCompare(b)), was = place;
       onlyText.textContent = ` Only show similar places (${alike.size})`;
       if (!list.includes(place)) place = list[Math.min(Math.max(0, shown.indexOf(place)), list.length - 1)] || null; // the one after it, if it is no longer in the list
       shown = list;
-      clear(body).append(...list.map(p => h('tr' + (p === place ? '.sel' : ''), { ...act(() => { place = p; for (const r of body.children) r.classList.toggle('sel', r.dataset.place === p); drawSide(); }), role: 'row', 'data-place': p },
+      clear(body).append(...list.map(p => h('tr' + (p === place ? '.sel' : ''), { ...act(() => choose(p)), role: 'row', 'data-place': p },
         h('td', p, alike.has(p) ? h('span.tagpill', 'similar') : null), h('td.muted'), h('td', { style: { textAlign: 'right' } }, String(usage.get(p))))));
-      if (!list.length) body.appendChild(h('tr', h('td.muted', { colspan: '3' }, !usage.size ? 'No places in this tree yet.' : unsaved.checked && !only.checked && !words.length ? 'All places have a saved position.' : only.checked && !unsaved.checked && !words.length ? 'No similar places found.' : 'No matches.')));
+      if (!list.length) body.appendChild(h('tr', h('td.muted', { colspan: '3' }, !usage.size ? 'No places in this tree yet.' : listing.show === 'unsaved' && !only.checked && !wrong.checked && !words.length ? 'All places have a saved position.' : only.checked && listing.show === 'all' && !words.length ? 'No similar places found.' : 'No matches.')));
       for (const r of body.children) if (r.dataset.place) markCounty(r);
+      show.value = listing.show; sort.value = listing.sort;
       mark();
-      drawSide();
+      if (stay !== true || place !== was) drawSide();
     };
     const drawSide = () => {
       clear(side);
       const line = last();
-      if (line) side.append(line);
+      clear(did).append(line || '');
       if (!place) return;
       const box = h('input.f', { type: 'text', value: place, 'aria-label': 'Rename to' }), hint = h('div.muted.tidy-hint');
       const also = (alike.get(place) || []).map(p => ({ p, box: h('input', { type: 'checkbox', onchange: () => update() }) }));
@@ -268,26 +299,30 @@
       sayCounty();
       box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.ctrlKey) { e.preventDefault(); change(); } });
       const at = t.placeEvents(place), link = (id) => { const a = FT.UI.personLink(app, id, { view: 'individual', years: false }); a.addEventListener('click', () => d.close(), true); return a; };
-      side.append(...[h('div.src-row', h('span.lab', 'Rename to'), h('div.place-rename', box, btn)), hint, says,
+      const i = shown.indexOf(place), arrow = (by, text, title) => h('button.btn.small', { type: 'button', title, 'aria-label': title, disabled: !shown[i + by], onclick: () => { step(by); const b = side.querySelector('.place-nav')?.children[by < 0 ? 0 : 2]; if (b) (b.disabled ? side.querySelector('.place-nav .btn:not(:disabled)') : b)?.focus(); } }, text);
+      const rename = [h('h4.tidy-head', 'Name'), h('div.src-row', h('span.lab', 'Rename to'), h('div.place-rename', box, btn)), hint, says,
         also.length ? h('div.src-row', h('span.lab', 'Similar places. Select any that are the same place to rename them too.'), also.map(x => h('div.tidy-alike', h('label', x.box, ' ', x.p, h('span.muted', ' · ' + plural(usage.get(x.p), 'event'))),
-          h('button.btn.small', { type: 'button', title: 'Copy this name to the box above', onclick: () => { box.value = x.p; x.box.checked = false; update(); box.focus(); } }, 'Use this name')))) : null,
+          h('button.btn.small', { type: 'button', title: 'Copy this name to the box above', onclick: () => { box.value = x.p; x.box.checked = false; update(); box.focus(); } }, 'Use this name')))) : null];
+      const naming = only.checked || wrong.checked; // when looking for names to correct, that comes first
+      side.append(...[h('div.place-top', h('h3', place), h('div.place-nav', arrow(-1, '‹', 'Previous place'), h('span.muted', `${i + 1} of ${shown.length}`), arrow(1, '›', 'Next place'))),
+        ...(naming ? rename : []),
         panel.el,
         h('h4.tidy-head', 'Used for (' + at.length + ')'),
         ...at.slice(0, 100).map(({ owner, event }) => {
           const f = t.family(owner), ids = f ? [f.husband, f.wife].filter(Boolean) : [owner], date = FT.V.dateText(event);
           return h('div.rel', ids.length ? ids.map((id, i) => [i ? ' & ' : '', link(id)]) : 'A family', h('span.muted', ' · ' + FT.eventLabel(event) + (date ? ', ' + date : '')));
         }),
-        at.length > 100 ? h('div.muted', `and ${at.length - 100} more`) : null].filter(Boolean));
+        at.length > 100 ? h('div.muted', `and ${at.length - 100} more`) : null,
+        ...(naming ? [] : rename)].filter(Boolean));
       update();
       panel.show(place, saved.get(place));
     };
-    find.addEventListener('input', drawList);
-    only.addEventListener('change', drawList);
-    unsaved.addEventListener('change', drawList);
-    wrong.addEventListener('change', drawList);
+    find.addEventListener('input', () => drawList());
+    only.addEventListener('change', () => drawList());
+    wrong.addEventListener('change', () => drawList());
     const d = dialog({ title: 'Places', buttons: [{ label: 'Close' }], onClose: () => { open = false; } });
     d.el.classList.add('places-dialog');
-    d.body.append(h('div.src-cols', h('div.src-listing', find, h('label', only, onlyText), h('label', unsaved, unsavedText), wrongRow, h('div.nl-wrap', h('table.grid', h('thead', h('tr', h('th', 'Place'), h('th', 'Position'), h('th', { style: { textAlign: 'right' } }, 'Used'))), body)), h('div.place-all', allButton, progress)), side));
+    d.body.append(h('div.src-cols', h('div.src-listing', find, h('div.place-pick', h('label', 'Show ', show), h('label', 'Sort by ', sort)), h('label', only, onlyText), wrongRow, h('div.nl-wrap', h('table.grid', h('thead', h('tr', h('th', 'Place'), h('th', 'Position'), h('th', { style: { textAlign: 'right' } }, 'Used'))), body)), did, h('div.place-all', allButton, progress, h('div.place-count', bar, count))), side));
     refresh();
     const at = start && body.querySelector('tr.sel');
     if (at) at.scrollIntoView({ block: 'center' });
