@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.1 (2027-01-02)
+
+- Fixed: if the folder of a tree opened through a linked folder or a network drive was renamed or disconnected, the message did not say that the folder was not found.
+
 ## 2.4.0 (2027-01-02)
 
 ### Wording

@@ -249,7 +249,8 @@ function fileKey(f) {
   const folder = () => real(path.dirname(full));
   return (real(full) || (folder() ? path.join(folder(), path.basename(full)) : full)).toLowerCase();
 }
-function allow(f) { if (f) allowed.add(fileKey(f)); }
+/** Also by the path as it was given: that is all there is to go by once its folder was renamed or its drive disconnected */
+function allow(f) { if (f) allowed.add(fileKey(f)).add(path.resolve(f).toLowerCase()); }
 const isAllowed = (f) => !!f && allowed.has(fileKey(f));
 /** Is this the file of a tree that is open, in any tab? */
 const isOpen = (f) => [treeFile, ...openTrees].some(x => x && fileKey(x) === fileKey(f));

@@ -19,7 +19,13 @@ for (const kind of ['showSaveDialog', 'showOpenDialog', 'showMessageBox']) {
 
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 const finish = (err) => { console.log(err ? 'FAILED ' + (err.stack || err) : 'PASSED'); app.exit(err ? 1 : 0); };
-app.once('browser-window-created', (e, win) => win.webContents.once('did-finish-load', async () => {
+app.once('browser-window-created', (e, win) => {
+  // The same size on every computer: Windows keeps a window within a small screen unless it has a largest size of its own
+  win.setMaximumSize(4000, 3000);
+  win.setSize(1360, 880);
+  win.webContents.once('did-finish-load', () => run(win));
+});
+async function run(win) {
   const js = (code) => win.webContents.executeJavaScript(code).catch(e => { throw new Error(e.message + '\n' + code); });
   /** Wait until a condition in the page (as text) or here (a function) holds */
   const until = async (cond) => {
@@ -39,7 +45,7 @@ app.once('browser-window-created', (e, win) => win.webContents.once('did-finish-
     close: async () => { let gone = false; win.once('closed', () => { gone = true; }); win.close(); await wait(400); return gone; },
   };
   try { await require('./steps.js')[process.env.FT_TEST_STEPS](helpers); finish(); } catch (err) { finish(err); }
-}));
+}
 app.on('will-quit', (e) => e.preventDefault()); // the steps go on after the window closes; finish() ends the program
 
 process.argv = [process.argv[0], 'x'];

@@ -2766,8 +2766,7 @@ module.exports = {
     // A small window with everything larger still has a few names, and every button
     t.win.setSize(900, 600);
     t.win.webContents.setZoomFactor(1.5);
-    await t.wait(500);
-    assert.ok(await t.js(`document.body.classList.contains('no-side')`), 'closed, to leave room for the view');
+    await t.until(`document.body.classList.contains('no-side')`); // closed, to leave room for the view (a slow computer reports the new size late)
     await t.click('◨Names');
     await t.js(`FT.app.go('I3', 'family'); FT.app.jumpTo('I60'); 0`);
     await t.wait(200);
@@ -3796,6 +3795,26 @@ module.exports = {
     assert.deepStrictEqual([await t.js(`FT.app.path`), fs.existsSync(was)], [file, false]);
   },
 
+  async 'the folder of a tree opened through a linked folder was renamed'(t) {
+    await ready(t);
+    const real = path.join(t.dir, 'real'), link = path.join(t.dir, 'link'), photo = path.join(t.dir, 'ann.png');
+    fs.mkdirSync(real);
+    fs.copyFileSync(t.tree, path.join(real, 'Kin.ged'));
+    fs.writeFileSync(photo, 'x');
+    fs.symlinkSync(real, link, 'junction');
+    await open(t, path.join(link, 'Kin.ged'));
+    fs.renameSync(real, real + ' renamed');
+    t.answers.push({ filePaths: [photo] });
+    await t.js(`FT.app.addPhotos('I1'); 0`);
+    await t.until(`document.querySelector('.toast.err')`);
+    assert.match((await toasts(t)).join(), /folder for this tree was not found/);
+    await t.js(`FT.app.tree.toggleBookmark('I2'); 0`);
+    t.asked.length = 0;
+    t.answers.push({ response: 1 });
+    await t.js(`FT.app.save().then(() => 0)`);
+    assert.deepStrictEqual([t.asked[0].options.message, await t.js(`FT.app.tree.dirty`)], ['The folder for this tree was not found.', true]);
+  },
+
   async 'a file reached another way is the same file'(t) {
     await ready(t);
     const link = path.join(t.dir, 'link');
@@ -4170,7 +4189,7 @@ module.exports = {
     await t.js(`FT.app.go('I1', 'family'); 0`);
     assert.deepStrictEqual(await t.js(look), [true, true, false], 'the day is closed first');
     t.win.webContents.setZoomFactor(1.25);
-    await t.wait(400);
+    await t.until(`!document.querySelector('.sb-sum').classList.contains('open')`); // a slow computer reports the new size late
     assert.deepStrictEqual(await t.js(look), [true, false, false], 'then the summary');
     // They can be opened by hand, and closed
     await head('.sb-sum');
@@ -4183,6 +4202,7 @@ module.exports = {
     // On a big screen both are open as before
     t.win.webContents.setZoomFactor(1);
     t.win.setContentSize(1900, 1000);
+    await t.until(`innerWidth > 1850 && innerHeight > 950`);
     await t.wait(400);
     await head('.sb-sum');
     assert.deepStrictEqual(await t.js(look), [true, true, true]);
