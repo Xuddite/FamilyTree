@@ -86,7 +86,7 @@
     nameYears(p) { const y = this.t.lifespan(p); return this.name(p) + (y ? ' (' + y + ')' : ''); }
     spouseName(sf) { return sf.spouse ? this.name(sf.spouse) : 'unknown spouse'; }
     /** Someone's own children in one of their families: not those who are only the step-children of a later partner */
-    kids(pid, fid) { return this.t.children(fid).filter(c => !this.t.addedParents(c.id, pid).some(a => a.fam === fid)); }
+    kids(pid, fid) { return this.t.ownChildren(pid, fid); }
 
     // ---------- events ----------
     /** An event's date, with its original wording if it has one */

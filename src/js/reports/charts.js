@@ -111,18 +111,18 @@
     return node;
   }
   /** Someone's descendants: { p, spouses: [family], kids, branch }. Someone who is there twice has their children shown once. */
-  function descendantTree(rep, pid, gens, info, spouses, branch) {
+  function descendantTree(rep, pid, gens, info, spouses, branch, from) {
     const t = rep.t, p = t.person(pid), node = { p, branch: branch === undefined ? -1 : branch, spouses: [], kids: [] }, depth = info.at;
     info.people.add(pid); info.depth = Math.max(info.depth, depth);
-    if (info.seen.has(pid)) { node.again = true; return node; }
-    info.seen.add(pid);
+    if (!from) info.places = t.descendantPlaces(pid, gens);
+    if (info.places.get(pid).from !== (from || '')) { node.again = true; return node; }
     const fams = t.spouseFamilies(pid);
     if (spouses) node.spouses = fams.map(sf => ({ sf, p: sf.spouse }));
     if (depth >= gens) return node;
     info.at = depth + 1;
-    const kids = fams.flatMap((sf, i) => rep.kids(pid, sf.fam).map(c => [c, i]));
+    const kids = fams.flatMap((sf, i) => rep.kids(pid, sf.fam).map(c => [c, i, pid + '|' + sf.fam]));
     // The colours start with the first children there are several of
-    kids.forEach(([c, i], n) => { const kid = descendantTree(rep, c.id, gens, info, spouses, branch === undefined && kids.length > 1 ? n : branch); kid.family = i; node.kids.push(kid); });
+    kids.forEach(([c, i, at], n) => { const kid = descendantTree(rep, c.id, gens, info, spouses, branch === undefined && kids.length > 1 ? n : branch, at); kid.family = i; node.kids.push(kid); });
     info.at = depth;
     return node;
   }
@@ -163,7 +163,7 @@
 
   /** Draws box charts. o: { type, gens, up, across, detail, colors, spouses } */
   function boxChart(rep, pid, o) {
-    const W = { names: 44, years: 44, full: 56 }[o.detail], shapes = [], info = { people: new Set(), depth: 0, at: 1, seen: new Set(), up: new Map() };
+    const W = { names: 44, years: 44, full: 56 }[o.detail], shapes = [], info = { people: new Set(), depth: 0, at: 1, up: new Map() };
     const up = o.type === 'descendants' ? null : ancestorTree(rep.t, pid, o.up, info);
     const down = o.type === 'descendants' || o.type === 'hourglass' ? descendantTree(rep, pid, o.gens, info, o.spouses) : null;
     const marks = (s) => rep.marriageMark(s.sf, true);

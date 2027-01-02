@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
 const { Tree, capitals, formatName } = require('../src/js/model.js');
 const { exportGedcom } = require('../src/js/gedcom-export.js');
 const { importGedcom } = require('../src/js/gedcom-import.js');
@@ -634,4 +636,13 @@ test('a new record never gets the number of one that is kept as it was, or that 
   const t = new Tree(readTreeFile('0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @S1@ SUBM\n1 NAME Ann /Example/\n0 @I1@ INDI\n1 NAME Bob /Example/\n1 ASSO @I2@\n2 ROLE GODP\n0 TRLR\n').data);
   assert.notStrictEqual(t.addSource({ title: 'Register' }), 'S1');
   assert.notStrictEqual(t.addPerson({ names: [{ type: 'birth', given: 'Cas', surname: 'Example' }] }), 'I2');
+});
+
+test('someone related in two ways is named by the closest one', () => {
+  const T = new Tree(readTreeFile(fs.readFileSync(path.join(__dirname, 'test-tree.ged'), 'utf8')).data);
+  const named = (given, surname, more) => T.people().find(p => p.names[0].given === given && p.names[0].surname === surname && (!more || more(p))).id;
+  const lavinia = named('Lavinia', 'Outer'), sons = T.allChildren(lavinia).flatMap(c => T.spouseFamilies(c.id)).map(sf => sf.spouse).filter(Boolean), imogen = sons.find(p => p.names[0].given === 'Imogen').id;
+  // (she is also the niece of Lavinia's husband)
+  assert.strictEqual(T.relationship(lavinia, imogen).term, 'daughter-in-law');
+  assert.strictEqual(T.relationship(imogen, lavinia).term, 'mother-in-law');
 });

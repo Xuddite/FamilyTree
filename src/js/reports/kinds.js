@@ -41,7 +41,7 @@
   // anyone(o): this report isn't about one person. showsLiving: it is mostly about living people, so there is no way to hide them.
   const PAPER = { key: 'paper', label: 'Paper size', std: 'A4', values: Object.keys(D.PAPERS).map(k => [k, k]) };
   // For every report, except where it makes no sense
-  const PRIVACY = [{ key: 'hideLiving', label: 'Hide details of living people', std: false }, { key: 'excludePrivate', label: 'Exclude everything marked private', std: false }];
+  const PRIVACY = [{ key: 'hideLiving', label: 'Hide details of living people', std: false }, { key: 'excludePrivate', label: 'Exclude everything marked private', std: true }];
 
   const kindOf = (key) => KINDS.find(k => k.key === key) || KINDS[0];
   /** The options of a report, those shared by all of them last */
@@ -57,7 +57,7 @@
     return out;
   }
 
-  /** Make a report. how: { name(tree, person), units, today, shared(tree, options): the tree without what is to be left out }.
+  /** Make a report. how: { name(tree, person), title: of the tree, units, today, shared(tree, options): the tree without what is to be left out }.
    * An error with forUser says why it can't be made. */
   function build(tree, key, pid, options, how) {
     how = how || {};
@@ -65,7 +65,7 @@
     if (!t.person(pid) && !(kind.anyone && kind.anyone(o))) throw D.sorry(tree.person(pid) ? 'This person is marked private. Clear "Exclude everything marked private" to include them.' : 'Choose a person.');
     const rep = new D.Report(t, Object.assign({ sources: o.sources !== false }, how.name && { name: how.name }, how.today && { today: how.today }));
     const page = { paper: o.paper, landscape: o.turn === 'landscape' }, doc = kind.make(rep, pid, o, page);
-    return Object.assign({ page, name: doc.title, footer: [t.meta.title, Dates.display(rep.opts.today)].filter(Boolean).join(' · ') }, doc);
+    return Object.assign({ page, name: doc.title, footer: [how.title || t.meta.title, Dates.display(rep.opts.today)].filter(Boolean).join(' · ') }, doc);
   }
 
   const api = { KINDS, kindOf, optionsOf, tidy, build };

@@ -78,7 +78,8 @@
     const pf = rep.t.primaryParents(p.id), parents = pf ? [pf.father, pf.mother].filter(Boolean) : [];
     if (!parents.length) return [];
     const child = { M: 'son', F: 'daughter' }[p.sex] || 'child', kind = { adopted: 'adopted ', foster: 'foster ', step: 'step' }[pf.pedi] || '';
-    const is = rep.t.livingStatus(p, rep.year) === 'living' ? (he.many ? 'are' : 'is') : he.many ? 'were' : 'was';
+    const died = rep.t.dead && rep.t.dead.has(p.id); // also when their death is private and left out
+    const is = !died && rep.t.livingStatus(p, rep.year) === 'living' ? (he.many ? 'are' : 'is') : he.many ? 'were' : 'was';
     return [he.he + ` ${is} the ${kind}${child} of `, ...listed(parents.map(x => [link(x)])), '.', ' '];
   }
 

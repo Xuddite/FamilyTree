@@ -505,6 +505,8 @@
         if (k) k.term = relationshipTerm(k.gA, k.gB, this.person(y).sex, k);
         return k;
       };
+      let best = null; // the closest of them: the one with the fewest steps
+      const found = (x) => { const steps = x.base.gA + x.base.gB; if (!best || steps < best.steps) best = { steps, x }; };
       const mate = (p) => p.sex === 'M' ? 'husband' : p.sex === 'F' ? 'wife' : 'spouse';
       for (const sf of this.spouseFamilies(a)) {
         if (!sf.spouse) continue;
@@ -514,7 +516,7 @@
         if (!k.prefix && k.gA === 1 && k.gB === 0) term = relationshipTerm(1, 0, pb.sex) + '-in-law';
         else if (!k.prefix && k.gA === 1 && k.gB === 1) term = relationshipTerm(1, 1, pb.sex) + '-in-law';
         else term = mate(sf.spouse) + "'s " + k.term;
-        return { kind: 'in-law', blood: false, term, spouse: sf.spouse, side: 'a', base: k };
+        found({ kind: 'in-law', blood: false, term, spouse: sf.spouse, side: 'a', base: k });
       }
       for (const sf of this.spouseFamilies(b)) {
         if (!sf.spouse) continue;
@@ -524,9 +526,28 @@
         if (!k.prefix && k.gA === 1 && k.gB === 1) term = relationshipTerm(1, 1, pb.sex) + '-in-law';
         else if (!k.prefix && k.gA === 0) term = relationshipTerm(0, k.gB, pb.sex) + '-in-law';
         else term = k.term + "'s " + mate(pb);
-        return { kind: 'in-law', blood: false, term, spouse: sf.spouse, side: 'b', base: k };
+        found({ kind: 'in-law', blood: false, term, spouse: sf.spouse, side: 'b', base: k });
       }
-      return { kind: 'none', term: null, blood: false };
+      return best ? best.x : { kind: 'none', term: null, blood: false };
+    }
+
+    /** Someone's children in one of their families, without those who are their own by another family already and are only a step-child here */
+    ownChildren(pid, fid) { return this.children(fid).filter(c => !this.addedParents(c.id, pid).some(a => a.fam === fid)); }
+
+    /** Where each descendant is listed, for a list that goes down a number of generations: where they are nearest to the first person.
+     * Relatives of different generations may have married, so someone can be reached by several lines.
+     * Returns a Map of ID to { gen, number: '1.2.1', from: 'parent|family' }. */
+    descendantPlaces(pid, gens) {
+      const places = new Map([[pid, { gen: 1, number: '1', from: '' }]]);
+      for (const [id, at] of places) { // (goes on through those added meanwhile)
+        if (at.gen >= gens) continue;
+        let n = 0;
+        for (const sf of this.spouseFamilies(id)) for (const c of this.ownChildren(id, sf.fam)) {
+          n++;
+          if (!places.has(c.id)) places.set(c.id, { gen: at.gen + 1, number: at.number + '.' + n, from: id + '|' + sf.fam });
+        }
+      }
+      return places;
     }
 
     childPedi(childId, fid) {
@@ -993,11 +1014,11 @@
       add('title', 'Title', a.title, b.title);
       add('abbr', 'Short title', short(a), short(b));
       add('author', 'Author', a.author, b.author);
-      add('other', 'Additional info', a.other, b.other, true);
-      add('publ', 'Publisher / facts', a.publ, b.publ);
+      add('other', 'Other details', a.other, b.other, true);
+      add('publ', 'Publisher', a.publ, b.publ);
       if (a.repo && b.repo && !this._sameRepository(a.repo, b.repo)) add('repo', 'Repository', kept(a), kept(b));
       else add('callno', 'Call number', a.callno, b.callno, true);
-      add('text', 'Actual text', a.text, b.text, true);
+      add('text', 'Text from the source', a.text, b.text, true);
       return out;
     }
     _sameRepository(idA, idB) {

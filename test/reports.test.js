@@ -110,7 +110,7 @@ test('narrative report: sentences, and numbered source notes', () => {
   assert.match(all, /Barnaby Larkspur was born around 1728 in Saltmere, Eastvale, Fictland\. He died in Sep 1791 in Fort Example, Prairie Province, Newland, aged about 63\./);
   assert.match(all, /He married Edith Merriweather on 8 Jul 1755 in Little Dripping, Northshire, Fictland\./);
   assert.match(all, /Horace Stanley Larkspur \(1758–1833\) – no\. 2/);
-  const sourced = TREE.people().map(p => build('narrative', p.id, { who: 'person' })).filter(d => d.blocks.some(b => b.k === 'notes'));
+  const sourced = TREE.people().map(p => build('narrative', p.id, { who: 'person', excludePrivate: false })).filter(d => d.blocks.some(b => b.k === 'notes'));
   assert.ok(sourced.length > 0);
   for (const d of sourced) {
     // Numbered in the order they come up, each one in the list once, and each one used
@@ -118,7 +118,7 @@ test('narrative report: sentences, and numbered source notes', () => {
     assert.deepStrictEqual([...new Set(marks)], items.map(x => x.n));
     assert.deepStrictEqual(items.map(x => x.n), items.map((_, i) => i + 1));
   }
-  assert.ok(!TREE.people().some(p => build('narrative', p.id, { who: 'person', sources: false }).blocks.some(b => b.k === 'notes' || (b.runs || []).some(r => r.note))));
+  assert.ok(!TREE.people().some(p => build('narrative', p.id, { who: 'person', sources: false, excludePrivate: false }).blocks.some(b => b.k === 'notes' || (b.runs || []).some(r => r.note))));
 });
 
 test('timeline', () => {
@@ -377,7 +377,8 @@ test('leaving out what is private: a private death does not make someone living,
   assert.ok(bar.w < 1 && !bar.dash, 'no life up to this year, and no sign of the death either');
   assert.doesNotMatch(text(doc), /2010|deceased/);
   const pair = small((x, person) => { const a = person('Adam', 'M'), b = person('Eve', 'F', {}, { private: true }), f = x.addFamily(a, b); x.addChild(f, person('Cid', 'M')); x.updateFamily(f, { notMarried: true }); return { a }; });
-  assert.match(text(build('family', pair.a, {}, pair.t)), /Not married/);
+  assert.match(text(build('family', pair.a, { excludePrivate: false }, pair.t)), /Not married/);
+  assert.doesNotMatch(text(build('family', pair.a, {}, pair.t)), /Not married|Eve/, 'left out unless asked for');
   assert.doesNotMatch(text(build('family', pair.a, { excludePrivate: true }, pair.t)), /Not married|Eve/);
 });
 
@@ -385,4 +386,37 @@ test('calendar: the weeks of a month share one page', () => {
   const html = Writers.toHtml(build('calendar', 'I1', { year: 2027 })), [, high] = /<table class="calendar" style="height:([\d.]+)mm">/.exec(html);
   assert.ok(high < pageSize({ paper: 'A4', landscape: true }).ph - 12);
   assert.ok(/<tr style="height:16\.67%">/.test(html) && !/<tr style="height:[\d.]+mm/.test(html));
+});
+
+test('descendants who can be reached by lines of different lengths are listed where they are nearest', () => {
+  // Ann had Bob and Cat. Bob's daughter Dot married Ann's son Abe: their children are grandchildren of Ann by Abe, and great-grandchildren by Dot
+  const { t, a } = small((x, person) => {
+    const ann = person('Ann', 'F', { BIRT: '1900' }), bob = person('Bob', 'M', { BIRT: '1920' }), abe = person('Abe', 'M', { BIRT: '1940' }), dot = person('Dot', 'F', { BIRT: '1942' }), eli = person('Eli', 'M', { BIRT: '1965' }), fay = person('Fay', 'F', { BIRT: '1990' });
+    const f1 = x.addFamily(null, ann); x.addChild(f1, bob); x.addChild(f1, abe);
+    const f2 = x.addFamily(bob, null); x.addChild(f2, dot);
+    const f3 = x.addFamily(abe, dot); x.addChild(f3, eli);
+    const f4 = x.addFamily(eli, null); x.addChild(f4, fay);
+    return { a: ann };
+  });
+  // Four generations: Fay is the daughter of a grandson
+  for (const spouses of [true, false]) {
+    const doc = build('descendants', a, { gens: 4, spouses }, t), lines = wordsOf(doc);
+    assert.ok(lines.some(x => /^1\.2\.1\.1 Fay Example/.test(x)), lines.join('\n'));
+    assert.strictEqual(lines.filter(x => /Eli Example/.test(x) && /see 1\.2\.1/.test(x)).length, 1, lines.join('\n'));
+    assert.match(doc.info, /^6 people, 4 generations/);
+    assert.match(Writers.toHtml(doc), /href="#d1\.2\.1"[^]*id="d1\.2\.1"|id="d1\.2\.1"[^]*href="#d1\.2\.1"/, 'the link goes to where they are');
+  }
+  for (const type of ['descendants', 'hourglass']) assert.match(text(build('wall', a, { type, gens: 4 }, t)), /Fay/, type);
+});
+
+test('narrative report: someone whose death is private and left out is still written about in the past', () => {
+  const { t, a } = small((x, person) => {
+    const mum = person('Mum', 'F'), a = person('Zed', 'F', { BIRT: '5 MAR 1950', DEAT: '1 JAN 2010' });
+    x.addChild(x.addFamily(null, mum), a);
+    x.updatePerson(a, { events: x.person(a).events.map(e => (e.type === 'DEAT' ? { ...e, private: true } : e)) });
+    return { a };
+  });
+  const said = text(build('narrative', a, { who: 'person', excludePrivate: true }, t));
+  assert.match(said, /was the daughter of/);
+  assert.doesNotMatch(said, /is the daughter of|2010/);
 });

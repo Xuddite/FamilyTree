@@ -128,9 +128,10 @@
 
   function duplicatesDialog(app) {
     const t = app.tree, area = h('div');
-    let showAll = false, last = () => null;
+    let showAll = false, last = () => null, all = [], from = -1; // from: the state of the tree they were looked for in
     const draw = () => {
-      const marked = different(), all = Match.duplicates(t), open = all.filter(d => !marked.has(d.key)), shown = showAll ? all : open, hidden = all.length - open.length;
+      if (from !== t.edits) { all = Match.duplicates(t); from = t.edits; }
+      const marked = different(), open = all.filter(d => !marked.has(d.key)), shown = showAll ? all : open, hidden = all.length - open.length;
       const top = d.body.scrollTop;
       clear(area).append(...[last(),
         h('p.muted', { style: { marginTop: 0 } }, open.length ? `${plural(open.length, 'possible duplicate')} found, most likely first. Nothing is merged until you review and confirm it.` : 'No duplicates found.'),

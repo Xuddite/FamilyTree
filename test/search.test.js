@@ -189,3 +189,11 @@ test('"Any name" also finds a name the way it is shown, with the surname first',
   const id = t.addPerson({ names: [{ type: 'birth', given: '예시', surname: '가', surnameFirst: true }] });
   for (const [op, value] of [['contains', '가예시'], ['is', '가예시'], ['contains', '예시 가']]) assert.deepStrictEqual(find(t, [cond('name', op, value)]), [id], op + ' ' + value);
 });
+
+test('the notes and sources of a marriage are searched too', () => {
+  const t = new Tree(), ann = t.addPerson({ names: [{ type: 'birth', given: 'Ann', surname: 'Example' }] }), bob = t.addPerson({ names: [{ type: 'birth', given: 'Bob', surname: 'Sample' }] }), f = t.addFamily(bob, ann);
+  const page = t.addSource({ title: 'Parish register' }), cert = t.addSource({ title: 'Marriage certificate' });
+  t.family(f).citations = [{ source: cert }];
+  t.updateFamily(f, { notes: ['Eloped by night'], events: [{ type: 'MARR', date: '1850', note: 'Two witnesses', citations: [{ source: page }] }] });
+  for (const [field, words] of [['notes', 'eloped'], ['notes', 'witnesses'], ['sources', 'certificate'], ['sources', 'parish']]) assert.deepStrictEqual(find(t, [cond(field, 'contains', words)]), [ann, bob], words);
+});

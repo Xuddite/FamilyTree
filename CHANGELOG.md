@@ -13,11 +13,15 @@
 - Fixed: numbers with commas, such as a film number, changed when you edited a source made from a template.
 - Fixed: looking at a photo could change its caption.
 - A year typed with two digits, such as 12 Jun 85, is now asked about instead of being saved as the year 85.
+- Adding a source is simpler. A new source and where you used it are filled in separately, and the volume, page and line can have a box each.
+- A source template fills in what the tree already knows, such as the name and the date.
 
 ### Private and living people
 - Fixed: with living people hidden, a photo of a living person could still be exported with its caption, and so could people with no birth date who may be living.
 - Fixed: with private details excluded, an export could still contain adoptions, "did not marry", the address of an event, the names of witnesses, and notes, copyright lines and records written by other programs.
 - Exports that hide living people no longer contain the full folder names of photos on your computer, or who the primary individual is.
+- Exports and reports leave out people and details marked Private unless you choose to include them.
+- The Export window starts with People and Living people, and says how many people are marked private.
 
 ### Opening and exporting files
 - Fixed: a file that was cut short opened without a warning.
@@ -37,19 +41,49 @@
 - Automatic backups are only made when something has changed, and older ones are only deleted after a save that worked. Backups you make yourself are never deleted automatically.
 - If unsaved changes can't be autosaved, it is tried again, and you are told.
 - Restoring a backup without photos lists the files that are missing. A file that isn't a family tree is refused before anything is copied.
+- Restoring a backup starts in the folder with your backups, and can be done from the welcome screen.
+- A new tree goes by the name of its file until you rename it.
 - If the folder of your tree was renamed or moved while it is open, nothing is saved in the old place. You can choose where to save.
 - Opening a file that is already open, for example through a shortcut to its folder, goes to its tab.
 - `Ctrl+S` while a window is open now says that the tree wasn't saved.
 
 ### Views
+- Small buttons are larger everywhere, and their text is easier to read.
+- With larger text or a smaller window, the names sidebar closes by itself to make room, and names in Family are no longer cut off. Every tab can be reached, and Save, Undo and Redo stay in the window.
+- The names sidebar shows at least ten people on a laptop. On this day and Life summary close when there is no room, and can be opened again.
+- Messages stay longer, have an X, and no longer cover each other.
+- New: Help > Keyboard shortcuts (`F1`).
+- Name List starts with the birth and death dates and places as columns. Fixed: ID numbers were sorted as text, and couples without a marriage date were mixed with unmarried people.
+- Fixed: text starting with =, +, - or @ could become a formula when the exported name list was opened in a spreadsheet.
+- Right-click menus for people are shorter. The views are under "Show in".
+- In Family, the link "and 3 more marriages below" goes to the other marriages.
+- Pedigree shows long titles in full, and the seventh generation has larger text.
+- Fixed: Descendants, its report and its charts could leave out people when relatives of different generations married.
+- Fixed: some in-laws were named by a distant relationship instead of the closest one.
+- Screen readers now say the names of the boxes in the edit windows, and read messages aloud.
 - The Timeline no longer warns about dates that can be right, or about adopted children.
 - Fixed: in Places, the map didn't move to the position you typed or chose.
 - The Individual page uses one column when there is little room. Before, events were hidden behind the boxes on the right, and place names were broken in the middle of a word.
 
 ### Adding people
+- The form for a new person starts with Birth and Death. ID #, FamilySearch ID and Tags are under "More details".
+- A name you typed to look for someone goes into the form when you add a new person. Press Enter to add them when there are no matches.
+- Removing an event has a bin, so it isn't mistaken for the X that empties a box.
+- Fixed: the highlighted person could go out of sight when choosing with the arrow keys.
+- Find duplicates no longer searches again after every "Not a duplicate".
 - Someone who is already one parent is no longer offered as the other.
 - Fixed: when merging two people who were each other's friend or witness, the person became their own friend.
 - Fixed: deleting one of a couple without children removed what was recorded about their marriage.
+
+### Reports
+- Fixed: the Narrative report wrote "is" about someone who has died when their death is private and left out.
+
+### Search
+- Searching by name lists people whose main name matches first, and shows which other name matched for the rest.
+- Advanced search for notes and sources includes those of marriages.
+
+### Settings
+- "UI scale" is now "Text and button size", first on the Display tab. The tabs are called "Startup and saving", "Folders", "Names and dates" and "Display", and the window grows to show more settings.
 
 ### Map
 - The Map view opens faster the first time. Places are now looked up in the background after the program starts.

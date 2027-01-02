@@ -82,8 +82,8 @@
     kids: F('Family', 'Number of children', 'count', (t, p) => [t.allChildren(p.id).length]),
     neverMarried: F('Family', 'Never married', 'yesno', (t, p) => [!!p.neverMarried]),
 
-    notes: F('Record', 'Notes', 'text', (t, p) => p.notes.concat(p.events.map(e => e.note))),
-    sources: F('Record', 'Sources', 'text', (t, p) => [p, ...p.names, ...p.events].flatMap(x => x.citations || []).map(c => t.sourceTitle(c.source))),
+    notes: F('Record', 'Notes', 'text', (t, p) => [p, ...t.spouseFamilies(p.id).map(sf => sf.family)].flatMap(x => x.notes.concat(x.events.map(e => e.note)))),
+    sources: F('Record', 'Sources', 'text', (t, p) => [p, ...p.names, ...t.spouseFamilies(p.id).map(sf => sf.family), ...allEvents(t, p)].flatMap(x => x.citations || []).map(c => t.sourceTitle(c.source))),
     photos: F('Record', 'Has photos', 'yesno', (t, p) => [!!t.mainPhoto(p)]),
     files: F('Record', 'Has documents, sound or video', 'yesno', (t, p) => [t.photos(p).some(x => M.MediaFiles.kind(x.rec) !== 'photo')]),
     tags: F('Record', 'Tags', 'text', (t, p) => p.tags || []),

@@ -9,21 +9,19 @@
     const pid = app.current;
     const st = app.viewState.descendants || (app.viewState.descendants = { gens: 4 });
     const collapsed = app._descCollapsed || (app._descCollapsed = new Set());
-    let count = 0;
-    const seen = new Set();
+    const places = t.descendantPlaces(pid, st.gens), seen = new Set(); // each person has their children shown once, where they are nearest
 
     const tools = h('div.tools', h('span.muted', 'Generations'),
       [2, 3, 4, 6, 10, 99].map(n => h('button.btn.small' + (n === st.gens ? '.primary' : ''), { onclick: () => { st.gens = n; collapsed.clear(); app.saveViewState(); app.render(); } }, n === 99 ? 'All' : String(n))),
       h('button.btn.small', { onclick: () => { collapsed.clear(); app.render(); } }, 'Expand all'));
     el.appendChild(h('div.view-head', h('h1', 'Descendants of ', nameText(t, pid), numberMark(t.person(pid))), tools));
 
-    function node(p, gen, via, tags) {
-      const loop = seen.has(p.id);
-      if (!loop) count++;
+    function node(p, gen, via, tags, from) {
+      const loop = places.get(p.id).from !== (from || '');
       seen.add(p.id);
       const fams = t.spouseFamilies(p.id);
       // p's own child is listed once, under the birth or adoptive family, not again under a step-parent p married
-      const kidsOf = (sf) => t.children(sf.fam).filter(c => !t.addedParents(c.id, p.id).some(a => a.fam === sf.fam));
+      const kidsOf = (sf) => t.ownChildren(p.id, sf.fam);
       const hasKids = fams.some(sf => kidsOf(sf).length);
       const key = (via || '') + '>' + p.id;
       const isCollapsed = collapsed.has(key);
@@ -40,7 +38,7 @@
         li.appendChild(h('div.sp', !t.event(sf.family, 'MARR') && (sf.family.notMarried || !sf.spouse) ? 'with ' : 'm. ' + marriageYear(t, sf.family), personLink(app, sf.spouse, { blank: sf.family.children.length && !t.event(sf.family, 'MARR') ? 'unknown other parent' : 'unknown spouse' }), marriageEnd(t, sf.family)));
         if (canGo && !isCollapsed && kidsOf(sf).length) {
           const ul = h('ul');
-          for (const c of kidsOf(sf)) ul.appendChild(node(c, gen + 1, key, FT.V.childTags(app, c, sf.fam, [p.id])));
+          for (const c of kidsOf(sf)) ul.appendChild(node(c, gen + 1, key, FT.V.childTags(app, c, sf.fam, [p.id]), p.id + '|' + sf.fam));
           li.appendChild(ul);
         }
       }
@@ -49,7 +47,7 @@
 
     const tree = h('div.desc.panel', h('ul', node(t.person(pid), 1, '')));
     el.appendChild(tree);
-    el.querySelector('.view-head h1').appendChild(h('span.muted', { style: { fontSize: '.7em', marginLeft: '10px' } }, count + (count === 1 ? ' person' : ' people') + ' shown'));
+    el.querySelector('.view-head h1').appendChild(h('span.muted', { style: { fontSize: '.7em', marginLeft: '10px' } }, seen.size + (seen.size === 1 ? ' person' : ' people') + ' shown'));
   }
 
   function marriageYear(t, f) {

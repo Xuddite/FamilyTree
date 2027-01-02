@@ -21,11 +21,11 @@
       if (!copies.has(key)) copies.set(key, Doc.treeFor(tree, o));
       return copies.get(key);
     };
-    const how = () => ({ name: nameText, units: Prefs.values.units, shared });
+    const how = () => ({ name: nameText, units: Prefs.values.units, shared, title: app.treeTitle() });
     const remember = () => {
       kept.kind = st.kind.key;
-      // The family and the year belong to this time only
-      kept.options[st.kind.key] = Object.fromEntries(Object.entries(st.options).filter(([k]) => k !== 'family' && k !== 'year'));
+      // The family and the year belong to this time only, and what is private is left out again next time, to be safe
+      kept.options[st.kind.key] = Object.fromEntries(Object.entries(st.options).filter(([k]) => k !== 'family' && k !== 'year' && k !== 'excludePrivate'));
       app.saveViewState();
     };
 

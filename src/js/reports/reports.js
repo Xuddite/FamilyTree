@@ -76,20 +76,19 @@
 
   // ---------- descendant list ----------
   function descendantList(rep, pid, o) {
-    const t = rep.t, blocks = [], rows = [], numberOf = new Map();
+    const t = rep.t, blocks = [], rows = [], places = t.descendantPlaces(pid, o.gens);
     let deepest = 1;
     const year = (e) => rep.date(e);
     const visit = (p, number, gen, tag) => {
       const cites = [...rep.cite(p.citations || [], t.primaryName(p).citations || [], ...p.events.filter(e => /^(BIRT|CHR|BAPM|DEAT|BURI|CREM)$/.test(e.type)).map(e => e.citations || []))];
-      const again = numberOf.get(p.id), fams = t.spouseFamilies(p.id), vitals = rep.vitals(p, o.places);
+      const own = places.get(p.id).number, again = own !== number && own, fams = t.spouseFamilies(p.id), vitals = rep.vitals(p, o.places);
       const main = [number + ' ', bold(rep.name(p)), tag ? ' (' + tag + ')' : '', vitals ? ', ' + vitals : ''];
       deepest = Math.max(deepest, gen);
-      if (again) { // their own children are already listed
+      if (again) { // their own children are listed there
         blocks.push({ k: 'item', level: gen - 1, runs: [...main, ' (see ', { t: again, to: 'd' + again }, ')'] });
         rows.push([number, gen, rep.name(p), p.sex, '', '', '', '', 'See ' + again, '']);
         return;
       }
-      numberOf.set(p.id, number);
       blocks.push({ k: 'item', level: gen - 1, id: 'd' + number, runs: [...main, ...cites] });
       const b = t.birth(p), d = t.death(p);
       rows.push([number, gen, rep.name(p), p.sex, year(b), (b && b.place) || '', year(d), (d && d.place) || '',
@@ -113,7 +112,7 @@
     visit(t.person(pid), '1', 1, '');
     blocks.push(...rep.sourceList());
     return { title: 'Descendants of ' + rep.name(t.person(pid)), subtitle: t.lifespan(pid), blocks,
-      info: `${plural(numberOf.size, 'person', 'people')}, ${plural(deepest, 'generation')}`,
+      info: `${plural(places.size, 'person', 'people')}, ${plural(deepest, 'generation')}`,
       sheets: [{ name: 'Descendants', cols: [['No.', 12], ['Generation', 11], ['Name', 34], ['Sex', 6], ['Born', 18], ['Birthplace', 34], ['Died', 18], ['Place of death', 34], ['Spouses', 50], ...(rep.notes.length ? [['Sources', 12]] : [])].map(([title, width]) => ({ title, width })), rows: rep.notes.length ? rows : rows.map(r => r.slice(0, -1)) }, ...sourceSheet(rep)] };
   }
 
