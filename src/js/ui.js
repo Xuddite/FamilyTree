@@ -98,6 +98,17 @@
   }
   function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
 
+  // ---------- text in a form ----------
+  /** Text for a box of one line: line breaks (from another program) are shown as spaces */
+  const oneLine = (s) => String(s == null ? '' : s).replace(/\s*[\r\n]+\s*/g, ' ');
+  const started = new WeakMap(); // each box: { text: what it was given, shown: how it shows that }
+  /** Remember what a box was given, for typed() */
+  function given(box, text) { started.set(box, { text: text || '', shown: box.value }); return box; }
+  /** A box of one line */
+  function lineBox(value, attrs) { return given(h('input.f', Object.assign({ type: 'text', value: oneLine(value) }, attrs)), value); }
+  /** What is in a box. If nobody changed it that is exactly the text it was given, with its line breaks and any space at the end */
+  function typed(box) { const was = started.get(box); return was && box.value === was.shown ? was.text : box.value.trim(); }
+
   /** Attributes that make any element work like a button: with the mouse, and with Tab and Enter or Space. */
   function act(fn) {
     return { tabindex: '0', role: 'button', onclick: fn,
@@ -344,5 +355,5 @@
     });
   }
 
-  FT.UI = { nameText, listName, surnameText, otherName, ownerText, numberText, numberMark, h, act, svg, clear, append, personLink, menu, closeMenu, personMenu, dialog, confirm, choose, toast, soundex, fold, byName, byLife, findPeople, pickPerson, SEX_MARK };
+  FT.UI = { nameText, listName, surnameText, otherName, ownerText, numberText, numberMark, h, act, oneLine, given, lineBox, typed, svg, clear, append, personLink, menu, closeMenu, personMenu, dialog, confirm, choose, toast, soundex, fold, byName, byLife, findPeople, pickPerson, SEX_MARK };
 })(window);

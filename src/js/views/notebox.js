@@ -6,11 +6,11 @@
   const R = FT.RichText;
 
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const linesOf = (tree, text) => tree.noteLines(text) || R.fromText(text);
+  const linesOf = (tree, text, of) => tree.noteLines(text, of) || R.fromText(text);
 
-  /** A note to show in an element of class notes-text: its text, with any formatting */
-  function noteText(tree, text) {
-    const lines = tree.noteLines(text);
+  /** A note to show in an element of class notes-text: its text, with any formatting. of: the ID of the person, family or source it is on */
+  function noteText(tree, text, of) {
+    const lines = tree.noteLines(text, of);
     if (!lines) return [text];
     const out = [], run = (r) => R.FORMATS.reduceRight((x, k) => (r[k] ? h(k, x) : x), r.t);
     let list = null;
@@ -28,18 +28,19 @@
     return out;
   }
   /** The same, as an element. It remembers its plain text, which Search tree looks for. */
-  function note(tree, text, cls, ...more) { return h('div.notes-text' + (cls || ''), { 'data-text': text }, noteText(tree, text), ...more); }
+  function note(tree, text, of, cls, ...more) { return h('div.notes-text' + (cls || ''), { 'data-text': text }, noteText(tree, text, of), ...more); }
 
   const BUTTONS = [['bold', 'B', 'Bold (Ctrl+B)', 'b'], ['italic', 'I', 'Italic (Ctrl+I)', 'i'], ['insertUnorderedList', '•', 'Bulleted list (Ctrl+Shift+8)', 'ul'], ['insertOrderedList', '1.', 'Numbered list (Ctrl+Shift+7)', 'ol']];
 
   /**
-   * A box for typing a note. text: what it has now (its formatting is looked up in the tree); opts: { placeholder, label, rows, oninput, typed, lines, was }
+   * A box for typing a note. text: what it has now (its formatting is looked up in the tree); opts: { of, placeholder, label, rows, oninput, typed, lines, was }
+   * of: the ID of the person, family or source it is on.
    * lines: its formatting, if it is several notes put together. typed: what was typed in an earlier box, from typed(), to go on with.
    * was: the notes it is made from, if that isn't just `text`: what is known about them (language, sources) goes on with the new text.
    * text(): as plain text; formats(): what to give Tree.setNoteFormats, empty if nothing was changed; set(text): put another note in it.
    */
   function noteBox(tree, text, opts) {
-    let was = text || '', first = opts.lines ? R.tidy(opts.lines) : linesOf(tree, was), now = opts.typed || first;
+    let was = text || '', first = opts.lines ? R.tidy(opts.lines) : linesOf(tree, was, opts.of), now = opts.typed || first;
     const area = h('div.note-area', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': opts.label || opts.placeholder || 'Note', 'data-placeholder': opts.placeholder || '', spellcheck: 'true',
       style: { minHeight: ((opts.rows || 3) * 1.4 + 0.8) + 'em' } });
     const buttons = BUTTONS.map(([cmd, label, title, tag]) => h('button.note-btn.' + tag, { type: 'button', title, 'aria-label': title.replace(/ \(.*/, ''), 'aria-pressed': 'false', tabindex: '-1', 'data-cmd': cmd,
@@ -102,10 +103,10 @@
 
     const changed = () => !same(now, first);
     return { el, area, focus: () => area.focus(),
-      text: () => (changed() ? R.toText(now) : was.trim()),
+      text: () => (changed() ? R.toText(now) : was), // (exactly as it was: what else is known about it goes by its words)
       formats: () => (changed() && now.length ? { [R.toText(now)]: { html: R.isPlain(now) ? '' : R.toHtml(now), was: opts.was || was } } : {}),
       typed: () => now, changed,
-      set: (other) => { now = linesOf(tree, other || ''); show(); } };
+      set: (other) => { now = linesOf(tree, other || '', opts.of); show(); } };
   }
 
   Object.assign(FT.V, { noteText, note, noteBox });

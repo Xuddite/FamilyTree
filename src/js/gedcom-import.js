@@ -51,6 +51,7 @@
         const parent = stack[level - 1];
         if (parent) { parent.value += (node.tag === 'CONT' ? '\n' : '') + node.value; last = parent; continue; }
       }
+      if (/^\s*@[^@\s]+@\s*$/.test(node.value)) node.value = node.value.trim(); // a link, with spaces some programs leave after it
       if (level > stack.length) { level = node.level = stack.length; roots.damaged++; } // a level was skipped: put it under the line above
       while (stack.length > level) stack.pop();
       if (level === 0) roots.push(node);
@@ -68,6 +69,55 @@
     return roots;
   }
 
+  /** Links must be two-way, and files are not always consistent. Someone who says they are a partner in a family that doesn't name them
+   * gets the empty place in it, if there is one. What was done is in report.warnings. */
+  function linkBothWays(data, report) {
+    for (const f of Object.values(data.families)) {
+      for (const role of ['husband', 'wife']) {
+        const p = data.people[f[role]];
+        if (p && !p.fams.includes(f.id)) { p.fams.push(f.id); report.warnings.push(`${p.id} added as spouse of ${f.id}`); }
+      }
+      for (const cid of f.children) {
+        const p = data.people[cid];
+        if (p && !p.famc.some(x => x.fam === f.id)) { p.famc.push({ fam: f.id }); report.warnings.push(`${cid} added as child of ${f.id}`); }
+      }
+    }
+    for (const p of Object.values(data.people)) {
+      p.fams = p.fams.filter((fid, i, all) => {
+        const f = data.families[fid];
+        if (!f || all.indexOf(fid) !== i) return false;
+        if (f.husband === p.id || f.wife === p.id) return true;
+        const role = p.sex === 'F' ? 'wife' : 'husband', slot = [role, role === 'husband' ? 'wife' : 'husband'].find(x => !f[x]);
+        if (slot) { f[slot] = p.id; report.warnings.push(`${p.id} added as spouse of ${fid}`); return true; }
+        report.warnings.push(`${p.id} removed as spouse of ${fid}`);
+        return false;
+      });
+      if (p.famLinks) { p.famLinks = p.famLinks.filter(x => p.fams.includes(x.fam)); if (!p.famLinks.length) delete p.famLinks; }
+      for (const fc of p.famc) {
+        const f = data.families[fc.fam];
+        if (f && !f.children.includes(p.id)) { f.children.push(p.id); report.warnings.push(`${p.id} added as child of ${fc.fam}`); }
+      }
+    }
+  }
+  /** What to tell the person about the links in a file that were put right, or that led nowhere: a list of sentences */
+  function linksText(report) {
+    const say = (word, match) => { const n = report.warnings.filter(w => match.test(w)).length; return n ? [`${word} ${n} broken ${n === 1 ? 'link' : 'links'} between people.`] : []; };
+    return [...say('Repaired', / added as /), ...say('Removed', / not found$| removed as /)];
+  }
+  const CUT_SHORT = 'This file seems to be incomplete. Some people and families may be missing.'; // it doesn't end with "0 TRLR"
+  /** A third partner in a family: there are only places for two, so the others are named in its notes. extra: [{ family, tag, id }] */
+  function morePartners(data, extra, report) {
+    for (const { family, tag, id } of extra) data.families[family].notes.push((tag === 'HUSB' ? 'Husband: ' : 'Wife: ') + (M.formatName(data.people[id].names[0]) || id));
+    const n = new Set(extra.map(x => x.family)).size;
+    if (n) report.lost.push(`${n} ${n === 1 ? 'family has' : 'families have'} more than two partners. The others were added to the notes on the family.`);
+  }
+  /** The words for a child's link to their parents, as the program has them. Anyone else's words stay as they were written */
+  const pediWord = (v) => (/^(birth|natural|biological|adopted|foster|sealing|step|other)$/i.test(v.trim()) ? v.trim().toLowerCase() : v.trim());
+  /** "1 DEAT N": not dead. It isn't standard, but it is clear */
+  const notDead = (node) => node.tag === 'DEAT' && /^no?$/i.test(node.value.trim()) && !node.children.length;
+  /** What a photo record's MEDI or TYPE line says it is, the way GEDCOM 7 does: { medi, mediExtra } */
+  const MEDIA = ['AUDIO', 'BOOK', 'CARD', 'ELECTRONIC', 'FICHE', 'FILM', 'MAGAZINE', 'MANUSCRIPT', 'MAP', 'NEWSPAPER', 'PHOTO', 'TOMBSTONE', 'VIDEO'];
+
   /** Turn a node back into raw GEDCOM lines (used to keep unknown data). */
   function nodeToLines(node, baseLevel) {
     const out = [];
@@ -84,12 +134,14 @@
   function inlineSharedNotes(roots) {
     const notes = new Map(), uses = new Map();
     for (const r of roots) if ((r.tag === 'SNOTE' || r.tag === 'NOTE') && r.xref) notes.set(r.xref, r);
+    let copies = 0; // notes with sources that have notes: a few lines could become millions
     const move = (n, by) => Object.assign({}, n, { level: n.level + by, children: n.children.map(c => move(c, by)) });
     const walk = (n, inside) => {
       for (const c of n.children) {
         const x = c.value.trim(), r = (c.tag === 'NOTE' || c.tag === 'SNOTE') && notes.get(x);
         if (!r) { walk(c, inside); continue; }
         uses.set(x, (uses.get(x) || 0) + 1);
+        if (inside.length && ++copies > 50000) throw new Error('The notes in this file refer to each other too many times.');
         c.tag = 'NOTE'; c.value = r.value;
         // (a note whose source has that same note under it would go on for ever)
         c.children = inside.includes(x) ? [] : r.children.filter(k => ['MIME', 'LANG', 'TRAN', 'SOUR'].includes(k.tag)).map(k => move(k, c.level));
@@ -99,7 +151,10 @@
     for (const r of roots) if (notes.get(r.xref) !== r) walk(r, []);
     const unused = [...notes.values()].filter(r => !uses.has(r.xref));
     for (const r of unused) walk(r, [r.xref]);
-    return { shared: [...uses.values()].filter(n => n > 1).length, unused };
+    // What a shared note had of its own (its number, when it was changed) has no place in the notes it became: { tag: how many }
+    const left = {};
+    for (const [x, r] of notes) if (uses.has(x)) for (const c of r.children) if (!['MIME', 'LANG', 'TRAN', 'SOUR'].includes(c.tag)) left[c.tag] = (left[c.tag] || 0) + 1;
+    return { shared: [...uses.values()].filter(n => n > 1).length, unused, left };
   }
 
   /** Two records of one kind with the same number (two files pasted together, say) would become one, and so would all those with
@@ -273,6 +328,10 @@
         if (caln) { s.callno = caln.value; if (caln.children.length) s.callExtra = under(caln); }
         const more = c.children.filter(x => x !== caln).flatMap(x => nodeToLines(x, c.level + 1));
         if (more.length) s.repoExtra = more;
+      } else if (c.tag === 'REPO' && !s.repo && !s.callno && (!v || v === '@VOID@') && c.children.length === 1 && c.children[0].tag === 'CALN' && c.children[0].value) {
+        // A number, without saying where it is kept
+        s.callno = c.children[0].value;
+        if (c.children[0].children.length) s.callExtra = under(c.children[0]);
       } else if (c.tag === 'OBJE' && maps.mMap.has(v)) s.media.push(Object.assign({ id: maps.mMap.get(v) }, c.children.length ? { extra: under(c) } : {}));
       else if ((c.tag === 'UID' || c.tag === '_UID') && !s.uid) s.uid = v;
       else s.extra.push(...nodeToLines(c, 1));
@@ -384,9 +443,10 @@
     const damaged = roots.damaged;
     const data = M.Tree.emptyData(opts.title || 'Family Tree');
     const report = { people: 0, families: 0, notes: 0, skipped: {}, warnings: [], source: '', damaged, lost: renumbered ? [numberedText(renumbered)] : [] };
+    if (!roots.some(r => r.tag === 'TRLR')) report.lost.unshift(CUT_SHORT);
     const skip = (tag) => { report.skipped[tag] = (report.skipped[tag] || 0) + 1; };
     // (the text of a shared note goes where it is used, and there is no place there for its number)
-    for (const r of roots) if (r.tag === 'NOTE' && !sharedNotes.unused.includes(r)) for (const c of r.children) if (c.tag === 'REFN') skip('shared note REFN');
+    for (const [tag, n] of Object.entries(sharedNotes.left)) report.skipped['shared note ' + tag] = n;
 
     const head = roots.find(r => r.tag === 'HEAD');
     if (head) report.source = childVal(child(head, 'SOUR') || { children: [] }, 'NAME') || childVal(head, 'SOUR');
@@ -407,6 +467,14 @@
     }
 
     const addEvent = (x, ev) => { if (!M.isBlankAttribute(ev)) x.events.push(ev); };
+    /** What else some notes had besides their text and sources (their language, say), for the record they are on (see meta.noteDetails) */
+    const moreOnNotes = (of, text, notes) => {
+      const kept = (n) => n.children.filter(c => /^(_|LANG$|TRAN$|MIME$)/.test(c.tag));
+      for (const n of notes) for (const c of n.children) if (c.tag !== 'SOUR' && !kept(n).includes(c)) skip('note ' + c.tag);
+      if (!text || !notes.some(n => kept(n).length)) return;
+      (data.meta.noteDetails = data.meta.noteDetails || []).push({ of, text, extra: notes.flatMap(n => nodeToLines(Object.assign({}, n, { children: kept(n) }), n.level)) });
+    };
+    const notesOn = (node) => node.children.filter(c => c.tag === 'NOTE' && noteText(c, notesByXref));
 
     // ---- sources
     /** Put the citations under a line onto the thing it became. Returns the lines that were used. */
@@ -426,6 +494,14 @@
     const byFile = new Map();
     const newMediaId = () => { let n = mUsed.size + 1; while (mUsed.has('M' + n)) n++; mUsed.add('M' + n); return 'M' + n; };
     const formOf = (file, form551) => MF.formFor(file) || MF.formFor('x.' + (form551 || '').trim());
+    /** The kind of photo (a card, a map...), and what else is under its file */
+    const fileDetails = (m, file, ...forms) => {
+      const form = forms.find(f => f && f.children.length), type = form && (child(form, 'MEDI') || child(form, 'TYPE')), v = type ? type.value.trim() : '';
+      if (v && MEDIA.includes(v.toUpperCase())) m.medi = v.toUpperCase();
+      else if (v) { m.medi = 'OTHER'; if (v.toUpperCase() !== 'OTHER') m.mediExtra = ['0 PHRASE ' + v]; }
+      const more = [...(file ? file.children.filter(c => !['FORM', 'TITL'].includes(c.tag)) : []), ...(form ? form.children.filter(c => c !== type) : [])];
+      if (more.length) m.fileExtra = more.flatMap(c => nodeToLines(c, c.level));
+    };
     for (const r of roots) {
       if (r.tag !== 'OBJE' || !r.xref) continue;
       const id = mMap.get(r.xref);
@@ -437,6 +513,7 @@
       const another = (f) => Object.assign({}, f, { value: MF.fromPath(f.value), children: f.children.map(c => (c.tag === 'FORM' ? Object.assign({}, c, { value: formOf(f.value, c.value) || c.value }) : c)) });
       const extra = r.children.filter(c => c !== file && !['FORM', 'TITL', 'CHAN'].includes(c.tag)).flatMap(c => nodeToLines(c.tag === 'FILE' && c.value ? another(c) : c, 1));
       if (extra.length) m.extra = extra;
+      fileDetails(m, file, file && child(file, 'FORM'), child(r, 'FORM'));
       keepChange(r, m);
       data.media[id] = m;
       if (m.file) byFile.set(m.file, m);
@@ -453,7 +530,9 @@
       const file = MF.fromPath(path);
       let m = byFile.get(file);
       if (!m) {
-        m = { id: newMediaId(), file, form: formOf(path, childVal(node, 'FORM')), title: childVal(node, 'TITL'), changed: '' };
+        const line = child(node, 'FILE'), form = child(line, 'FORM') || child(node, 'FORM');
+        m = { id: newMediaId(), file, form: formOf(path, form ? form.value : ''), title: childVal(node, 'TITL') || childVal(line, 'TITL'), changed: '' };
+        fileDetails(m, line, child(line, 'FORM'), child(node, 'FORM'));
         data.media[m.id] = m;
         byFile.set(file, m);
         report.photos = (report.photos || 0) + 1;
@@ -504,19 +583,28 @@
               rec.extra = ['0 TYPE ' + (std ? type.toUpperCase() : 'OTHER'), ...(std ? [] : ['1 PHRASE ' + typeNode.value.trim()]), ...typeNode.children.flatMap(x => nodeToLines(x, 2))];
             }
             // "van der" and "Berg", for as long as the surname is unchanged (see nameLines in gedcom7.js)
-            if (childVal(c, 'SPFX').trim()) rec.pieces = [{ of: 'surname', text: rec.surname.trim(), extra: ['SPFX', 'SURN'].flatMap(tag => c.children.filter(s => s.tag === tag && s.value.trim())).flatMap(s => nodeToLines(s, 2)) }];
+            // and so are a fuller given name ("Thomas E." with GIVN Thomas Edward) and a suffix written another way
+            const flat = (s) => s.trim().replace(/\//g, '-'), pieces = (of, tags) => { const nodes = tags.flatMap(tag => c.children.filter(s => s.tag === tag && s.value.trim())); return nodes.length ? [{ of, text: rec[of].trim(), extra: nodes.flatMap(s => nodeToLines(s, 2)) }] : []; };
+            const split = [...(givn && flat(givn) !== flat(rec.given) ? pieces('given', ['GIVN']) : []),
+              ...(childVal(c, 'SPFX').trim() || (childVal(c, 'SURN').trim() && flat(childVal(c, 'SURN')) !== flat(rec.surname)) ? pieces('surname', ['SPFX', 'SURN']) : []),
+              ...(nsfx.trim() && flat(nsfx) !== flat(rec.suffix) ? pieces('suffix', ['NSFX']) : [])];
+            if (split.length) rec.pieces = split;
             p.names.push(rec);
             // Every nickname, from any of the names, is kept as one of the person's nicknames
             for (const s of c.children) if (s.tag === 'NICK' && s.value.trim() && !p.nicks.includes(s.value.trim())) p.nicks.push(s.value.trim());
             const cited = cite(c, rec);
             for (const s of c.children) {
               if (cited.has(s)) continue;
-              if (s.tag === '_AKA') p.names.push(Object.assign({ type: 'aka' }, splitName(s.value), { prefix: '' }));
-              else if (s.tag === '_MARNM') p.names.push(Object.assign({ type: 'married' }, splitName(s.value), { prefix: '' }));
-              else if (s.tag === 'FONE' || s.tag === 'ROMN') {
+              if (s.tag === '_AKA' || s.tag === '_MARNM') {
+                const other = Object.assign({ type: s.tag === '_AKA' ? 'aka' : 'married' }, splitName(s.value), { prefix: childVal(s, 'NPFX') }), used = cite(s, other);
+                // (a name has no date of its own in GEDCOM, so that becomes a note on it)
+                const more = s.children.filter(x => !used.has(x) && x.tag !== 'NPFX').map(x => (x.tag === 'DATE' ? Object.assign({}, x, { tag: 'NOTE', value: 'Date: ' + x.value }) : x));
+                if (more.length) other.extra = more.flatMap(x => nodeToLines(x, 3));
+                p.names.push(other);
+              } else if (s.tag === 'FONE' || s.tag === 'ROMN') {
                 const fr = Object.assign({ type: s.tag === 'FONE' ? 'phonetic' : 'romanized' }, splitName(s.value, childVal(s, 'GIVN')), { prefix: '' });
                 if (/^SURNAME_FIRST$/i.test(childVal(s, '_NAMEORDER'))) fr.surnameFirst = true;
-                const more = s.children.filter(x => !['GIVN', 'SURN', '_NAMEORDER'].includes(x.tag));
+                const used = cite(s, fr), more = s.children.filter(x => !used.has(x) && !['GIVN', 'SURN', '_NAMEORDER'].includes(x.tag));
                 if (more.length) fr.extra = more.flatMap(x => nodeToLines(x, 3));
                 p.names.push(fr);
               }
@@ -540,7 +628,7 @@
           case 'FAMC': {
             if (!fMap.has(c.value)) { report.warnings.push(`${id}: parent family ${c.value} not found`); break; }
             const fc = { fam: fMap.get(c.value) };
-            const pedi = childVal(c, 'PEDI').toLowerCase();
+            const pedi = pediWord(childVal(c, 'PEDI'));
             if (pedi && !/^(birth|natural|biological)$/.test(pedi)) fc.pedi = pedi;
             if (/^y/i.test(childVal(c, '_PRIMARY'))) fc.primary = true;
             const more = c.children.filter(x => !['PEDI', '_PRIMARY'].includes(x.tag)); // notes on it, and whether it is proven
@@ -551,6 +639,7 @@
           case 'NOTE': {
             const t = noteText(c, notesByXref);
             if (t) { p.notes.push(t); report.notes++; }
+            moreOnNotes(id, t, [c]);
             cite(c, p); // a note's source becomes the person's
             break;
           }
@@ -576,7 +665,8 @@
             break;
           default:
             if (SKIP_TAGS.has(c.tag)) skip(c.tag);
-            else if (EVENT_TAGS.has(c.tag)) addEvent(p, readEvent(c, notesByXref, cite));
+            else if (notDead(c)) p.living = true;
+            else if (EVENT_TAGS.has(c.tag)) { const ev = readEvent(c, notesByXref, cite); addEvent(p, ev); moreOnNotes(id, ev.note, notesOn(c)); }
             else p.extra.push(...nodeToLines(c, 1));
         }
       }
@@ -587,32 +677,41 @@
       report.people++;
     }
 
+    const others = []; // third partners: see morePartners
+    let mixed = 0; // children who aren't related to both parents in the same way
     for (const r of roots) {
       if (r.tag !== 'FAM') continue;
       const id = fMap.get(r.xref);
       const f = M.blankFamily(id);
       f.changed = changedAt(r);
       keepChange(r, f);
+      const member = (c, pid, used) => { const more = c.children.filter(x => !(used || []).includes(x.tag)); if (more.length) f.members = (f.members || []).concat({ id: pid, extra: more.flatMap(x => nodeToLines(x, 2)) }); };
       for (const c of r.children) {
         switch (c.tag) {
           // Some programs write a same-sex couple as two HUSB (or two WIFE) lines: use the other slot
           case 'HUSB': case 'WIFE': {
             const pid = pMap.get(c.value) || null;
-            if (!pid) break;
+            if (!pid) { if (c.value.trim()) report.warnings.push(`${id}: partner ${c.value} not found`); break; }
             const want = c.tag === 'HUSB' ? 'husband' : 'wife', other = want === 'husband' ? 'wife' : 'husband';
             if (!f[want]) f[want] = pid;
             else if (!f[other] && f[want] !== pid) f[other] = pid;
+            else if (f[want] !== pid && f[other] !== pid) others.push({ family: id, tag: c.tag, id: pid });
+            member(c, pid);
             break;
           }
           case 'CHIL': {
             const cid = pMap.get(c.value);
-            if (cid && !f.children.includes(cid)) f.children.push(cid);
-            // Some programs put the relationship on the CHIL line instead of FAMC
-            const rel = (childVal(c, '_FREL') || childVal(c, '_MREL')).toLowerCase();
-            if (cid && rel && rel !== 'natural' && rel !== 'birth') f._rel = Object.assign(f._rel || {}, { [cid]: rel });
+            if (!cid) { if (c.value.trim()) report.warnings.push(`${id}: child ${c.value} not found`); break; }
+            if (!f.children.includes(cid)) f.children.push(cid);
+            // Some programs put the relationship on the CHIL line instead of FAMC, and it can be different for each parent
+            const byBirth = (v) => /^(birth|natural|biological)?$/.test(v), [fa, mo] = ['_FREL', '_MREL'].map(tag => pediWord(childVal(c, tag)));
+            const rel = fa === mo || !fa || !mo ? fa || mo : byBirth(fa) && byBirth(mo) ? '' : `Father: ${byBirth(fa) ? 'birth' : fa}, mother: ${byBirth(mo) ? 'birth' : mo}`;
+            if (rel.startsWith('Father: ')) mixed++;
+            if (!byBirth(rel)) f._rel = Object.assign(f._rel || {}, { [cid]: rel });
+            member(c, cid, ['_FREL', '_MREL']);
             break;
           }
-          case 'NOTE': { const t = noteText(c, notesByXref); if (t) { f.notes.push(t); report.notes++; } cite(c, f); break; }
+          case 'NOTE': { const t = noteText(c, notesByXref); if (t) { f.notes.push(t); report.notes++; } moreOnNotes(id, t, [c]); cite(c, f); break; }
           case 'SOUR': if (!cite({ children: [c] }, f).size) f.extra.push(...nodeToLines(c, 1)); break;
           case 'RESN': readRestriction(c, f); break;
           case '_UID': if (!f.uid) f.uid = c.value; else f.extra.push(...nodeToLines(c, 1)); break;
@@ -624,7 +723,7 @@
           case 'OBJE': { const l = mediaLink(c); if (l) f.media.push(l); else f.extra.push(...nodeToLines(c, 1)); break; }
           default:
             if (SKIP_TAGS.has(c.tag)) skip(c.tag);
-            else if (EVENT_TAGS.has(c.tag)) addEvent(f, readEvent(c, notesByXref, cite));
+            else if (EVENT_TAGS.has(c.tag)) { const ev = readEvent(c, notesByXref, cite); addEvent(f, ev); moreOnNotes(id, ev.note, notesOn(c)); }
             else f.extra.push(...nodeToLines(c, 1));
         }
       }
@@ -634,39 +733,12 @@
       report.families++;
     }
 
-    // Make links two-way: GEDCOM files are not always consistent
+    morePartners(data, others, report);
+    if (mixed) report.lost.push(`${mixed} ${mixed === 1 ? 'child is' : 'children are'} related to each parent in a different way. This is shown as, for example, "Father: birth, mother: step".`);
+    linkBothWays(data, report);
     for (const f of Object.values(data.families)) {
-      for (const role of ['husband', 'wife']) {
-        const p = data.people[f[role]];
-        if (p && !p.fams.includes(f.id)) { p.fams.push(f.id); report.warnings.push(`${p.id} added as spouse of ${f.id}`); }
-      }
-      for (const cid of f.children) {
-        const p = data.people[cid];
-        if (!p) continue;
-        let fc = p.famc.find(x => x.fam === f.id);
-        if (!fc) { fc = { fam: f.id }; p.famc.push(fc); report.warnings.push(`${cid} added as child of ${f.id}`); }
-        if (f._rel && f._rel[cid] && !fc.pedi) fc.pedi = f._rel[cid];
-      }
+      for (const [cid, rel] of Object.entries(f._rel || {})) { const fc = data.people[cid].famc.find(x => x.fam === f.id); if (!fc.pedi) fc.pedi = rel; }
       delete f._rel;
-    }
-    for (const p of Object.values(data.people)) {
-      p.fams = p.fams.filter(fid => {
-        const f = data.families[fid];
-        const ok = f && (f.husband === p.id || f.wife === p.id);
-        if (!ok && f) {
-          // Person says they're a spouse but the family doesn't: add them to the empty slot
-          const role = p.sex === 'F' ? 'wife' : 'husband';
-          const alt = role === 'husband' ? 'wife' : 'husband';
-          if (!f[role]) { f[role] = p.id; return true; }
-          if (!f[alt]) { f[alt] = p.id; return true; }
-          report.warnings.push(`${p.id} removed as spouse of ${fid}`);
-        }
-        return ok;
-      });
-      for (const fc of p.famc) {
-        const f = data.families[fc.fam];
-        if (f && !f.children.includes(p.id)) f.children.push(p.id);
-      }
     }
 
     for (const r of roots) {
@@ -690,10 +762,11 @@
       for (const r of otherTop) skip(r.tag + ' record (kept)');
     }
 
-    // The file's copyright, note and submitter
-    const keptHead = head ? head.children.filter(c => ['COPR', 'NOTE', 'SUBM'].includes(c.tag)) : [];
+    // The file's copyright, note, submitter and language, and the order its places are written in
+    const keptHead = head ? head.children.filter(c => ['COPR', 'NOTE', 'SUBM', 'LANG'].includes(c.tag) || (c.tag === 'PLAC' && c.children.length)) : [];
     if (keptHead.length) data.meta.headExtra = keptHead.flatMap(c => nodeToLines(c, 1));
     fixLinks(data, [pMap, fMap, mMap, sMap, rMap]);
+    M.keepUnused(data);
 
     // Home person: the first individual (normally the file's owner, I1)
     const ids = Object.keys(data.people).sort((a, b) => M.idNum(a) - M.idNum(b));
@@ -701,7 +774,7 @@
     return { data, report };
   }
 
-  const api = { readCitation, readSource, readRepository, fixLinks, inlineSharedNotes, numberRecords, numberedText, reserveIds, writtenOut, leaveOut, importGedcom, parseLines, splitName, nodeToLines, child, childVal, idFromXref, chanToIso, changedAt, EVENT_TAGS, SKIP_TAGS };
+  const api = { linkBothWays, linksText, morePartners, pediWord, notDead, CUT_SHORT, readCitation, readSource, readRepository, fixLinks, inlineSharedNotes, numberRecords, numberedText, reserveIds, writtenOut, leaveOut, importGedcom, parseLines, splitName, nodeToLines, child, childVal, idFromXref, chanToIso, changedAt, EVENT_TAGS, SKIP_TAGS };
   if (isNode) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Gedcom = Object.assign(root.FT.Gedcom || {}, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

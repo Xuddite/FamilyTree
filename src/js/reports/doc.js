@@ -108,11 +108,11 @@
     }
 
     // ---------- notes ----------
-    /** Notes as blocks, with their bold, italics and lists */
-    noteBlocks(list) {
+    /** Notes as blocks, with their bold, italics and lists. of: the ID of whoever they are on */
+    noteBlocks(list, of) {
       const p = (runs) => ({ k: 'p', cls: 'notes', runs });
       return list.filter(x => x.trim()).flatMap(x => {
-        const lines = this.t.noteLines(x);
+        const lines = this.t.noteLines(x, of);
         if (!lines) return [p([x.trim()])];
         const out = [], marks = RichText.marks(lines);
         let para = [];
@@ -125,7 +125,7 @@
       });
     }
     /** A note as runs, to go in the middle of something. between: what goes where a line ends */
-    noteRuns(text, between) { const lines = this.t.noteLines(text); return lines ? RichText.inline(lines, between).map(look) : [text.replace(/\s*\n\s*/g, between).trim()]; }
+    noteRuns(text, between, of) { const lines = this.t.noteLines(text, of); return lines ? RichText.inline(lines, between).map(look) : [text.replace(/\s*\n\s*/g, between).trim()]; }
 
     // ---------- sources ----------
     /** The marks for these citations, to go after what they are evidence of */

@@ -101,19 +101,32 @@
     if (parts.contact === false) {
       // An archive's address says where a source is, so it stays
       M.unlinkRaw(owners, tagged('ADDR|PHON|EMAIL|_EMAIL|FAX|WWW|_URL'));
+      for (const o of owners) for (const e of o.events) if (e.type === 'RESI') delete e.value; // the form calls it Address; where and when they lived stays
       for (const o of owners) o.events = o.events.filter(e => e.type !== 'RESI' || !M.isBlankAttribute(e));
     }
     if (parts.submitter === false) M.dropSubmitter(data);
     return pruned(data);
   }
 
+  /** The tree with only the names of files that are elsewhere on this computer: "C:\Users\Pat\Photos\ann.jpg" says who made the file */
+  function shortPaths(tree) {
+    const own = /^(file:|[a-z]:[\\/]|\\\\)/i, short = (file) => (own.test(file) ? M.MediaFiles.fromPath(M.MediaFiles.name(file)) : file);
+    const data = JSON.parse(JSON.stringify(tree.data)), walk = (x) => {
+      if (Array.isArray(x)) x.forEach((y, i) => { if (typeof y === 'string') x[i] = y.replace(/^(\d+ FILE )(.+)$/, (all, tag, file) => tag + short(file)); else walk(y); });
+      else if (x && typeof x === 'object') Object.values(x).forEach(walk);
+    };
+    for (const m of Object.values(data.media)) m.file = short(m.file);
+    walk(data);
+    return new M.Tree(data);
+  }
+
   function pruned(data) {
     const copy = new M.Tree(data);
-    copy._pruneMedia();
+    copy._pruneMedia(true);
     return copy;
   }
 
-  const api = { PEOPLE, PARTS, peopleFor, onlyPeople, withoutParts };
+  const api = { PEOPLE, PARTS, peopleFor, onlyPeople, withoutParts, shortPaths };
   if (isNode) module.exports = api;
   else root.FT.Sharing = api;
 })(typeof window !== 'undefined' ? window : globalThis);

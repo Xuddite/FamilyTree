@@ -36,12 +36,12 @@
     const couple = (t, f) => [f.husband, f.wife].filter(Boolean).map(id => name(t, id)).join(' & ') || 'Unknown parents';
 
     // Notes whose words are the same, but not their formatting, language or sources
-    const details = (t) => new Map((t.meta.noteDetails || []).map(n => [n.text, n.extra.join('\n')]));
-    const da = details(before), db = details(after), restyled = new Set([...da.keys(), ...db.keys()].filter(x => da.get(x) !== db.get(x)));
+    const details = (t) => new Map((t.meta.noteDetails || []).map(n => [(n.of || '') + '\n' + n.text, n.extra.join('\n')]));
+    const da = details(before), db = details(after), changed = new Set([...da.keys(), ...db.keys()].filter(x => da.get(x) !== db.get(x)));
 
     /** Collects the lines for one record */
-    function collector() {
-      const lines = [];
+    function collector(of) {
+      const lines = [], restyled = { has: (text) => changed.has((of || '') + '\n' + text) || changed.has('\n' + text) };
       const add = (label, was, now) => { was = was || ''; now = now || ''; if (was !== now) lines.push({ label, was, now }); };
       const other = (label) => lines.push({ label, was: '', now: 'Changed' });
       const note = (label, x, y) => { add(label, x, y); if (x && x === y && restyled.has(x)) lines.push({ label: label + ' formatting', was: '', now: 'Changed: ' + x }); };
@@ -88,7 +88,7 @@
     }
 
     function person(a, b) {
-      const c = collector(), x = a || {}, y = b || {};
+      const c = collector((a || b).id), x = a || {}, y = b || {};
       for (const [p, q] of pairs(x.names, y.names, (m, n) => (m.type === n.type ? 1 : 0))) {
         const label = NAME_TYPES[(p || q).type] || 'Name', n = c.lines.length;
         c.add(label, p && formatName(p), q && formatName(q));
@@ -120,7 +120,7 @@
     }
 
     function family(a, b) {
-      const c = collector(), x = a || {}, y = b || {};
+      const c = collector((a || b).id), x = a || {}, y = b || {};
       const adults = (f) => [f.husband, f.wife].filter(Boolean), kid = (t, f, id) => { const p = pediLabel(t.childPedi(id, f.id)); return name(t, id) + (p ? ' (' + p + ')' : ''); };
       const gone = adults(x).filter(id => !adults(y).includes(id)), come = adults(y).filter(id => !adults(x).includes(id));
       for (let i = 0; i < Math.max(gone.length, come.length); i++) c.add('Spouse', name(before, gone[i]), name(after, come[i]));
@@ -142,7 +142,7 @@
     }
 
     function source(a, b) {
-      const c = collector(), x = a || {}, y = b || {}, repo = (t, s) => (t.repository(s.repo) || {}).name;
+      const c = collector((a || b).id), x = a || {}, y = b || {}, repo = (t, s) => (t.repository(s.repo) || {}).name;
       const words = [['type', 'Type'], ['quality', 'Quality'], ['title', 'Title'], ['author', 'Author'], ['other', 'Additional info'], ['publ', 'Publisher / facts'], ['callno', 'Call number'], ['text', 'Actual text']];
       const short = (s) => (s.abbr !== s.title ? s.abbr : '');
       for (const [k, label] of words) c.add(label, x[k], y[k]);
@@ -176,7 +176,7 @@
       const xs = before.data[coll] || {}, ys = after.data[coll] || {};
       for (const id of [...new Set([...Object.keys(xs), ...Object.keys(ys)])].sort((a, b) => idNum(a) - idNum(b))) {
         const a = xs[id], b = ys[id];
-        if (a && b && !restyled.size && JSON.stringify(a) === JSON.stringify(b)) continue;
+        if (a && b && !changed.size && JSON.stringify(a) === JSON.stringify(b)) continue;
         const found = lines(a, b);
         if (!found.length && (kind === 'media' || (a && b))) continue;
         out.push({ how: !b ? 'deleted' : !a ? 'added' : 'changed', kind, id, name: b ? title(after, b) : title(before, a), lines: found });

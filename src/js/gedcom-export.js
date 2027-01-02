@@ -91,6 +91,11 @@
     return [`2 TYPE ${words ? words.slice(9) : type[0].slice(7).toLowerCase()}`, ...relevel(M.dropRaw(n.extra, isType), 0, 2)];
   }
 
+  /** "en" -> "English", as 5.5.1 says it (the code itself if there is no name for it) */
+  function languageName(tag) {
+    if (!/^[a-z]{2,3}(-|$)/i.test(tag)) return tag; // it is a name already
+    try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(tag) || tag; } catch (e) { return tag; }
+  }
   /** RESN: 5.5.1 has room for one word */
   const restriction = (level, x) => (x.private ? [`${level} RESN confidential`] : (x.resn || []).includes('LOCKED') ? [`${level} RESN locked`] : []);
 
@@ -162,10 +167,10 @@
     return [n.surnameFirst && simplified ? `${lvl} _NAMEORDER SURNAME_FIRST` : null, n.given ? `${lvl} GIVN ${n.given.trim()}` : null, n.surname ? `${lvl} SURN ${n.surname.trim()}` : null, sfx.includes('/') ? `${lvl} NSFX ${sfx}` : null].filter(Boolean);
   }
 
-  /** "van der", where another program split the surname and it hasn't changed since */
-  function surnamePrefix(n, lvl) {
-    const x = (n.pieces || []).find(y => y.of === 'surname' && y.text === (n.surname || '').trim());
-    return x ? relevel(x.extra.filter(l => /^0 SPFX\b/.test(l)), 0, lvl) : [];
+  /** "van der", a fuller given name and so on, where another program split the name and it hasn't changed since */
+  function pieceLines(n, lvl) {
+    const own = nameOrderLines(n, false, lvl).map(l => l.split(' ')[1]); // (these are there already)
+    return (n.pieces || []).filter(y => y.text === (n[y.of] || '').trim()).flatMap(y => relevel(M.dropRaw(y.extra, l => own.includes(l.split(' ')[1]) || (/^0 SURN /.test(l) && l.slice(7).trim() === y.text)), 0, lvl));
   }
 
   function chanLines(iso) {
@@ -198,7 +203,7 @@
       '1 GEDC', '2 VERS 5.5.1', '2 FORM LINEAGE-LINKED',
       '1 CHAR UTF-8',
     ];
-    if (!opts.simplified) out.push(...relevel((d.meta.headExtra || []), 0, 1).filter((l, i, all) => { let j = i; while (!/^1 /.test(all[j])) j--; return /^1 (COPR|NOTE|SUBM)\b/.test(all[j]); }));
+    if (!opts.simplified) out.push(...relevel((d.meta.headExtra || []), 0, 1).filter((l, i, all) => { let j = i; while (!/^1 /.test(all[j])) j--; return /^1 (COPR|NOTE|SUBM|LANG|PLAC)\b/.test(all[j]); }).map(l => (/^1 LANG /.test(l) ? '1 LANG ' + languageName(l.slice(7)) : l)));
 
     const usedMedia = new Set();
     /** The photos of a person, family, source or citation (which is at a deeper level): inline in the simplified form, else pointers to OBJE records */
@@ -236,11 +241,11 @@
         if (sounds.includes(n)) {
           out.push(`2 ${n.type === 'phonetic' ? 'FONE' : 'ROMN'} ${opts.simplified ? plain(n) : nameValue(n, false)}`);
           if (!opts.simplified) out.push(...nameOrderLines(n, false, 3));
-          out.push(...relevel(n.extra, 0, 3));
+          out.push(...citationLines(3, n, photoLinks), ...relevel(n.extra, 0, 3));
         } else if (opts.simplified) out.push(`2 ${n.type === 'married' ? '_MARNM' : '_AKA'} ${plain(n)}`);
       }
       out.push(...citationLines(2, main, photoLinks));
-      out.push(...surnamePrefix(main, 2), ...nameExtra(main));
+      out.push(...pieceLines(main, 2), ...nameExtra(main));
       if (!opts.simplified) {
         for (const n of names) {
           if (n === main || sounds.includes(n)) continue;
@@ -249,7 +254,7 @@
           out.push(...nameOrderLines(n, false, 2));
           if (n.prefix) out.push(`2 NPFX ${n.prefix}`);
           out.push(...citationLines(2, n, photoLinks));
-          out.push(...surnamePrefix(n, 2), ...relevel(M.dropRaw(n.extra, (l) => /^0 TYPE\b/.test(l)), 0, 2));
+          out.push(...pieceLines(n, 2), ...relevel(M.keptNameType(n).rest, 0, 2));
         }
         out.push(...restriction(1, p));
         for (const x of p.tags || []) out.push(...textLines(1, '_TAG', x));
@@ -268,11 +273,15 @@
         out.push(`1 FAMC ${xi(fc.fam)}`);
         if (fc.primary) out.push('2 _PRIMARY Y');
         if (fc.pedi && fc.pedi !== 'birth') out.push(`2 PEDI ${fc.pedi}`);
+        // Notes on it, and whether it is proven. 5.5.1 has no words beside the kind of link, so those are a note too
+        for (const b of M.rawBlocks(fc.pediExtra, 0)) if (/^0 PHRASE ./.test(b[0])) out.push(...textLines(2, 'NOTE', [b[0].slice(9), ...b.slice(1).map(l => l.replace(/^1 CONT ?/, ''))].join('\n')));
+        out.push(...relevel(fc.extra, 0, 2).map(l => (/^2 STAT /.test(l) ? l.toLowerCase().replace('stat', 'STAT') : l)));
       }
       for (const n of p.notes) out.push(...textLines(1, 'NOTE', n));
       out.push(...citationLines(1, p, photoLinks));
       out.push(...photoLinks(p, true));
-      out.push(...relevel(p.extra, 0, 1));
+      // (5.5.1 has no links to a family with no record: only what is said about it is written)
+      out.push(...M.rawBlocks(p.extra, 0).flatMap(b => (/^0 FAM[CS] @VOID@$/.test(b[0]) ? relevel(M.rawBlocks(b.slice(1), 1).filter(x => /^1 NOTE /.test(x[0])).flat(), 1, 1) : relevel(b, 0, 1))));
       out.push(...chanLines(p.changed));
     }
 
@@ -323,7 +332,7 @@
         out.push(`1 REPO ${xi(s.repo)}`);
         if (s.callno) out.push(...textLines(2, 'CALN', s.callno), ...relevel(s.callExtra, 0, 3));
         out.push(...relevel(s.repoExtra, 0, 2));
-      }
+      } else if (s.callno) out.push('1 REPO', ...textLines(2, 'CALN', s.callno), ...relevel(s.callExtra, 0, 3)); // a number, but not where it is kept
       for (const n of s.notes) out.push(...textLines(1, 'NOTE', n));
       out.push(...photoLinks(s, false), ...relevel(s.extra, 0, 1), ...chanLines(s.changed));
     }
@@ -336,12 +345,14 @@
     if (!opts.simplified) {
       for (const id of Object.keys(d.media || {}).sort((a, b) => M.idNum(a) - M.idNum(b))) {
         const m = d.media[id];
-        if (!usedMedia.has(id)) continue;
+        if (!usedMedia.has(id) && (!m.keep || opts.excludePrivate)) continue; // (keep: nothing used it in the file it came from either)
         out.push(`0 ${xi(id)} OBJE`);
         out.push(...textLines(1, 'FILE', M.MediaFiles.toPath(m.file, opts.baseDir)));
         out.push(`2 FORM ${M.MediaFiles.ext551(m.form, m.file)}`);
+        const kind = m.medi === 'OTHER' ? ((m.mediExtra || []).find(l => l.startsWith('0 PHRASE ')) || '').slice(9) : (m.medi || '').toLowerCase();
+        if (kind) out.push(...textLines(3, 'TYPE', kind));
         if (m.title) out.push(...textLines(2, 'TITL', m.title));
-        out.push(...relevel(m.extra, 0, 1));
+        out.push(...relevel(M.dropRaw(m.fileExtra, l => /^0 TRAN\b/.test(l)), 0, 2), ...relevel(m.extra, 0, 1));
       }
     }
     if (d.meta.gedcomExtra) out.push(...relevel(d.meta.gedcomExtra.map(l => l.replace(/^(0 @[^@ ]+@) SNOTE\b/, '$1 NOTE')), 0, 0));

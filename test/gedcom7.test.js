@@ -218,7 +218,7 @@ test('reads a GEDCOM 7 file written by another program', () => {
   const p = t.person('I1');
   assert.strictEqual(t.displayName(p), 'Lt. Cmndr. Joseph Allen jr.');
   assert.strictEqual(p.private, true);
-  assert.strictEqual(p.famc[0].pedi, 'guardian');
+  assert.strictEqual(p.famc[0].pedi, 'Guardian'); // as it is written there
   const birth = t.event(p, 'BIRT');
   assert.strictEqual(birth.date, '24 JUN 1852');
   assert.strictEqual(birth.datePhrase, 'During the feast of St John');

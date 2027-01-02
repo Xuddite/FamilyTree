@@ -2,6 +2,55 @@
 
 ## Unreleased
 
+### Sources, notes and names
+- Fixed: a call number was lost if the source had no repository, and an address was lost if the repository had no name.
+- Fixed: adding a second page from the same website changed the web address of the first source.
+- Fixed: correcting the name of a repository deleted its other details.
+- Fixed: editing one box of a source joined the lines in its other boxes.
+- Fixed: changing the type of a name wasn't always saved. Only the first name can have the type Name.
+- Fixed: a note lost its language and source if it ended in a space, or if it was corrected. Two notes with the same words no longer share them.
+- The web addresses of links in formatted notes are now shown after their words, so they stay when you edit the note.
+- Fixed: numbers with commas, such as a film number, changed when you edited a source made from a template.
+- Fixed: looking at a photo could change its caption.
+- A year typed with two digits, such as 12 Jun 85, is now asked about instead of being saved as the year 85.
+
+### Private and living people
+- Fixed: with living people hidden, a photo of a living person could still be exported with its caption, and so could people with no birth date who may be living.
+- Fixed: with private details excluded, an export could still contain adoptions, "did not marry", the address of an event, the names of witnesses, and notes, copyright lines and records written by other programs.
+- Exports that hide living people no longer contain the full folder names of photos on your computer, or who the primary individual is.
+
+### Opening and exporting files
+- Fixed: a file that was cut short opened without a warning.
+- Fixed: spaces after the links in a file removed people's connections to their families.
+- Much more is kept from GEDCOM 5.5.1 files: details on names, family links, events, shared notes and photos. Anything that can't be kept is listed.
+- Fixed: photo records that aren't attached to anyone were deleted.
+- Fixed: a death that a file says didn't happen was shown as a death.
+- A damaged or harmful file can no longer stop the program from starting. If the program stops working, a message offers to restart it.
+
+### Saving, backups and photos
+- If another program changed your tree file while it was open, you are asked before it is replaced.
+- "Save as" in another folder now brings all photos and files along, also for older GEDCOM files.
+- Fixed: a photo could be added to the wrong tree if you switched tabs while it was being copied.
+- Fixed: someone copied to another tree could get the photo of somebody else.
+- A "Copying files…" window with a Cancel button appears when copying takes longer than a moment.
+- Closing the program while files are being copied, or during a backup or export, asks first.
+- Automatic backups are only made when something has changed, and older ones are only deleted after a save that worked. Backups you make yourself are never deleted automatically.
+- If unsaved changes can't be autosaved, it is tried again, and you are told.
+- Restoring a backup without photos lists the files that are missing. A file that isn't a family tree is refused before anything is copied.
+- If the folder of your tree was renamed or moved while it is open, nothing is saved in the old place. You can choose where to save.
+- Opening a file that is already open, for example through a shortcut to its folder, goes to its tab.
+- `Ctrl+S` while a window is open now says that the tree wasn't saved.
+
+### Views
+- The Timeline no longer warns about dates that can be right, or about adopted children.
+- Fixed: in Places, the map didn't move to the position you typed or chose.
+- The Individual page uses one column when there is little room. Before, events were hidden behind the boxes on the right, and place names were broken in the middle of a word.
+
+### Adding people
+- Someone who is already one parent is no longer offered as the other.
+- Fixed: when merging two people who were each other's friend or witness, the person became their own friend.
+- Fixed: deleting one of a couple without children removed what was recorded about their marriage.
+
 ### Map
 - The Map view opens faster the first time. Places are now looked up in the background after the program starts.
 

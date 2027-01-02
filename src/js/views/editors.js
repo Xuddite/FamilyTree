@@ -2,11 +2,11 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, clear, dialog, nameText } = FT.UI;
+  const { h, clear, dialog, nameText, oneLine, given, lineBox, typed } = FT.UI;
   const Dates = FT.Dates;
 
   /** A date box that tidies what you type and shows how it was understood. value: the date as it is stored.
-   * One like 5/10/1959 could be two dates: it asks which (see typedDates in settings.js), and the form can't be saved until that
+   * One like 5/10/1959, or 12 Jun 85, could be two dates: it asks which (see typedDates in settings.js), and the form can't be saved until that
    * is answered. asking: value is one of those, typed before the box was drawn again. */
   function dateInput(value, asking, placeholder) {
     // Text whose meaning is known: what was in the box to start with, so a date nobody touches never changes, and what was chosen since
@@ -35,7 +35,8 @@
       const shown = Dates.display(r.date);
       if (r.ask) {
         say('Did you mean:', h('div', r.ask.map(d => h('button.btn.small', { type: 'button', onclick: () => put(Dates.display(d), d) }, Dates.display(d))),
-          h('button.btn.small', { type: 'button', title: 'Keep as plain text instead of a date', onclick: () => put(v, v) }, 'Keep as text')));
+          r.short ? h('button.btn.small', { type: 'button', title: 'Save the year exactly as typed', onclick: () => put(v, v) }, 'Keep as typed')
+            : h('button.btn.small', { type: 'button', title: 'Keep as plain text instead of a date', onclick: () => put(v, v) }, 'Keep as text')));
       } else if (!v) say('');
       else if (p.kind === 'text') say('Not a recognised date. It will be saved as text.');
       else if (!p.valid) say('This date doesn\'t exist');
@@ -84,7 +85,7 @@
   }
 
   /** Editable list of events. types: list of GEDCOM tags offered. */
-  function eventTable(app, events, types) {
+  function eventTable(app, events, types, owner) {
     const same = (a, b) => Dates.normalize(a || '') === Dates.normalize(b || '');
     let rows = events.map(e => Object.assign({ was: e }, e));
     const wrap = h('div');
@@ -97,27 +98,27 @@
       const tb = h('tbody');
       rows.forEach((r, i) => {
         const sel = h('select.f', {}, types.concat(types.includes(r.type) ? [] : [r.type]).map(tp => h('option', { value: tp, selected: tp === r.type }, FT.EVENT_LABELS[tp] || tp)));
-        const kind = h('input.f', { type: 'text', value: r.kind || '', placeholder: 'Event type', style: { marginTop: '3px', display: r.type === 'EVEN' || r.type === 'FACT' ? '' : 'none' } });
+        const kind = h('input.f', { type: 'text', value: oneLine(r.kind), placeholder: 'Event type', style: { marginTop: '3px', display: r.type === 'EVEN' || r.type === 'FACT' ? '' : 'none' } });
         sel.addEventListener('change', () => { r.type = sel.value; kind.style.display = r.type === 'EVEN' || r.type === 'FACT' ? '' : 'none'; });
         kind.addEventListener('input', () => { r.kind = kind.value; });
         const d = dateInput(r.date, r.dateAsks);
         for (const ev of ['input', 'change', 'blur']) d.inp.addEventListener(ev, () => { r.date = d.get(); r.dateAsks = d.asks(); });
-        const place = h('input.f', { type: 'text', value: r.place || '', placeholder: 'Town, County, Country' });
+        const place = h('input.f', { type: 'text', value: oneLine(r.place), placeholder: 'Town, County, Country' });
         place.addEventListener('input', () => { r.place = place.value; });
         FT.PlaceBox.suggest(place, app);
         const county = FT.PlaceBox.checker(place, app, () => r.date);
         d.inp.addEventListener('change', county.update);
         place.addEventListener('change', () => { r.placeTyped = true; });
         if (r.placeTyped) county.update(); // the rows were drawn again
-        const value = h('input.f', { type: 'text', value: r.value || '', placeholder: { OCCU: 'Occupation', RESI: 'Address', EDUC: 'School', RELI: 'Religion', TITL: 'Title' }[r.type] || 'Details' });
+        const value = h('input.f', { type: 'text', value: oneLine(r.value), placeholder: { OCCU: 'Occupation', RESI: 'Address', EDUC: 'School', RELI: 'Religion', TITL: 'Title' }[r.type] || 'Details' });
         value.addEventListener('input', () => { r.value = value.value; });
         // Death: the details box is for the cause of death (the rarely used event value stays if it has one)
-        const cause = h('input.f', { type: 'text', value: r.cause || '', placeholder: 'Cause of death' });
+        const cause = h('input.f', { type: 'text', value: oneLine(r.cause), placeholder: 'Cause of death' });
         cause.addEventListener('input', () => { r.cause = cause.value; });
         const showCause = () => { const d = r.type === 'DEAT' || !!(r.cause || '').trim(); cause.style.display = d ? '' : 'none'; value.style.display = d && !(r.value || '').trim() ? 'none' : ''; if (d && value.style.display === '') cause.style.marginTop = '3px'; };
         sel.addEventListener('change', showCause);
         showCause();
-        const note = FT.V.noteBox(app.tree, r.note, { placeholder: 'Note about this event', rows: 2, typed: r.noteTyped, oninput: () => { r.noteTyped = note.typed(); r.noteNow = note.text(); r.noteFormats = note.formats(); } });
+        const note = FT.V.noteBox(app.tree, r.note, { of: owner, placeholder: 'Note about this event', rows: 2, typed: r.noteTyped, oninput: () => { r.noteTyped = note.typed(); r.noteNow = note.text(); r.noteFormats = note.formats(); } });
         const noteRow = h('tr.note-row', { style: { display: r.note || r.noteNow ? '' : 'none' } }, h('td', { colspan: '5' }, note.el));
         // Rarely needed: where it goes in the order, and whether it is private
         const sort = dateInput(r.sortDate, r.sortAsks);
@@ -170,7 +171,7 @@
       if ((r.value || '').trim()) e.value = r.value.trim();
       if ((r.cause || '').trim()) e.cause = r.cause.trim();
       const said = r.noteNow === undefined ? r.note : r.noteNow;
-      if ((said || '').trim()) e.note = said.trim();
+      if ((said || '').trim()) e.note = said === r.note ? said : said.trim();
       if ((r.type === 'EVEN' || r.type === 'FACT') && (r.kind || '').trim()) e.kind = r.kind.trim();
       if (r.citations) e.citations = r.citations;
       if (r.was && r.was.unsure && r.was.type === e.type && !r.confirmed) e.unsure = true;
@@ -203,8 +204,8 @@
     if (last) { const i = last.querySelectorAll('input')[1]; if (i) i.focus(); }
   }
 
-  function notesEditor(app, notes) {
-    let list = notes.map(text => FT.V.noteBox(app.tree, text, { label: 'Note' }));
+  function notesEditor(app, notes, of) {
+    let list = notes.map(text => FT.V.noteBox(app.tree, text, { of, label: 'Note' }));
     const wrap = h('div');
     const draw = () => {
       clear(wrap);
@@ -215,7 +216,7 @@
       wrap.appendChild(h('button.btn.small', { type: 'button', onclick: () => { const box = FT.V.noteBox(app.tree, '', { label: 'Note' }); list.push(box); draw(); box.focus(); } }, '+ Add note'));
     };
     draw();
-    return { el: wrap, get: () => list.map(x => x.text()).filter(Boolean), formats: () => Object.assign({}, ...list.map(x => x.formats())) };
+    return { el: wrap, get: () => list.map(x => x.text()).filter(x => x.trim()), formats: () => Object.assign({}, ...list.map(x => x.formats())) };
   }
 
   let livingSwitches = 0;
@@ -272,11 +273,11 @@
       clear(namesWrap);
       const tb = h('tbody');
       names.forEach((n, i) => {
-        const type = h('select.f', {}, Object.entries(FT.NAME_TYPES).map(([v, l]) => h('option', { value: v, selected: n.type === v, disabled: i === 0 && v !== 'birth' }, l)));
+        const type = h('select.f', {}, Object.entries(FT.NAME_TYPES).map(([v, l]) => h('option', { value: v, selected: n.type === v, disabled: i === 0 ? v !== 'birth' : v === 'birth' && n.type !== 'birth' }, l))); // (only the first is the main name)
         type.disabled = i === 0;
         type.addEventListener('change', () => { n.type = type.value; });
         const field = (k, ph) => {
-          const x = h('input.f', { type: 'text', value: n[k] || '', placeholder: ph });
+          const x = h('input.f', { type: 'text', value: oneLine(n[k]), placeholder: ph });
           x.addEventListener('input', () => { n[k] = x.value; });
           return x;
         };
@@ -302,17 +303,17 @@
     drawNames();
 
     const nick = h('input.f', { type: 'text', value: (src.nicks || []).join(', '), placeholder: 'e.g. Tom, Tommy' });
-    const title = h('input.f', { type: 'text', value: src.title || '', placeholder: 'e.g. Duke of York' });
+    const title = lineBox(src.title, { placeholder: 'e.g. Duke of York' });
     const refn = h('input.f', { type: 'text', value: src.refn || '', style: { width: '9em' } });
     const fsid = h('input.f', { type: 'text', value: src.fsid || '', placeholder: 'e.g. LRPW-WQQ', style: { width: '10.5em' } });
     const tags = h('input.f', { type: 'text', value: (src.tags || []).join(', '), placeholder: 'e.g. Emigrants, To research', style: { flex: '1', minWidth: '12em' } });
-    const descr = h('textarea.f', { spellcheck: 'true', rows: 2, placeholder: 'Height, hair and eye colour, distinguishing marks…' }, src.description || '');
+    const descr = given(h('textarea.f', { spellcheck: 'true', rows: 2, placeholder: 'Height, hair and eye colour, distinguishing marks…' }, src.description || ''), src.description);
     const never = h('input', { type: 'checkbox', checked: !!src.neverMarried });
     const sexSel = h('select.f', {}, [['M', 'Male'], ['F', 'Female'], ['X', 'Intersex / other'], ['U', 'Unknown']].map(([v, l]) => h('option', { value: v, selected: (src.sex || 'U') === v }, l)));
     const priv = h('input', { type: 'checkbox', checked: !!src.private });
-    const evs = eventTable(app, src.events || [], FT.PERSON_EVENT_TYPES);
+    const evs = eventTable(app, src.events || [], FT.PERSON_EVENT_TYPES, src.id);
     const living = livingSwitch(app, src, evs);
-    const notes = notesEditor(app, src.notes || []);
+    const notes = notesEditor(app, src.notes || [], src.id);
 
     const el = h('div',
       h('div.form-sec', { 'data-sec': 'names' }, h('h4', 'Names'), namesWrap,
@@ -339,8 +340,8 @@
       getFields: () => ({
         names: names.map(n => ({ type: n.type, given: (n.given || '').trim(), surname: (n.surname || '').trim(), prefix: (n.prefix || '').trim(), suffix: (n.suffix || '').trim(), surnameFirst: !!n.surnameFirst, pieces: n.pieces, citations: n.citations, extra: n.extra }))
           .filter((n, i) => i === 0 || n.given || n.surname || n.suffix || bare.has(names[i])),
-        sex: sexSel.value, nicks: splitList(nick.value, src.nicks), title: title.value.trim(), private: priv.checked,
-        refn: refn.value.trim(), fsid: fsid.value.trim(), description: descr.value.trim(), neverMarried: never.checked, living: living.get(),
+        sex: sexSel.value, nicks: splitList(nick.value, src.nicks), title: typed(title), private: priv.checked,
+        refn: refn.value.trim(), fsid: fsid.value.trim(), description: typed(descr), neverMarried: never.checked, living: living.get(),
         tags: splitList(tags.value, src.tags),
         events: evs.get(), notes: notes.get(), noteFormats: Object.assign(evs.formats(), notes.formats()),
       }),
@@ -399,8 +400,8 @@
       const f = t.family(fid);
       let husband = f.husband, wife = f.wife;
       let kids = f.children.map(id => ({ id, pedi: t.childPedi(id, fid) }));
-      const evs = eventTable(app, f.events, FT.FAMILY_EVENT_TYPES);
-      const notes = notesEditor(app, f.notes);
+      const evs = eventTable(app, f.events, FT.FAMILY_EVENT_TYPES, fid);
+      const notes = notesEditor(app, f.notes, fid);
       const notMarried = h('input', { type: 'checkbox', checked: !!f.notMarried });
       const priv = h('input', { type: 'checkbox', checked: !!f.private });
       const spouseWrap = h('div'), kidsWrap = h('div');

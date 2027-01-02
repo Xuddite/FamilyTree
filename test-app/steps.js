@@ -33,6 +33,14 @@ const clickAt = async (t, el, clicks) => {
   for (let i = 1; i <= (clicks || 1); i++) for (const type of ['mouseDown', 'mouseUp']) t.win.webContents.sendInputEvent({ type, ...at, button: 'left', clickCount: i });
   await t.wait(150);
 };
+/** Copying a file whose name has this in it waits, as a large one would, until the function this returns is called */
+const holdCopies = (name) => {
+  const { open: first, copyFile: second } = fs.promises;
+  let go;
+  const ready = new Promise(r => { go = r; }), held = (real) => async (...args) => { if (args.slice(0, 2).some(a => String(a).includes(name))) await ready; return real.apply(fs.promises, args); };
+  fs.promises.open = held(first); fs.promises.copyFile = held(second);
+  return () => { fs.promises.open = first; fs.promises.copyFile = second; go(); };
+};
 const NL = (cols, more) => `Object.assign(FT.app.viewState.namelist, { marrCols: true, cols: ${JSON.stringify(cols)}, f: null }, ${JSON.stringify(more || {})}); FT.app.setView('namelist'); 0`;
 const column = (n) => `[...document.querySelectorAll('.nl-wrap tbody tr')].map(r => r.cells[${n}].textContent)`;
 
@@ -225,7 +233,7 @@ module.exports = {
     await t.until(`document.querySelector('.toast')`);
     assert.match((await toasts(t)).join(), /^Backed up to Mine 2026-01-02 101112\.gdz \(2 files, /);
     assert.match(t.asked[0].options.message, /files can't be found/); // the test tree has links to files that aren't there
-    assert.match(path.basename(t.asked[1].options.defaultPath), /^test-tree \d{4}-\d\d-\d\d \d{6}\.gdz$/);
+    assert.match(path.basename(t.asked[1].options.defaultPath), /^test-tree backup \d{4}-\d\d-\d\d \d{6}\.gdz$/);
     assert.strictEqual(await t.js(`FT.app.tree.dirty`), true, 'backing up is not saving');
 
     // Opening it asks where to put it. A folder that is there already is left alone
@@ -3278,6 +3286,460 @@ module.exports = {
     for (const view of ['map', 'namelist', 'sources', 'timeline', 'relationship', 'descendants', 'pedigree', 'family', 'individual']) {
       await t.js(`FT.app.setView('${view}'); FT.Trees.show(FT.Trees.list[1]); FT.app.setView('${view}'); FT.Trees.show(FT.Trees.list[0]); 0`);
       assert.strictEqual(await t.js(`document.querySelectorAll('#main .warnlist').length`), 0, view);
+    }
+  },
+
+  // ---------- forms keep what is typed, and what they don't show ----------
+  async 'the address of a source needs the name of its repository'(t) {
+    await ready(t);
+    await t.js(`FT.app.setView('sources'); 0`);
+    await t.click('+ New source');
+    await t.type('.src-dialog [data-help=title] .f', 'Example page');
+    await t.type('.src-dialog [data-help=repoAddress] .f', 'https://example.com/page');
+    await t.key('Enter', true);
+    await t.wait(100);
+    assert.deepStrictEqual([await t.dialogs(), await t.js(`document.querySelector('.toast.err')?.textContent`)], [['New source'], 'Enter a repository name for this address']);
+    await t.type('.src-dialog [data-help=repoName] .f', 'Example website');
+    await t.key('Enter', true);
+    await t.until(`!document.querySelector('.overlay')`);
+    assert.strictEqual(await t.js(`{ const x = FT.app.tree; x.repository(x.sources().find(s => s.title === 'Example page').repo).address }`), 'https://example.com/page');
+    // The same when the name of one that is there already is emptied
+    await t.js(`FT.app.sourceShown = FT.app.tree.sources().find(s => s.title === 'Example page').id; FT.app.render(); 0`);
+    await t.click('Edit…');
+    await t.type('.src-dialog [data-help=repoName] .f', '');
+    await t.click('Save');
+    assert.deepStrictEqual(await t.dialogs(), ['Edit source']);
+  },
+
+  async 'another address for a repository that other sources use is asked about'(t) {
+    await ready(t);
+    await t.js(`{ const t = FT.app.tree; window.first = t.addSource({ title: 'First page', repoName: 'Fictland Online', repoAddress: 'https://example.com/first' }); FT.app.setView('sources'); 0 }`);
+    const address = `FT.app.tree.repository(FT.app.tree.source(first).repo).address`;
+    const add = async (title) => {
+      await t.click('+ New source');
+      await t.type('.src-dialog [data-help=title] .f', title);
+      await t.type('.src-dialog [data-help=repoName] .f', 'Fictland Online');
+      await t.type('.src-dialog [data-help=repoAddress] .f', 'https://example.com/second');
+      await t.key('Enter', true);
+      await t.wait(100);
+      assert.strictEqual((await t.dialogs()).pop(), 'Change the repository\'s address?');
+    };
+    await add('Second page');
+    await t.click('Keep the address');
+    await t.until(`!document.querySelector('.overlay')`);
+    assert.deepStrictEqual([await t.js(address), await t.js(`FT.app.tree.sources().filter(s => s.title === 'Second page').length`)], ['https://example.com/first', 1]);
+    await add('Third page');
+    await t.click('Change the address');
+    await t.until(`!document.querySelector('.overlay')`);
+    assert.strictEqual(await t.js(address), 'https://example.com/second');
+  },
+
+  async 'correcting the name of a repository asks whether to rename it'(t) {
+    await ready(t);
+    await open(t, small(t, 'repo', ['Ann /Example/'], '0 @S1@ SOUR\n1 TITL Parish register\n2 CONT of Elmsworth\n1 REPO @R1@\n0 @R1@ REPO\n1 NAME Nortshire Archive\n1 PHON 555 0100\n'));
+    await t.js(`FT.app.sourceShown = 'S1'; FT.app.setView('sources'); 0`);
+    await t.click('Edit…');
+    await t.type('.src-dialog [data-help=repoName] .f', 'Northshire Archive');
+    await t.click('Save');
+    await t.wait(100);
+    assert.strictEqual((await t.dialogs()).pop(), 'Rename the repository?');
+    await t.click('Rename');
+    await t.until(`!document.querySelector('.overlay')`);
+    assert.deepStrictEqual(await t.js(`(({ name, extra }) => ({ name, extra }))(FT.app.tree.repository('R1'))`), { name: 'Northshire Archive', extra: ['0 PHON 555 0100'] });
+  },
+
+  async 'changing one box leaves the line breaks in the others'(t) {
+    await ready(t);
+    await open(t, small(t, 'lines', ['Ann /Example/\n1 TITL Duchess\n2 CONT of Elmsworth\n1 BIRT\n2 DATE 1850\n2 SOUR @S1@\n3 PAGE page 1\n4 CONT entry 2'], '0 @S1@ SOUR\n1 TITL Parish register\n2 CONT of Elmsworth\n1 AUTH Ann\n2 CONT Example\n'));
+    await t.js(`FT.app.sourceShown = 'S1'; FT.app.setView('sources'); 0`);
+    await t.click('Edit…');
+    assert.strictEqual(await t.js(`document.querySelector('.src-dialog [data-help=title] .f').value`), 'Parish register of Elmsworth');
+    await t.js(`document.querySelector('.src-dialog [data-help=type] select').value = 'Census'; 0`);
+    await t.type('.src-dialog [data-help=author] .f', 'Ann Example, comp.');
+    await t.click('Save');
+    assert.deepStrictEqual(await t.js(`(({ type, title, author }) => [type, title, author])(FT.app.tree.source('S1'))`), ['Census', 'Parish register\nof Elmsworth', 'Ann Example, comp.']);
+    await t.js(`FT.Sources.citeForm(FT.app, 'I1', { ref: { owner: 'I1', part: 'event', index: 0 }, index: 0 }); 0`);
+    await t.js(`[...document.querySelectorAll('.src-dialog select')].find(x => [...x.options].some(o => o.value === '3' && /rimary/.test(o.textContent))).value = '3'; 0`);
+    await t.click('Save');
+    assert.deepStrictEqual(await t.js(`(({ page, quality }) => [page, quality])(FT.app.tree.person('I1').events[0].citations[0])`), ['page 1\nentry 2', '3']);
+    await t.js(`FT.app.editPerson('I1'); 0`);
+    await t.type('.overlay ' + GIVEN, 'Anna');
+    await t.click('Save');
+    await t.until(`${given} === 'Anna'`);
+    assert.strictEqual(await t.js(`FT.app.tree.person('I1').title`), 'Duchess\nof Elmsworth');
+  },
+
+  // ---------- saving, backups and files ----------
+  async 'a year typed with two digits is asked about'(t) {
+    await ready(t);
+    const birth = `FT.app.tree.birth(FT.app.tree.person('I1')).date`, box = '#main table.edit input[placeholder^="e.g."]', buttons = `[...document.querySelectorAll('.hint.ask button')].map(b => b.textContent)`;
+    const typeDate = `{ const x = document.querySelector('${box}'); x.focus(); x.value = '12 Jun 85'; x.dispatchEvent(new Event('input', { bubbles: true })); 0 }`;
+    await editInline(t);
+    await t.js(typeDate);
+    assert.deepStrictEqual(await t.js(buttons), ['12 Jun 1985', '12 Jun 1885', 'Keep as typed']);
+    await t.click('Save changes');
+    assert.deepStrictEqual(await t.js(`[!!document.querySelector('${box}'), ${birth}]`), [true, '28 SEP 1962']);
+    await t.click('12 Jun 1885');
+    await t.click('Save changes');
+    await t.until(`${birth} === '12 JUN 1885'`);
+    await editInline(t);
+    await t.js(typeDate);
+    await t.click('Keep as typed');
+    await t.click('Save changes');
+    await t.until(`${birth} === '12 JUN 85'`);
+  },
+
+  async 'only the first name can be of the type Name'(t) {
+    await ready(t);
+    await t.js(`FT.app.editPerson('I1'); 0`);
+    await t.js(`[...document.querySelectorAll('.overlay button')].find(b => /^\\+ Other name/.test(b.textContent)).click(); 0`);
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.overlay table.names select')].map(s => s.querySelector('option[value=birth]').disabled)`), await t.js(`[...document.querySelectorAll('.overlay table.names select')].map((s, i) => i > 0)`));
+  },
+
+  async 'a file goes to the person it was added to, whichever tree is shown by then'(t) {
+    await ready(t);
+    const north = small(t, 'north', ['Una /Sample/']), photo = path.join(t.dir, 'long film.mp4');
+    fs.writeFileSync(photo, 'film');
+    await open(t, north);
+    await t.js(`FT.Trees.show(FT.Trees.list[0]); window.had = FT.app.tree.photos('I1').length; 0`);
+    const go = holdCopies('long-film');
+    t.answers.push({ filePaths: [photo] });
+    await t.js(`FT.app.addPhotos('I1'); 0`);
+    await t.wait(200);
+    await t.js(`FT.Trees.show(FT.Trees.list[1]); 0`);
+    await t.until(`document.querySelector('.overlay')`);
+    assert.deepStrictEqual(await t.dialogs(), ['Copying files…']);
+    go();
+    await t.until(`!document.querySelector('.overlay')`);
+    await t.until(`document.querySelector('.toast')`);
+    assert.deepStrictEqual(await t.js(`FT.Trees.list.map(d => FT.Trees.of(d).tree.photos('I1').length)`), [await t.js(`had + 1`), 0]);
+  },
+
+  async 'closing while files are being copied, or during a backup, asks first'(t) {
+    await ready(t);
+    const photo = path.join(t.dir, 'long film.mp4'), had = await t.js(`FT.app.tree.photos('I1').length`);
+    fs.writeFileSync(photo, 'film');
+    let go = holdCopies('long-film');
+    t.answers.push({ filePaths: [photo] }, { response: 0 });
+    await t.js(`FT.app.addPhotos('I1'); 0`);
+    await t.wait(200);
+    assert.strictEqual(await t.close(), false);
+    assert.strictEqual(t.asked.pop().options.message, 'Your files are still being copied.');
+    go();
+    await t.until(`FT.app.tree.photos('I1').length === ${had + 1}`);
+    await t.js(`FT.app.tree.markSaved(); FT.app.syncDirty(); 0`);
+
+    const Gedzip = require('../src/gedzip.js'), pack = Gedzip.pack, out = path.join(t.dir, 'Mine.gdz');
+    let stop;
+    Gedzip.pack = async (file, plan, how) => { while (!stop) { if (how.cancelled()) throw Object.assign(new Error('Cancelled'), { cancelled: true }); await t.wait(20); } return pack(file, plan, how); };
+    try {
+      t.answers.push({ response: 0 }, { filePath: out }, { response: 1 });
+      t.js(`FT.Storage.saveBundle('Mine', FT.Gedcom7.exportGedcom7(FT.app.tree), 'backup', true).then(() => 0)`).catch(() => {});
+      await t.wait(400);
+      assert.strictEqual(await t.close(), true);
+      assert.strictEqual(t.asked.pop().options.message, 'A backup is still in progress.');
+      assert.ok(!fs.existsSync(out));
+    } finally { Gedzip.pack = pack; }
+  },
+
+  async 'a source waits for the files that are being copied'(t) {
+    await ready(t);
+    const photo = path.join(t.dir, 'long film.mp4'), count = `FT.app.tree.citations ? 0 : FT.app.tree.person('I1').citations.length`, had = await t.js(count);
+    fs.writeFileSync(photo, 'film');
+    await t.js(`FT.app.go('I1', 'individual'); [...document.querySelectorAll('#ind-sources button')].find(b => b.textContent === '+ Add').click(); 0`);
+    await t.js(`document.querySelector('.overlay .picker-list .item').click(); 0`);
+    const go = holdCopies('long-film');
+    t.answers.push({ filePaths: [photo] });
+    await t.click('+ Add file…');
+    await t.wait(100);
+    await t.click('Add source');
+    assert.deepStrictEqual([await t.js(count), await toasts(t)], [had, ['Wait until the files have been copied']]);
+    go();
+    await t.until(`document.querySelectorAll('.overlay .src-pic').length === 1 && document.querySelectorAll('.overlay').length === 1`);
+    await t.click('Add source');
+    await t.until(`!document.querySelector('.overlay')`);
+    assert.strictEqual(await t.js(`FT.app.tree.photos(FT.app.tree.person('I1').citations[${had}]).length`), 1);
+  },
+
+  async 'a file another program changed isn\'t replaced without asking'(t) {
+    await ready(t);
+    const theirs = fs.readFileSync(t.tree, 'utf8').replace('0 TRLR', '0 @I9999@ INDI\n1 NAME Added /Elsewhere/\n0 TRLR'), own = path.join(path.dirname(t.tree), 'FamilyTree backups'), copy = path.join(t.dir, 'copy.ged');
+    fs.writeFileSync(t.tree, theirs);
+    await t.js(`FT.app.tree.toggleBookmark('I2'); 0`);
+    t.answers.push({ response: 2 });
+    await t.js(`FT.app.save().then(() => 0)`);
+    assert.strictEqual(t.asked[0].options.message, 'This file was changed by another program since you opened it.');
+    assert.deepStrictEqual(t.asked[0].options.buttons, ['Replace', 'Save as…', 'Cancel']);
+    assert.deepStrictEqual([fs.readFileSync(t.tree, 'utf8') === theirs, await t.js(`FT.app.tree.dirty`)], [true, true]);
+    t.answers.push({ response: 0 });
+    await t.js(`FT.app.save().then(() => 0)`);
+    assert.ok(!fs.readFileSync(t.tree, 'utf8').includes('Elsewhere'));
+    assert.ok(fs.readdirSync(own).some(f => fs.readFileSync(path.join(own, f), 'utf8') === theirs), 'the other version is in the backups');
+    // Saved by this program, it isn't asked again
+    await t.js(`FT.app.tree.toggleBookmark('I3'); 0`);
+    await t.js(`FT.app.save().then(() => 0)`);
+    assert.strictEqual(t.asked.length, 2);
+    fs.writeFileSync(t.tree, theirs);
+    await t.js(`FT.app.tree.toggleBookmark('I4'); 0`);
+    t.answers.push({ response: 1 }, { filePath: copy });
+    await t.js(`FT.app.save().then(() => 0)`);
+    assert.deepStrictEqual([await t.js(`FT.app.path`), await t.js(`FT.app.tree.dirty`), fs.readFileSync(t.tree, 'utf8') === theirs, fs.existsSync(copy)], [copy, false, true, true]);
+  },
+
+  async 'saving in another folder brings all the photos, also those of an older file'(t) {
+    await ready(t);
+    const dir = path.join(t.dir, 'old'), put = (f, text) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
+    for (const f of ['photos/cat.png', 'media/dog.png', 'media/not in the tree.png']) put(f, f);
+    const people = ['Ann /Example/\n1 OBJE @M1@\n1 OBJE @M2@\n1 OBJE @M3@'], records = '0 @M1@ OBJE\n1 FILE photos/cat.png\n2 FORM image/png\n0 @M2@ OBJE\n1 FILE media/dog.png\n2 FORM image/png\n0 @M3@ OBJE\n1 FILE photos/gone.png\n2 FORM image/png\n';
+    await open(t, small(t, 'old', people, records));
+    const to = path.join(t.dir, 'new', 'Kin.ged');
+    fs.mkdirSync(path.dirname(to));
+    await toasts(t);
+    t.answers.push({ filePath: to });
+    await t.js(`FT.app.save(true).then(() => 0)`);
+    const all = (d) => fs.readdirSync(d, { recursive: true }).map(x => x.replace(/\\/g, '/')).filter(x => x.endsWith('.png')).sort();
+    assert.deepStrictEqual(all(path.dirname(to)), ['media/dog.png', 'media/not in the tree.png', 'photos/cat.png']);
+    assert.deepStrictEqual(await toasts(t), ['Saved'], 'the one that was missing already isn\'t this program\'s doing');
+
+    // An older file: its photos can be seen before it is saved, and only its own come along
+    put('older.ged', '0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 @I1@ INDI\n1 NAME Ann /Example/\n1 OBJE\n2 FILE photos\\cat.png\n2 FORM png\n1 OBJE\n2 FILE media\\dog.png\n2 FORM png\n0 TRLR\n');
+    fs.copyFileSync(path.join(__dirname, '..', 'assets', 'icon.png'), path.join(dir, 'photos', 'cat.png'));
+    await t.js(`FT.app.command('openPath', ${JSON.stringify(path.join(dir, 'older.ged'))}); 0`);
+    await t.until(`document.querySelector('.overlay')`);
+    await t.click('OK');
+    assert.ok(await t.js(`new Promise(r => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = FT.Storage.photoUrl('photos/cat.png'); })`), 'the photo can be shown');
+    const next = path.join(t.dir, 'next', 'Kin.ged');
+    fs.mkdirSync(path.dirname(next));
+    t.answers.push({ filePath: next });
+    await t.js(`FT.app.save().then(() => 0)`);
+    assert.deepStrictEqual(all(path.dirname(next)), ['media/dog.png', 'photos/cat.png']);
+  },
+
+  async 'someone copied out of an older file keeps their own photo'(t) {
+    await ready(t);
+    const dir = path.join(t.dir, 'old'), gertie = small(t, 'kin', ['Gertie /Example/\n1 OBJE @M1@'], '0 @M1@ OBJE\n1 FILE media/portrait.png\n2 FORM image/png\n');
+    for (const [d, text] of [[path.dirname(gertie), 'Gertie'], [dir, 'Wilf']]) { fs.mkdirSync(path.join(d, 'media'), { recursive: true }); fs.writeFileSync(path.join(d, 'media', 'portrait.png'), text); }
+    fs.writeFileSync(path.join(dir, 'older.ged'), '0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 @I1@ INDI\n1 NAME Wilf /Example/\n1 OBJE\n2 FILE media\\portrait.png\n2 FORM png\n0 TRLR\n');
+    await open(t, gertie);
+    await t.js(`FT.app.command('openPath', ${JSON.stringify(path.join(dir, 'older.ged'))}); 0`);
+    await t.until(`document.querySelector('.overlay')`);
+    await t.click('OK');
+    await t.js(`FT.app.command('copyPerson'); 0`);
+    await t.until(`document.querySelector('#copy-to')`);
+    await t.js(`{ const x = document.querySelector('#copy-to'); x.value = [...x.options].find(o => /small/i.test(o.textContent)).value; x.dispatchEvent(new Event('change')); 0 }`);
+    await t.click('Copy');
+    await t.until(`!document.querySelector('.overlay')`);
+    const file = await t.js(`{ const k = FT.Trees.of(FT.Trees.list.find(d => FT.Trees.of(d).path === ${JSON.stringify(gertie)})).tree; k.photos(k.people().find(p => p.names[0].given === 'Wilf').id)[0].rec.file }`);
+    assert.strictEqual(fs.readFileSync(path.join(path.dirname(gertie), file), 'utf8'), 'Wilf');
+  },
+
+  async 'a save that fails, or changes nothing, leaves the older backups alone'(t) {
+    await ready(t);
+    const own = path.join(path.dirname(t.tree), 'FamilyTree backups'), real = fs.renameSync, old = Array.from({ length: 10 }, (_, i) => `test-tree 2001-01-0${i} 100000.ged`);
+    fs.mkdirSync(own);
+    for (const f of old) fs.writeFileSync(path.join(own, f), f);
+    await t.js(`FT.Prefs.set('keepBackups', 10).then(() => 0)`);
+    const left = () => fs.readdirSync(own).filter(f => old.includes(f)).length;
+    fs.renameSync = (a, b) => { if (b === t.tree) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); return real(a, b); };
+    try { await t.js(`FT.app.tree.toggleBookmark('I2'); FT.app.save().then(() => 0)`); } finally { fs.renameSync = real; }
+    assert.strictEqual(left(), 10);
+    await t.js(`FT.app.save().then(() => 0)`);
+    const after = left();
+    for (let i = 0; i < 3; i++) { await t.wait(1050); await t.js(`FT.app.save().then(() => 0)`); }
+    assert.ok(after >= 9 && left() === after, `${left()} of ${after}`);
+    // A backup someone made has another name, so it is never one of those
+    t.answers.push({ canceled: true });
+    await t.js(`FT.Storage.saveBundle('test-tree', FT.Gedcom7.exportGedcom7(FT.app.tree), 'backup', false).then(() => 0, () => 0)`);
+    const name = path.basename(t.asked.pop().options.defaultPath);
+    assert.match(name, /^test-tree backup \d{4}-\d\d-\d\d \d{6}\.ged$/);
+    fs.writeFileSync(path.join(own, name.replace(/\d{4}/, '1999')), 'mine');
+    await t.wait(1050);
+    await t.js(`FT.app.tree.toggleBookmark('I3'); FT.app.save().then(() => 0)`);
+    assert.ok(fs.existsSync(path.join(own, name.replace(/\d{4}/, '1999'))));
+  },
+
+  async 'an autosave that fails is tried again, and it says so'(t) {
+    await ready(t);
+    const real = fs.openSync, file = path.join(t.dir, 'user', 'recovery', 'unsaved.ged');
+    await t.js(`FT.app.tree.toggleBookmark('I2'); 0`);
+    fs.openSync = (f, ...more) => { if (/recovery/.test(String(f))) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); return real(f, ...more); };
+    try {
+      await t.js(`FT.app.writeRecovery(); 0`);
+      await t.wait(150);
+      assert.deepStrictEqual(await toasts(t), [], 'once can be bad luck');
+      await t.js(`FT.app.writeRecovery(); 0`);
+      await t.until(`document.querySelector('.toast.err')`);
+      assert.match((await toasts(t)).join(), /can't be autosaved: ENOSPC: no space left on device\. Save your tree to keep them\./);
+    } finally { fs.openSync = real; }
+    await t.js(`FT.app.writeRecovery(); 0`);
+    await t.until(() => fs.existsSync(file));
+  },
+
+  async 'recovery: a copy whose details are damaged is still offered'(t) {
+    await t.until(`document.querySelector('.overlay')`);
+    fs.writeFileSync(path.join(t.dir, 'user', 'recovery', 'unsaved.json'), '{"path": ');
+    t.win.webContents.reload();
+    await t.wait(800);
+    await t.until(`document.querySelector('.overlay')`);
+    assert.deepStrictEqual(await t.dialogs(), ['Restore unsaved changes?']);
+    await t.click('Restore');
+    await ready(t);
+    assert.deepStrictEqual(await t.js(`[FT.app.tree.count, FT.app.tree.dirty, FT.app.path]`), [1, true, null]);
+  },
+
+  async 'restoring a backup of only the tree'(t) {
+    await ready(t);
+    const own = path.join(t.dir, 'kin', 'FamilyTree backups'), kept = path.join(own, 'Kin 2026-01-02 101112.ged'), dir = path.join(t.dir, 'elsewhere'), to = path.join(dir, 'Kin.ged');
+    fs.mkdirSync(path.join(t.dir, 'kin', 'media'), { recursive: true }); fs.mkdirSync(own); fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(t.dir, 'kin', 'media', 'ann.png'), 'x');
+    fs.writeFileSync(kept, '0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n1 NAME Ann /Example/\n1 OBJE @M1@\n0 @M1@ OBJE\n1 FILE media/ann.png\n2 FORM image/png\n0 TRLR\n');
+    t.answers.push({ filePaths: [kept] }, { filePath: to });
+    menu(t, 'restore');
+    await t.until(`document.querySelector('.overlay')`);
+    assert.deepStrictEqual(await t.dialogs(), ['Some files are missing']);
+    assert.match(await t.js(`document.querySelector('.overlay').textContent`), /only the tree, without photos and files.*can't be found.*media.ann\.png/s);
+    await t.click('OK');
+    // Something else with that ending: nothing is asked or left behind
+    const bad = path.join(own, 'Letter.ged'), out = path.join(dir, 'Letter.ged');
+    fs.writeFileSync(bad, 'Dear Ann');
+    await toasts(t);
+    t.answers.push({ filePaths: [bad] }, { filePath: out });
+    menu(t, 'restore');
+    await t.until(`document.querySelector('.toast.err')`);
+    assert.match((await toasts(t)).join(), /not a GEDCOM file/);
+    assert.ok(!fs.existsSync(out));
+  },
+
+  async 'the folder of the tree was renamed while it is open'(t) {
+    await ready(t);
+    const was = path.dirname(t.tree), now = was + ' renamed', file = path.join(now, 'test-tree.ged'), photo = path.join(t.dir, 'ann.png');
+    fs.writeFileSync(photo, 'x');
+    fs.renameSync(was, now);
+    t.answers.push({ filePaths: [photo] });
+    await t.js(`FT.app.addPhotos('I1'); 0`);
+    await t.until(`document.querySelector('.toast.err')`);
+    assert.match((await toasts(t)).join(), /folder of this tree can't be found/);
+    await t.js(`FT.app.tree.toggleBookmark('I2'); 0`);
+    t.asked.length = 0;
+    t.answers.push({ response: 1 });
+    await t.js(`FT.app.save().then(() => 0)`);
+    assert.deepStrictEqual([t.asked[0].options.message, fs.existsSync(was), await t.js(`FT.app.tree.dirty`)], ['The folder of this tree can\'t be found.', false, true]);
+    t.answers.push({ response: 0 }, { filePath: file });
+    await t.js(`FT.app.save().then(() => 0)`);
+    assert.deepStrictEqual([await t.js(`FT.app.path`), fs.existsSync(was)], [file, false]);
+  },
+
+  async 'a file reached another way is the same file'(t) {
+    await ready(t);
+    const link = path.join(t.dir, 'link');
+    fs.symlinkSync(path.dirname(t.tree), link, 'junction');
+    await t.js(`FT.app.tree.toggleBookmark('I2'); 0`);
+    await t.js(`FT.Storage.openPath(${JSON.stringify(path.join(link, 'test-tree.ged'))}).then(f => FT.app.loadFile(f))`);
+    assert.deepStrictEqual(await t.js(`[FT.Trees.list.length, FT.app.path, FT.app.tree.dirty]`), [1, t.tree, true]);
+  },
+
+  async 'a file that can\'t be opened isn\'t tried again at the next start, and a crash is explained'(t) {
+    await ready(t);
+    const bad = path.join(t.dir, 'bad.ged'), settings = () => JSON.parse(fs.readFileSync(path.join(t.dir, 'user', 'settings.json'), 'utf8'));
+    fs.writeFileSync(bad, '0 HEAD\n1 GEDC\n2 VERS 7.0\n' + Array.from({ length: 30 }, (_, i) => `0 @N${i}@ SNOTE Note\n1 SOUR @S1@\n2 SNOTE @N${i + 1}@\n1 SOUR @S1@\n2 SNOTE @N${i + 1}@\n`).join('') + '0 @I1@ INDI\n1 NAME Ann /Example/\n1 SNOTE @N0@\n0 TRLR\n');
+    // (an older version ran out of memory here, so what is checked first is that the file wasn't remembered before it was open)
+    await t.js(`FT.Storage.openPath(${JSON.stringify(bad)}).then(() => 0)`);
+    assert.deepStrictEqual([settings().lastFile, settings().recent.includes(bad)], [t.tree, false]);
+    await t.js(`FT.app.command('openPath', ${JSON.stringify(bad)}); 0`);
+    await t.until(`document.querySelector('.toast.err')`);
+    assert.match((await toasts(t)).join(), /refer to each other too many times/);
+    t.answers.push({ response: 1 });
+    t.win.webContents.forcefullyCrashRenderer();
+    await t.until(() => t.asked.some(a => a.options.message === 'FamilyTree stopped working.'));
+  },
+
+  async 'Ctrl+S while a window is open says that nothing was saved'(t) {
+    await ready(t);
+    await t.js(`FT.app.editPerson('I1'); 0`);
+    await t.until(`document.querySelector('.overlay')`);
+    await t.key('s', true);
+    assert.deepStrictEqual(await toasts(t), ['The tree wasn\'t saved. Close the open window first, then save.']);
+  },
+
+  async 'looking at a photo changes nothing'(t) {
+    await ready(t);
+    await t.js(`{ const t = FT.app.tree; t.addPhotos('I1', [{ file: 'media/w.png', form: 'image/png', title: 'Wedding\\nday ' }]); t.markSaved(); FT.app.syncDirty(); window.w = t.photos('I1').pop(); FT.app.viewPhoto('I1', w.id); 0 }`);
+    await t.click('Done');
+    assert.deepStrictEqual(await t.js(`[FT.app.tree.dirty, w.rec.title]`), [false, 'Wedding\nday ']);
+    await t.js(`FT.app.viewPhoto('I1', w.id); 0`);
+    await t.type('.overlay input', 'Wedding day, 1985');
+    await t.click('Done');
+    assert.strictEqual(await t.js(`FT.app.tree.data.media[w.id].title`), 'Wedding day, 1985');
+  },
+
+  async 'someone who is the mother already can\'t be chosen as the father'(t) {
+    await ready(t);
+    await open(t, small(t, 'kin', ['Kit /Example/\n1 FAMC @F1@', 'Una /Sample/\n1 SEX F\n1 FAMS @F1@', 'Otto /Sample/'], '0 @F1@ FAM\n1 WIFE @I2@\n1 CHIL @I1@\n'));
+    for (const how of [`FT.app.addParent('I1', 'husband')`, `FT.app.addParents('I1')`]) {
+      await t.js(how + '; 0');
+      await t.type('.overlay input', 'Sample');
+      const found = await t.js(`document.querySelector('.overlay .picker-list').textContent`);
+      assert.ok(/Otto/.test(found) && !/Una/.test(found), found);
+      await t.key('Escape');
+    }
+  },
+
+  async 'a note that ends in a space keeps its source when something else is edited'(t) {
+    await ready(t);
+    await open(t, small(t, 'kin', ['Ann /Example/\n1 NOTE Née à Lyon \n2 LANG fr\n2 SOUR @S1@'], '0 @S1@ SOUR\n1 TITL Book\n'));
+    await t.js(`FT.app.editPerson('I1'); 0`);
+    await t.type('.overlay input[placeholder="e.g. Tom, Tommy"]', 'Nan');
+    await t.click('Save');
+    await t.until(`!document.querySelector('.overlay')`);
+    const text = await t.js(`FT.Gedcom7.exportGedcom7(FT.app.tree)`);
+    assert.match(text, /1 NICK|2 NICK/);
+    assert.match(text, /1 NOTE Née à Lyon \r\n2 LANG fr\r\n2 SOUR @S1@/);
+  },
+
+  async 'the timeline warns only about dates that can\'t be right'(t) {
+    await ready(t);
+    const people = ['Mary /Example/\n1 SEX F\n1 BIRT\n2 DATE 1820\n1 DEAT\n2 DATE 1850\n1 FAMS @F1@', 'Baby /Example/\n1 BIRT\n2 DATE 5 MAY 1850\n1 DEAT\n2 DATE 1850\n1 FAMC @F1@', 'Ada /Example/\n1 BIRT\n2 DATE 1831\n1 FAMC @F1@\n2 PEDI ADOPTED',
+      'Late /Example/\n1 BIRT\n2 DATE 1852\n1 DEAT\n2 DATE 1851\n1 FAMC @F1@', 'Early /Example/\n1 BIRT\n2 DATE 1830\n1 FAMC @F1@'];
+    await open(t, small(t, 'dates', people, '0 @F1@ FAM\n1 WIFE @I1@\n1 CHIL @I2@\n1 CHIL @I3@\n1 CHIL @I4@\n1 CHIL @I5@\n'));
+    await t.js(`FT.app.go('I1', 'timeline'); 0`);
+    const warned = (await t.js(`[...document.querySelectorAll('.warnlist div')].map(x => x.textContent)`)).join('\n');
+    assert.ok(!/Baby|Ada/.test(warned), warned);
+    assert.match(warned, /Late.*died before birth/);
+    assert.match(warned, /Late.*born after mother died/);
+    assert.match(warned, /Early.*born when parent was 1[01]/);
+  },
+
+  async 'the map goes to the position that is typed or chosen in Places'(t) {
+    await ready(t);
+    await t.js(`FT.app.tree.change('Test', () => { FT.app.tree.person('I1').events.push({ type: 'RESI', place: 'Nowhere at all' }); }); FT.app.command('places'); 0`);
+    await t.js(`document.querySelector('.places-dialog tr[data-place="Nowhere at all"]').click(); 0`);
+    const canvas = `document.querySelector('.places-dialog canvas')`, drawn = `${canvas}.toDataURL().length + ':' + ${canvas}.toDataURL().slice(-400)`;
+    await t.until(`${canvas} && ${canvas}.clientWidth > 50`);
+    await t.wait(300);
+    const frame = async () => { for (let i = 0; i < 3; i++) { await t.win.webContents.capturePage(); await t.wait(100); } }; // a hidden window draws only when asked
+    await t.js(`window.errors = []; window.addEventListener('error', e => errors.push(e.message)); 0`);
+    await t.type('.places-dialog input[aria-label="Coordinates"]', '53.83, -1.95');
+    await frame();
+    const first = await t.js(drawn);
+    assert.deepStrictEqual(await t.js(`errors`), []);
+    await t.type('.places-dialog input[aria-label="Coordinates"]', '-33.9, 18.4');
+    await frame();
+    assert.deepStrictEqual(await t.js(`errors`), []);
+    assert.notStrictEqual(await t.js(drawn), first, 'it shows another part of the world');
+  },
+
+  async 'the Individual page in a small window'(t) {
+    await ready(t);
+    await t.js(`FT.app.go('I19', 'individual'); 0`);
+    // What lies under the boxes on the right, and words cut in two
+    const look = `(() => { const [l, r] = document.querySelector('.ind-cols').children, a = l.getBoundingClientRect(), b = r.getBoundingClientRect(); let covered = 0, cut = 0;
+      if (b.top < a.bottom - 5) for (const e of l.querySelectorAll('td, button')) { const x = e.getBoundingClientRect(); if (x.width && x.right > b.left + 1) covered++; }
+      for (const td of l.querySelectorAll('table.grid td:nth-child(3)')) { const w = document.createTreeWalker(td, 4); for (let x; (x = w.nextNode());) for (const m of x.data.matchAll(/[\\p{L}'-]+/gu)) { const g = document.createRange(); g.setStart(x, m.index); g.setEnd(x, m.index + m[0].length); if (g.getClientRects().length > 1) cut++; } }
+      return [covered, cut]; })()`;
+    for (const [w, ht, zoom] of [[900, 600, 1], [1130, 700, 1], [1366, 700, 1.25], [1904, 967, 2], [1904, 967, 1]]) {
+      t.win.setContentSize(w, ht); t.win.webContents.setZoomFactor(zoom);
+      await t.wait(250);
+      assert.deepStrictEqual(await t.js(look), [0, 0], [w, ht, zoom].join());
     }
   },
 };

@@ -71,9 +71,16 @@
         const r = JSON.parse(JSON.stringify(was));
         if (kind === 'media') {
           used.add(r.file);
-          r.file = files.get(r.file) || r.file;
-          const found = r.file && Object.values(now.media).find(m => m.file === r.file);
-          if (found) { done.set(id, found.id); return found.id; }
+          const known = files.get(r.file), there = (file) => Object.values(now.media).find(m => m.file === file);
+          if (known || /^[a-z][a-z0-9+.-]*:/i.test(r.file || '')) {
+            r.file = known || r.file;
+            const found = there(r.file);
+            if (found) { done.set(id, found.id); return found.id; }
+          } else if (r.file) {
+            // Nobody could say which file it is there, and one of the same name can be a photo of someone else
+            const [, stem, ext] = /^(.*?)(\.[^./\\]*)?$/.exec(r.file);
+            for (let n = 2; there(r.file); n++) r.file = `${stem}-${n}${ext || ''}`;
+          }
         } else {
           const found = same[kind](was) || (Object.values(now[kind]).find(x => !uids(x).length && !uids(was).length && M.sameContent(plain(x), plain(was))) || {}).id;
           if (found) { done.set(id, found); return found; }
@@ -180,10 +187,12 @@
       }
 
       // The formatting, language and sources of the notes that came along
-      const texts = new Set(), walk = (x) => { if (typeof x === 'string') texts.add(x); else if (x && typeof x === 'object') Object.values(x).forEach(walk); };
-      walk([fresh.map(id => src.person(id)), [...families.keys()].map(id => src.family(id)), [...other.sources.keys()].map(id => src.source(id))]);
-      const kept = now.meta.noteDetails || [];
-      const more = (src.data.meta.noteDetails || []).filter(x => texts.has(x.text) && !kept.some(y => y.text === x.text)).map(x => relink(JSON.parse(JSON.stringify(x))));
+      const kept = now.meta.noteDetails || [], more = [];
+      for (const x of src.data.meta.noteDetails || []) {
+        // (bringing one can bring its sources, which have notes of their own: looked up as they are needed)
+        const coll = ['people', 'families', 'sources'].find(k => src.data[k][x.of]), of = coll && { people, families, sources: other.sources }[coll].get(x.of), there = of && now[coll][of];
+        if (there && (coll !== 'people' || isNew.has(of)) && M.textsOn(there).has(x.text) && ![...kept, ...more].some(y => y.of === of && y.text === x.text)) more.push(Object.assign(relink(JSON.parse(JSON.stringify(x))), { of }));
+      }
       if (more.length) now.meta.noteDetails = [...kept, ...more].sort((a, b) => (a.text < b.text ? -1 : 1));
       if (!now.meta.homePerson) now.meta.homePerson = [...isNew][0];
       return [...isNew];

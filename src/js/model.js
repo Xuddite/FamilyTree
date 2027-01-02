@@ -27,8 +27,8 @@
  *     resn: ['LOCKED'...] on a person, family or event; famLinks: [{ fam, extra }] notes on being a spouse there; on a famc entry, extra and pediExtra;
  *     a name's pieces: [{ of: 'given' or 'surname', text, extra }], its parts, good while that part of the name is still `text`;
  *     a family's members: [{ id, extra }] wording about someone in it; media's fileExtra and mediExtra;
- *     meta.noteDetails: [{ text, extra }], notes with a language, translation or source of their own, or with bold, italics or lists
- *       (a translation to HTML), as their lines. A note is always plain text everywhere else; see noteLines().
+ *     meta.noteDetails: [{ of, text, extra }], notes with a language, translation or source of their own, or with bold, italics or lists
+ *       (a translation to HTML), as their lines. of: the ID of the record they are on. A note is always plain text everywhere else; see noteLines().
  * Child-to-parent relationship type (birth/adopted/...) lives on the child's famc entry.
  */
 (function (root) {
@@ -64,11 +64,18 @@
     return ATTRIBUTES.has(e.type) && !['value', 'kind', 'date', 'datePhrase', 'place', 'cause', 'note'].some(k => (e[k] || '').trim())
       && !['citations', 'extra', 'dateExtra', 'placeExtra'].some(k => e[k] && e[k].length);
   }
+  // What may be dated before or after someone's life: an heirloom from 1875, say
+  const GENERAL_FACTS = new Set(['EVEN', 'FACT', 'PROP', 'TITL']);
   /** The date that says where an event goes in the order */
   function sortDate(e) { return e ? (e.sortDate && Dates.sortKey(e.sortDate) != null ? e.sortDate : e.date || '') : ''; }
   /** Text without the control characters and broken symbols that no GEDCOM file may hold */
   function allowedText(s) {
     return s.replace(/[\x0B\x0C\x85]/g, ' ').replace(/[\x00-\x08\x0E-\x1F\x7F-\x9F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+  }
+  /** Do two texts say the same in a box of one line, where a line break shows as a space (or, in older versions, as nothing)? */
+  function sameLine(a, b) {
+    const flat = (x, gap) => (x || '').replace(/\s*[\r\n]+\s*/g, gap).trim();
+    return flat(a, ' ') === flat(b, ' ') || flat(a, '') === flat(b, '');
   }
   /** version: the program's, for the header of the files it writes (set when it starts) */
   const program = { version: '' };
@@ -793,11 +800,32 @@
 
     _photoWord(mid) { const m = this.data.media[mid]; return m && MediaFiles.kind(m) !== 'photo' ? 'file' : 'photo'; }
 
-    _pruneMedia() {
+    /** What is kept about a record's notes goes when it does, and along when it becomes part of another. */
+    _moveNoteDetails(from, to) {
+      const meta = this.data.meta, list = meta.noteDetails;
+      if (!list || !list.some(x => x.of === from)) return;
+      for (const x of list.filter(y => y.of === from)) {
+        const same = to && list.find(y => y.of === to && y.text === x.text);
+        if (same) same.extra = same.extra.concat(...noteBlocks(x).flatMap(b => b.others).filter(b => !noteBlocks(same).some(y => y.others.some(z => z.join('\n') === b.join('\n')))));
+        else if (to) { x.of = to; continue; }
+        list.splice(list.indexOf(x), 1);
+      }
+      if (!list.length) delete meta.noteDetails;
+    }
+    /** Forget photos nothing uses any more. One that nothing used when its file was opened is kept (see keepUnused), until it has been
+     * used and isn't any more. all: a copy for sharing, where those go too. */
+    _pruneMedia(all) {
+      const details = this.data.meta.noteDetails;
+      if (details) {
+        const record = (id) => this.data.people[id] || this.data.families[id] || this.data.sources[id], left = details.filter(x => !x.of || (record(x.of) && (!all || textsOn(record(x.of)).has(x.text))));
+        if (left.length < details.length) { if (left.length) this.data.meta.noteDetails = left; else delete this.data.meta.noteDetails; }
+      }
       const owners = [...Object.values(this.data.people), ...Object.values(this.data.families), ...Object.values(this.data.sources)];
-      const used = linkedFrom([owners, this.data.meta.noteDetails], 'OBJE');
-      for (const o of owners) for (const x of [o, ...citationsOn(o)]) for (const l of x.media || []) used.add(l.id);
-      for (const id of Object.keys(this.data.media)) if (!used.has(id)) delete this.data.media[id];
+      const used = linkedFrom([this.data.meta.noteDetails], 'OBJE');
+      for (const o of owners) for (const id of mediaOn(o)) used.add(id);
+      for (const [id, m] of Object.entries(this.data.media)) {
+        if (used.has(id)) { if (m.keep) delete m.keep; } else if (all || !m.keep) delete this.data.media[id];
+      }
     }
 
     // ---------- sources ----------
@@ -870,6 +898,9 @@
         citation = this._withPictures(citation, pictures);
         if (from === to) from.citations[index] = clean(citation);
         else { from.citations.splice(index, 1); to.citations = (to.citations || []).concat(clean(citation)); }
+        // What else is known about its note goes along
+        const list = this.data.meta.noteDetails || [], of = (toRef || ref).owner, more = of !== ref.owner && list.find(x => x.of === ref.owner && x.text === citation.note);
+        if (more && !list.some(x => x.of === of && x.text === citation.note)) list.push(Object.assign(JSON.parse(JSON.stringify(more)), { of }));
         for (const r of [ref, toRef || ref]) this.touch(this.person(r.owner) || this.family(r.owner));
         this._pruneMedia();
       });
@@ -915,7 +946,7 @@
       return this.change('Edit source', () => { const s = this.source(id); if (s) this._setSource(s, fields); });
     }
     _setSource(s, fields) {
-      this.setNoteFormats(fields.noteFormats);
+      this.setNoteFormats(fields.noteFormats, s.id);
       if ('author' in fields && fields.author !== s.author) delete s.authorExtra; // it was short for the old one
       if ('title' in fields && s.abbr && s.abbr === s.title) s.abbr = fields.title; // some programs fill in the short title with the title
       for (const k of ['type', 'title', 'author', 'publ', 'abbr', 'text', 'notes', 'callno', 'other', 'quality']) if (k in fields) s[k] = JSON.parse(JSON.stringify(fields[k]));
@@ -924,22 +955,28 @@
         let r = null;
         if (name) {
           // (two may have the same name: then it stays with the one it has)
-          const called = (x) => !!x && (x.name || '').trim() === name, had = repos[was], address = fields.repoAddress || '';
+          const called = (x) => !!x && sameLine(x.name, name), had = repos[was], address = fields.repoAddress || '';
+          if (fields.repoRename && had) { had.name = name; this.touch(had); }
           r = called(had) ? had : Object.values(repos).find(called);
           // Going to one that is already there, an address that is empty or still the last one's doesn't say what this one's is
-          const other = r && r !== had, flat = (x) => (x || '').replace(/[\r\n]+/g, '').trim(); // (a box of one line has no line breaks)
+          const other = r && r !== had;
           if (!r) { const id = this.nextId('R'); r = repos[id] = { id, name, address: '', extra: [], changed: nowStamp() }; }
-          const unsaid = other && (!flat(address) || (had && flat(address) === flat(had.address)));
-          if ('repoAddress' in fields && !unsaid && flat(r.address) !== flat(address)) { r.address = address; this.touch(r); }
+          const unsaid = other && (!address.trim() || (had && sameLine(address, had.address)));
+          if ('repoAddress' in fields && !unsaid && !sameLine(r.address, address)) { r.address = address; this.touch(r); }
         }
         s.repo = r ? r.id : null;
         if (was !== s.repo) {
           delete s.repoExtra;
           delete s.callExtra;
-          if (was && !Object.values(this.data.sources).some(x => x.repo === was)) delete repos[was];
+          this._dropRepository(was);
         }
       }
       this.touch(s);
+    }
+    /** Forget a repository that no source uses any more, unless it has details from another program that the forms don't show */
+    _dropRepository(id) {
+      const r = this.repository(id);
+      if (r && !(r.extra || []).length && !(r.changeExtra || []).length && !Object.values(this.data.sources).some(s => s.repo === id)) delete this.data.repositories[id];
     }
     /**
      * What two sources say differently, so someone can choose before merging them: [{ key, label, a, b, both }].
@@ -977,6 +1014,7 @@
         const a = this.source(keep), b = this.source(drop);
         if (!a || !b || a === b) return;
         choices = choices || {};
+        this._moveNoteDetails(drop, keep);
         const had = { abbrIsTitle: [a, b].some(s => s.abbr && s.abbr === s.title), abbr: [a, b].map(s => (s.abbr !== s.title ? s.abbr : '')) };
         const pick = (key, x, y) => (!x || !y || x.trim() === y.trim() ? x || y : choices[key] === 'b' ? y : choices[key] === 'both' ? x + (key === 'text' ? '\n\n' : '; ') + y : x);
 
@@ -1024,10 +1062,7 @@
         }
         delete this.data.sources[drop];
         relinkRaw(this.data, '@' + drop + '@', '@' + keep + '@');
-        for (const r of repos) {
-          const rec = this.repository(r);
-          if (rec && !(rec.extra || []).length && !Object.values(this.data.sources).some(s => s.repo === r)) delete this.data.repositories[r];
-        }
+        for (const r of repos) this._dropRepository(r);
         this._pruneMedia();
         this.touch(a);
       });
@@ -1043,48 +1078,53 @@
             this.touch(o);
           }
         }
-        const repo = this.source(id).repo, rec = this.repository(repo);
+        const { repo } = this.source(id);
         delete this.data.sources[id];
-        if (rec && !(rec.extra || []).length && !Object.values(this.data.sources).some(s => s.repo === repo)) delete this.data.repositories[repo];
+        this._dropRepository(repo);
         unlinkRaw([this.data.people, this.data.families, this.data.media, this.data.meta.noteDetails], (l) => new RegExp('^\\d+ SOUR @' + id + '@').test(l));
         this._pruneMedia();
       });
     }
 
     // ---------- notes with bold, italics and lists (see richtext.js) ----------
-    /** A note as lines with their formatting, or null if it is only text */
-    noteLines(text) {
-      const kept = text && (this.data.meta.noteDetails || []).find(x => x.text === text);
-      if (!kept) return null;
+    /** A note as lines with their formatting, or null if it is only text. of: the ID of the person, family or source it is on */
+    noteLines(text, of) {
+      const found = text ? (this.data.meta.noteDetails || []).filter(x => x.text === text && (!of || !x.of || x.of === of)) : [];
+      return found.reduce((lines, kept) => lines || this._noteLines(kept), null);
+    }
+    _noteLines(kept) {
       const lines = noteBlocks(kept).flatMap(({ value, html }) => {
-        const formatted = html && RichText.fromHtml(html);
+        const formatted = html && RichText.fromHtml(html, false, true);
         // (another program may have changed the note and left the HTML as it was: then the note is right)
-        return formatted && RichText.sameWords(RichText.toText(formatted), value) ? formatted : RichText.fromText(value);
+        const same = (lines) => RichText.sameWords(RichText.toText(lines), value); // (the plain words needn't have the addresses of its links)
+        return formatted && (same(formatted) || same(RichText.fromHtml(html))) ? formatted : RichText.fromText(value);
       });
       return RichText.isPlain(lines) ? null : lines;
     }
     /** Remember how notes that were just typed look. formats: { text: HTML, or '' for one that is only text }.
      * Instead of the HTML it can be { html, was }, where `was` is the text the note had before (or a list, if it was several notes):
-     * then its language and sources go on with the new text. */
-    setNoteFormats(formats) {
+     * then its language and sources go on with the new text. of: the ID of the person, family or source they are on:
+     * somebody else's note with the same words is another note. */
+    setNoteFormats(formats, of) {
       return this.change('Edit note', () => {
         for (const [text, x] of Object.entries(formats || {})) {
           const { html, was } = x && typeof x === 'object' ? { html: x.html || '', was: [].concat(x.was || []) } : { html: x, was: [text] };
-          const list = this.data.meta.noteDetails || [], at = list.findIndex(x => x.text === text), blocks = at < 0 ? [] : noteBlocks(list[at]);
+          const list = this.data.meta.noteDetails || [], own = (x) => !of || !x.of || x.of === of, at = list.findIndex(x => x.text === text && own(x)), blocks = at < 0 ? [] : noteBlocks(list[at]);
           const others = [], add = (more) => { for (const x of more) if (!others.some(y => y.join('\n') === x.join('\n') || (x[0].startsWith('1 LANG ') && y[0].startsWith('1 LANG ')))) others.push(x); };
           add(blocks.flatMap(b => b.others));
           // (copied, not moved: another note may still have the old text. A translation of the old text is out of date)
-          const own = others.length;
-          add(was.filter(w => w !== text).flatMap(w => list.filter(x => x.text === w)).flatMap(noteBlocks).flatMap(b => b.others).filter(x => !/^1 (TRAN|MIME)\b/.test(x[0])));
+          const before = others.length;
+          add(was.filter(w => w !== text).flatMap(w => list.filter(x => x.text === w && own(x))).flatMap(noteBlocks).flatMap(b => b.others).filter(x => !/^1 (TRAN|MIME)\b/.test(x[0])));
           if (at >= 0 && !html && !was.includes(text)) {
             // Another note that says the same is there already: typing this one without formatting doesn't change how that looks
-            if (others.length > own) list[at].extra = list[at].extra.concat(...others.slice(own));
+            if (others.length > before) list[at].extra = list[at].extra.concat(...others.slice(before));
             continue;
           }
-          if (!html && others.length === own && !blocks.some(b => b.html)) continue;
+          if (!html && others.length === before && !blocks.some(b => b.html)) continue;
           const extra = [...text.split('\n').map((l, i) => (i ? '1 CONT ' : '0 NOTE ') + (l.startsWith('@') ? '@' + l : l)), ...others.flat(), ...(html ? ['1 TRAN ' + html, '2 MIME text/html'] : [])];
+          const whose = of || (at >= 0 && list[at].of);
           if (at >= 0) list.splice(at, 1);
-          if (html || others.length) list.push({ text, extra });
+          if (html || others.length) list.push(clean({ of: whose, text, extra }));
           list.sort((a, b) => (a.text < b.text ? -1 : 1));
           if (list.length) this.data.meta.noteDetails = list; else delete this.data.meta.noteDetails;
         }
@@ -1095,8 +1135,8 @@
     /** (noteFormats, here and wherever else fields are given: see setNoteFormats) */
     addPerson({ noteFormats, ...fields } = {}) {
       return this.change('Add person', () => {
-        this.setNoteFormats(noteFormats);
         const id = this.nextId('I');
+        this.setNoteFormats(noteFormats, id);
         const p = Object.assign(blankPerson(id), fields, { id, famc: [], fams: [] });
         if (!p.uid) p.uid = newUid();
         this.data.people[id] = p;
@@ -1113,7 +1153,7 @@
         for (const k of ['names', 'sex', 'nicks', 'title', 'events', 'notes', 'private', 'description', 'neverMarried', 'living', 'refn', 'fsid', 'tags']) {
           if (k in fields) p[k] = JSON.parse(JSON.stringify(fields[k]));
         }
-        this.setNoteFormats(fields.noteFormats);
+        this.setNoteFormats(fields.noteFormats, pid);
         this.touch(p);
         this._pruneMedia(); // an event may have gone, with the pictures of its sources
       });
@@ -1198,7 +1238,7 @@
         const f = this.family(fid);
         if (!f) throw new Error('No such family');
         for (const k of ['events', 'notes']) if (k in fields) f[k] = JSON.parse(JSON.stringify(fields[k]));
-        this.setNoteFormats(fields.noteFormats);
+        this.setNoteFormats(fields.noteFormats, fid);
         if ('private' in fields) { if (fields.private) f.private = true; else delete f.private; }
         if ('notMarried' in fields) { if (fields.notMarried) f.notMarried = true; else delete f.notMarried; }
         this.touch(f);
@@ -1211,6 +1251,7 @@
       return this.change('Set spouse', () => {
         const f = this.family(fid);
         if (!f) throw new Error('No such family');
+        if (pid && f[role === 'husband' ? 'wife' : 'husband'] === pid) throw Object.assign(new Error(`${this.displayName(pid)} is already in this family.`), { forUser: true });
         if (pid) this._checkFamily(fid, [pid], this._kids(f));
         if (f[role]) this._unlinkSpouse(fid, f[role], true);
         if (pid) this._linkSpouse(fid, role, pid);
@@ -1346,7 +1387,7 @@
     _dropIfEmpty(fid) {
       const f = this.family(fid);
       if (!f) return;
-      if (f.extra.some(l => NAMED_ONLY.test(l))) return; // it still says who else was in it
+      if (f.extra.length) return; // it still says who else was in it, or has details from another program
       const members = (f.husband ? 1 : 0) + (f.wife ? 1 : 0) + f.children.length;
       if (members === 0 || (members === 1 && !f.children.length && ![f.events, f.notes, f.media, f.citations].some(x => x && x.length))) {
         for (const role of ['husband', 'wife']) {
@@ -1429,18 +1470,41 @@
       return guesses.length ? Math.max(...guesses) : null;
     }
 
+    /** The latest year someone can have been born, for deciding whether they may be alive: by their own birth date, or else by what
+     * they did and who their birth relatives are. null if nothing says; Infinity if they were born "after" a date and nothing says more.
+     * (A year under 100 is no birth year: it was typed with two digits.) */
+    latestBirthYear(p) {
+      const last = (e) => { // the last year a date can be in
+        const d = e && e.date ? Dates.parse(e.date) : null, year = d && d.year;
+        if (year == null || (year > 0 && year < 100)) return null;
+        if (d.qual === 'AFT' || (d.kind === 'period' && !d.d2)) return Infinity;
+        const s = Dates.span(e.date);
+        return s && isFinite(s[1]) ? Dates.yearOf(s[1]) : year;
+      };
+      const own = last(this.birth(p));
+      if (own != null && own < Infinity) return own;
+      const limits = [], add = (year, years) => { if (year != null) limits.push(year + years); };
+      for (const e of p.events) if (!GENERAL_FACTS.has(e.type) && !['BIRT', 'CHR', 'BAPM'].includes(e.type)) add(last(e), 0);
+      for (const sf of this.spouseFamilies(p.id)) {
+        for (const e of sf.family.events) if (!GENERAL_FACTS.has(e.type)) add(last(e), -14);
+        for (const c of this.children(sf.fam)) if (this.childPedi(c.id, sf.fam) === 'birth') add(last(this.birth(c)), -13);
+        if (sf.spouse) add(last(this.birth(sf.spouse)), 40);
+      }
+      for (const pf of this.parentFamilies(p.id)) if (pf.pedi === 'birth') for (const x of [pf.father, pf.mother]) if (x) add(last(this.birth(x)), x.sex === 'F' ? 50 : 70);
+      const known = Math.min(...limits);
+      return known < Infinity ? known : own != null || limits.length ? Infinity : null;
+    }
+
     /** Is a death, burial or cremation recorded? */
     hasDied(p) { return p.events.some(e => ['DEAT', 'BURI', 'CREM'].includes(e.type) && happened(e)); }
     /** The one rule for who is alive: 'dead' with a death, burial or cremation recorded, or born more than MAX_AGE years ago;
-     * then 'living' if someone said so; then by a guess at their birth year; 'unknown' with no dates to go by, on them or
+     * then 'living' if someone said so; then by the latest they can have been born; 'unknown' with no dates to go by, on them or
      * their close family. */
     livingStatus(p, nowYear) {
       if (typeof p === 'string') p = this.person(p);
       if (!p || this.hasDied(p)) return 'dead';
-      const oldest = (nowYear || new Date().getFullYear()) - MAX_AGE, birth = this.birth(p), born = birth && Dates.year(birth.date);
-      if (born && born < oldest) return 'dead';
-      if (p.living) return 'living';
-      const b = this.estimatedBirthYear(p);
+      const oldest = (nowYear || new Date().getFullYear()) - MAX_AGE, b = this.latestBirthYear(p), birth = this.birth(p);
+      if (p.living && !(b < oldest && birth && this.latestBirthYear({ id: '', events: [birth] }) < oldest)) return 'living'; // (that counts for more than a guess, but not than their own birth date)
       return b == null ? 'unknown' : b < oldest ? 'dead' : 'living';
     }
 
@@ -1465,31 +1529,43 @@
     isLiving(p, nowYear) { return this.livingStatus(p, nowYear) !== 'dead'; }
 
     /** A copy of the tree for sharing: living people keep only "Living" + surname, sex and family links;
-     * marriages involving them lose their dates, places, notes and photos, and the submitter (whoever made the file) is left out.
+     * marriages involving them lose their dates, places, notes and photos. Photos they are in are left out, whoever else is in them,
+     * and so are the submitter (whoever made the file) and what the file's header says about it.
      * keepNames: they keep their main name too. The original tree is not changed. */
     privatizedCopy(nowYear, keepNames) {
       const data = JSON.parse(JSON.stringify(this.data));
-      const living = new Set(this.personIds().filter(id => this.isLiving(id, nowYear)));
+      const living = new Set(this.personIds().filter(id => this.isLiving(id, nowYear))), theirs = (f) => !!f && (living.has(f.husband) || living.has(f.wife));
       for (const id of living) {
         const p = data.people[id], { given, surname, prefix, suffix, surnameFirst } = this.primaryName(p);
-        data.people[id] = Object.assign(blankPerson(id), { uid: p.uid, sex: p.sex, famc: p.famc.map(fc => clean({ fam: fc.fam, pedi: fc.pedi, primary: fc.primary })), fams: p.fams,
+        data.people[id] = Object.assign(blankPerson(id), { uid: p.uid, sex: p.sex, famc: p.famc.map(fc => clean({ fam: fc.fam, pedi: fc.pedi === 'step' ? 'step' : '', primary: fc.primary })), fams: p.fams,
           private: p.private, // so "leave out private people" still finds them
           names: [keepNames ? clean({ type: 'birth', given: given || '', surname: surname || '', prefix, suffix, surnameFirst }) : { type: 'birth', given: 'Living', surname: surname || '', prefix: '', suffix: '' }], changed: '' });
       }
       for (const f of Object.values(data.families)) {
-        if (living.has(f.husband) || living.has(f.wife)) Object.assign(f, { events: [], notes: [], media: [], citations: [], extra: [], members: [], changeExtra: [] });
-        // Someone only named here, with no dates, counts as living too
-        f.extra = dropRaw(f.extra, (l) => NAMED_ONLY.test(l));
+        if (theirs(f)) Object.assign(f, { events: [], notes: [], media: [], citations: [], extra: [], members: [], changeExtra: [], notMarried: false });
         if (f.members) f.members = f.members.filter(x => !living.has(x.id));
       }
-      // What was kept about someone who has died can be about the living too: an association with them, or a note on a marriage to them
-      unlinkRaw([data.people, data.families], (l) => linksTo(l, living));
-      for (const p of Object.values(data.people)) if (p.famLinks) p.famLinks = p.famLinks.filter(x => { const f = data.families[x.fam]; return f && !living.has(f.husband) && !living.has(f.wife); });
+      // What was kept about someone who has died can be about the living too: an association with them, a note on a marriage to them,
+      // or how they came to be their child
+      // (someone who is only named, with no dates, counts as living too)
+      unlinkRaw([data.people, data.families, data.media, data.meta], (l) => linksTo(l, living) || ONLY_NAMED.test(l));
+      for (const p of Object.values(data.people)) {
+        if (p.famLinks) p.famLinks = p.famLinks.filter(x => data.families[x.fam] && !theirs(data.families[x.fam]));
+        p.famc = p.famc.map(fc => (theirs(data.families[fc.fam]) ? clean({ fam: fc.fam, pedi: ['adopted', 'foster', 'step', 'sealing'].includes(fc.pedi) ? fc.pedi : '', primary: fc.primary }) : fc));
+      }
+      // A photo of someone living goes, even if somebody who has died is in it: its caption may name them both
+      const photos = new Set([...[...living].map(id => this.person(id)), ...Object.values(this.data.families).filter(theirs)].flatMap(mediaOn));
+      if (photos.size) {
+        for (const o of [...Object.values(data.people), ...Object.values(data.families)]) for (const x of [o, ...citationsOn(o)]) if (x.media) x.media = x.media.filter(l => !photos.has(l.id));
+        unlinkRaw([data.people, data.families], (l) => /^\d+ OBJE /.test(l) && linksTo(l, photos));
+      }
       dropSources(data, sourcesOnlyFor(this.data, [...Object.values(data.people), ...Object.values(data.families)]));
       dropSubmitter(data);
+      dropHeader(data);
       data.bookmarks = (data.bookmarks || []).filter(id => !living.has(id));
+      if (living.has(data.meta.homePerson)) data.meta.homePerson = null;
       const copy = new Tree(data);
-      copy._pruneMedia();
+      copy._pruneMedia(true);
       return copy;
     }
 
@@ -1519,7 +1595,7 @@
       for (const o of [...left, ...Object.values(data.sources)]) o.media = (o.media || []).filter(l => data.media[l.id]);
       dropSources(data, sourcesOnlyFor(this.data, left));
       const copy = new Tree(data);
-      copy._pruneMedia();
+      copy._pruneMedia(true);
       return copy;
     }
   }
@@ -1528,6 +1604,8 @@
 
   // A partner or child known only by name, with no record of their own ("0 WIFE @VOID@" and "1 PHRASE Jane" in a family's extra)
   const NAMED_ONLY = /^0 (HUSB|WIFE|CHIL) @VOID@$/;
+  // The same, and anyone else who is only named: a witness or a friend ("2 ASSO @VOID@" on an event)
+  const ONLY_NAMED = /^(0 (HUSB|WIFE|CHIL)|\d+ ASSO) @VOID@$/;
   /** A family's extra lines, with those of its members known only by name for whom asNote(tag) is true taken out and
    * put in words instead. Returns { extra, notes }. */
   function namedOnly(f, asNote) {
@@ -1540,6 +1618,18 @@
       if (m) notes[notes.length - 1] += (m[1] === '2 CONT' ? '\n' : '') + (m[2] || '');
     }
     return { extra, notes };
+  }
+  // Ways of writing how a name sounds, or of writing it in Latin letters, as programs name them in their files
+  const SOUNDS = Object.assign(Object.create(null), { hiragana: 'phonetic', katakana: 'phonetic', kana: 'phonetic', furigana: 'phonetic', hangul: 'phonetic', bopomofo: 'phonetic', zhuyin: 'phonetic',
+    pinyin: 'romanized', romaji: 'romanized', wadegiles: 'romanized', 'wade-giles': 'romanized', jyutping: 'romanized' });
+  const soundOf = (word) => SOUNDS[(word || '').trim().toLowerCase()] || null;
+  /** What another program's file called a name ("maiden"), for as long as it still agrees with the type chosen here.
+   * Returns { type: those lines, or null; rest: what else is kept about the name } */
+  function keptNameType(n) {
+    const isType = (l) => /^0 TYPE\b/.test(l), rest = dropRaw(n.extra, isType), block = rawBlocks(n.extra, 0).find(b => isType(b[0]));
+    if (!block) return { type: null, rest };
+    const word = block[0].slice(7).trim(), means = ({ AKA: 'aka', MARRIED: 'married' })[word.toUpperCase()] || soundOf(word) || 'aka', sound = n.type === 'phonetic' || n.type === 'romanized';
+    return { type: sound ? (/^(AKA|MARRIED|BIRTH|MAIDEN|IMMIGRANT|PROFESSIONAL|OTHER)$/i.test(word) ? null : block) : means === n.type || n.type === 'birth' ? block : null, rest };
   }
   /** Did an event happen? One marked unsure (see gedcom7.js) did once it has a date or place. */
   function happened(e) { return !e.unsure || !!(e.date || e.datePhrase || e.place); }
@@ -1554,18 +1644,30 @@
   function linkedFrom(records, tag) {
     return new Set([...JSON.stringify(records).matchAll(new RegExp('\\b' + tag + ' @([^@ ]+)@', 'g'))].map(m => m[1]));
   }
-  /** Sources used as evidence for these people and families, or for the notes on them (details: meta.noteDetails). */
-  function citedSources(owners, details) {
+  /** Sources used as evidence for these people and families, for the notes on them (details: meta.noteDetails) or for their photos (media: the tree's). */
+  function citedSources(owners, details, media) {
     const ids = linkedFrom(owners, 'SOUR');
     if (details && details.length) {
-      const texts = new Set();
-      const walk = (x) => { if (typeof x === 'string') texts.add(x); else if (x && typeof x === 'object') Object.values(x).forEach(walk); };
-      walk(owners);
-      for (const id of linkedFrom(details.filter(n => texts.has(n.text)), 'SOUR')) ids.add(id);
+      const texts = new Map(owners.map(o => [o.id, textsOn(o)])), any = [...texts.values()];
+      for (const id of linkedFrom(details.filter(n => (n.of ? texts.has(n.of) && texts.get(n.of).has(n.text) : any.some(x => x.has(n.text)))), 'SOUR')) ids.add(id);
     }
     for (const o of owners) for (const c of citationsOn(o)) ids.add(c.source);
+    for (const id of linkedFrom(owners.flatMap(mediaOn).map(id => media[id]).filter(Boolean), 'SOUR')) ids.add(id);
     return ids;
   }
+  /** Every text on a record, its events and its citations, among them its notes */
+  function textsOn(o) {
+    const texts = new Set(), walk = (x) => { if (typeof x === 'string') texts.add(x); else if (x && typeof x === 'object') Object.values(x).forEach(walk); };
+    walk(o);
+    return texts;
+  }
+  /** Mark the photos in a file just opened that nothing in it uses, so that they stay (see _pruneMedia) */
+  function keepUnused(data) {
+    const used = new Set([...Object.values(data.people), ...Object.values(data.families), ...Object.values(data.sources)].flatMap(mediaOn).concat([...linkedFrom([data.meta.noteDetails], 'OBJE')]));
+    for (const m of Object.values(data.media)) if (!used.has(m.id)) m.keep = true;
+  }
+  /** Every photo a person, family or source uses, itself or in a citation: their ids */
+  function mediaOn(o) { return [...linkedFrom(o, 'OBJE'), ...[o, ...citationsOn(o)].flatMap(x => (x.media || []).map(l => l.id))]; }
   /** Every citation on a person or family, their names and their events. */
   function citationsOn(o) { return [o, ...(o.names || []), ...(o.events || [])].flatMap(x => x.citations || []); }
   /** Do two citations (or anything else that is plain data) say the same, whatever order it is in? */
@@ -1576,14 +1678,17 @@
   /** Sources that are only evidence for people or families left out of `kept`: they would give those people away
    * (a birth certificate's title, say). A source nobody uses isn't one of them. */
   function sourcesOnlyFor(data, kept) {
-    const details = data.meta && data.meta.noteDetails, still = citedSources(kept, details);
-    return new Set([...citedSources([...Object.values(data.people), ...Object.values(data.families)], details)].filter(id => !still.has(id)));
+    const details = data.meta && data.meta.noteDetails, still = citedSources(kept, details, data.media);
+    const all = citedSources([...Object.values(data.people), ...Object.values(data.families)], details, data.media);
+    return new Set([...all, ...linkedFrom(Object.values(data.media), 'SOUR')].filter(id => !still.has(id)));
   }
   /** Take sources out of tree data, with any repository that only they were in. */
   function dropSources(data, ids) {
-    const repos = new Set([...ids].map(id => data.sources[id] && data.sources[id].repo).filter(Boolean));
+    const kept = (sources) => new Set([...sources.map(s => s.repo).filter(Boolean), ...linkedFrom(sources, 'REPO')]); // (a second one is in what was kept from another program)
+    const repos = kept([...ids].map(id => data.sources[id]).filter(Boolean));
     for (const id of ids) delete data.sources[id];
-    for (const r of repos) if (!Object.values(data.sources).some(s => s.repo === r)) delete data.repositories[r];
+    const still = kept(Object.values(data.sources));
+    for (const r of repos) if (!still.has(r)) delete data.repositories[r];
   }
 
   /** Kept raw lines without those that match, or anything under them. */
@@ -1663,6 +1768,19 @@
     for (const o of [...Object.values(data.people), ...Object.values(data.families), ...Object.values(data.sources)]) if (o.extra) o.extra = dropRaw(o.extra, match);
   }
 
+  /** What the header says about the file (a copyright line, a note), and records of another program's that nothing left points at, can
+   * name living people: take them out of tree data. Its language and the order its places are written in stay. */
+  function dropHeader(data) {
+    const { meta } = data, id = (block) => (/^0 @([^@ ]+)@ /.exec(block[0]) || [])[1];
+    const head = rawBlocks(meta.headExtra, 0).filter(b => /^0 (LANG|PLAC)\b/.test(b[0])).flat();
+    if (head.length) meta.headExtra = head; else delete meta.headExtra;
+    const records = rawBlocks(meta.gedcomExtra, 0), pointed = (from) => [...JSON.stringify(from).matchAll(/"\d+ [^@\s"]+ @([^@ "]+)@"/g)].map(m => m[1]);
+    const keep = new Set(), todo = pointed([data.people, data.families, data.sources, data.repositories, data.media]);
+    for (const x of todo) { const b = !keep.has(x) && records.find(r => id(r) === x); if (b) { keep.add(x); todo.push(...pointed(b)); } }
+    const left = records.filter(b => keep.has(id(b))).flat();
+    if (left.length) meta.gedcomExtra = left; else delete meta.gedcomExtra;
+  }
+
   function clean(obj) {
     // Drop empty optional values so snapshots stay tidy
     const out = {};
@@ -1692,7 +1810,7 @@
     });
   }
   function orderLink(l) { return clean({ id: l.id, extra: l.extra }); }
-  function orderMedia(m) { return clean({ id: m.id, file: m.file, form: m.form, title: m.title, medi: m.medi, mediExtra: m.mediExtra, fileExtra: m.fileExtra, changeExtra: m.changeExtra, uid: m.uid, extra: m.extra, changed: m.changed }); }
+  function orderMedia(m) { return clean({ id: m.id, file: m.file, form: m.form, title: m.title, medi: m.medi, mediExtra: m.mediExtra, fileExtra: m.fileExtra, changeExtra: m.changeExtra, uid: m.uid, extra: m.extra, changed: m.changed, keep: m.keep }); }
 
   // Chinese, Japanese and Korean scripts: names written in them have no space between surname and given name
   const CJK = /[\u1100-\u11FF\u2E80-\u9FFF\uA960-\uA97F\uAC00-\uD7FF\uF900-\uFAFF\u{20000}-\u{3FFFF}]/u;
@@ -1864,7 +1982,7 @@
     return 'aged ' + (a.approx ? 'abt ' : '') + a.years;
   }
 
-  const api = { lifeEvents, pediLabel, ageText, program, MAX_AGE, allowedText, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, capitals, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, dropSubmitter, clean, fold, soundex, rawBlocks, joinRaw, dropRaw, dropLinksTo, linksTo, relinkRaw, unlinkRaw, sameContent };
+  const api = { lifeEvents, pediLabel, ageText, program, MAX_AGE, allowedText, sameLine, soundOf, keptNameType, keepUnused, textsOn, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, capitals, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, dropSubmitter, clean, fold, soundex, rawBlocks, joinRaw, dropRaw, dropLinksTo, linksTo, relinkRaw, unlinkRaw, sameContent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

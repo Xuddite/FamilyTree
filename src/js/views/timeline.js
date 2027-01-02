@@ -175,30 +175,28 @@
     if (warnings.length) el.appendChild(h('div.warnlist', h('strong', 'Possible date errors'), warnings.map(w => h('div', '• ' + w))));
   }
 
-  /** Simple sanity checks between a person and the selected person / their parents. */
+  /** Simple sanity checks between a person and the selected person / their parents. Only what no date that fits could make right is an error:
+   * someone born on 5 May 1850 can have died in "1850". */
   function checkRow(t, r, me, meSpan, pf) {
     const out = [];
-    const bk = r.b ? Dates.sortKey(r.b.date) : null;
-    const dk = r.d ? Dates.sortKey(r.d.date) : null;
-    if (bk != null && dk != null && dk < bk) out.push('died before birth');
-    if (r.by && r.dy && r.endKind === 'known' && r.dy - r.by > 110) out.push('lived more than 110 years');
-    if (r.group === 'Children' && bk != null) {
-      if (meSpan.b && Dates.sortKey(meSpan.b.date) != null) {
-        const a = Dates.ageBetween(meSpan.b.date, r.b.date);
-        if (a && a.years < 13) out.push('born when parent was ' + a.years);
-        if (a && me.sex === 'F' && a.years > 55) out.push('born when mother was ' + a.years);
-        if (a && a.years > 80) out.push('born when parent was ' + a.years);
+    const days = (e) => (e ? Dates.possible(e.date) : null);
+    const born = days(r.b), died = days(r.d), myBirth = days(meSpan.b), myDeath = days(meSpan.d);
+    const least = (from, to) => Dates.wholeYears(from[1], to[0]), most = (from, to) => Dates.wholeYears(from[0], to[1]);
+    if (born && died && died[1] < born[0]) out.push('died before birth');
+    if (born && died && r.endKind === 'known' && least(born, died) > 110) out.push('lived more than 110 years');
+    if (r.group === 'Children' && born && t.childPedi(r.p.id, r.sf.fam) === 'birth') {
+      if (myBirth) {
+        const from = least(myBirth, born), to = most(myBirth, born);
+        if (to < 13) out.push('born when parent was ' + to);
+        if (me.sex === 'F' && from > 55) out.push('born when mother was ' + from);
+        else if (from > 80) out.push('born when parent was ' + from);
       }
-      const myDeath = meSpan.d ? Dates.sortKey(meSpan.d.date) : null;
-      if (myDeath != null && meSpan.d.type !== 'BURI') {
-        if (me.sex === 'F' && bk > myDeath + 1) out.push('born after mother died');
-        if (me.sex !== 'F' && bk > myDeath + 300) out.push('born more than 9 months after father died');
+      if (myDeath && meSpan.d.type !== 'BURI') {
+        if (me.sex === 'F' && born[0] > myDeath[1] + 1) out.push('born after mother died');
+        if (me.sex !== 'F' && born[0] > myDeath[1] + 300) out.push('born more than 9 months after father died');
       }
     }
-    if (r.group === 'Parents' && bk != null && meSpan.b && Dates.sortKey(meSpan.b.date) != null) {
-      const a = Dates.ageBetween(r.b.date, meSpan.b.date);
-      if (a && a.years < 13) out.push('was ' + a.years + ' when ' + nameText(t, me) + ' was born');
-    }
+    if (r.group === 'Parents' && born && myBirth && pf && pf.pedi === 'birth' && most(born, myBirth) < 13) out.push('was ' + most(born, myBirth) + ' when ' + nameText(t, me) + ' was born');
     return out;
   }
 

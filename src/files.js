@@ -84,21 +84,34 @@ function stamp() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-/** Copy file into dir as "<name> <date time>.ged", keeping only the newest `keep` copies of that same file
- * ("Smith" and "Smith family" in one folder each keep their own). Returns the copy's path.
+/** Copy file into dir as "<name> <date time>.ged". Returns the copy's path. If the newest copy is the same already, that is the one.
  * before: the copy is of the version about to be replaced. After two saves in one second the first copy is the older version, so it stays. */
-function keepCopy(file, dir, keep, before) {
+function addCopy(file, dir, before) {
   if (before) withChosen(file, () => fs.closeSync(fs.openSync(file, 'r'))); // some programs don't even let it be read
   fs.mkdirSync(dir, { recursive: true });
-  const ext = path.extname(file), base = path.basename(file, ext);
-  const copy = path.join(dir, `${base} ${stamp()}${ext}`);
+  const ext = path.extname(file), copy = path.join(dir, `${path.basename(file, ext)} ${stamp()}${ext}`), newest = copiesOf(file, dir).pop();
+  if (newest && sameText(file, path.join(dir, newest))) return path.join(dir, newest);
   if (!before || !fs.existsSync(copy)) fs.copyFileSync(file, copy);
+  return copy;
+}
+const sameText = (a, b) => { try { return fs.statSync(a).size === fs.statSync(b).size && fs.readFileSync(a).equals(fs.readFileSync(b)); } catch (e) { return false; } };
+/** The names of the copies in dir of that same file, oldest first ("Smith" and "Smith family" in one folder each have their own) */
+function copiesOf(file, dir) {
+  const ext = path.extname(file), base = path.basename(file, ext);
   const isMine = (f) => f.length === base.length + 18 + ext.length && f.toLowerCase().startsWith(base.toLowerCase() + ' ')
     && f.toLowerCase().endsWith(ext.toLowerCase()) && /^\d{4}-\d\d-\d\d \d{6}$/.test(f.slice(base.length + 1, base.length + 18));
-  const mine = fs.readdirSync(dir).filter(isMine).sort((a, b) => { const x = a.slice(base.length), y = b.slice(base.length); return x < y ? -1 : x > y ? 1 : 0; });
+  return fs.readdirSync(dir).filter(isMine).sort((a, b) => { const x = a.slice(base.length), y = b.slice(base.length); return x < y ? -1 : x > y ? 1 : 0; });
+}
+/** Keep only the newest `keep` copies of a file */
+function dropCopies(file, dir, keep) {
+  const mine = copiesOf(file, dir);
   for (const old of mine.slice(0, Math.max(0, mine.length - keep))) {
     try { fs.unlinkSync(path.join(dir, old)); } catch (e) { /* ignore */ }
   }
+}
+function keepCopy(file, dir, keep, before) {
+  const copy = addCopy(file, dir, before);
+  dropCopies(file, dir, keep);
   return copy;
 }
 
@@ -169,9 +182,28 @@ async function sameFile(a, b) {
   } finally { await x.close(); await y.close(); }
 }
 
-/** Copy files into the media folder beside the tree file `base`; returns [{ file (its GEDCOM file path), form, title }]. Reuses an identical copy. */
-async function copyMedia(files, base) {
+/** Copy a file a piece at a time, so it can be stopped. how: { onBytes(how many more), cancelled() }. What it throws then has `cancelled` */
+async function copyInPieces(src, to, how) {
+  const a = await fs.promises.open(src), b = await fs.promises.open(to, 'w').catch(async (e) => { await a.close(); throw e; });
+  try {
+    for (const buf = Buffer.alloc(1 << 22); ;) {
+      if (how.cancelled()) throw Object.assign(new Error('Cancelled'), { cancelled: true });
+      const { bytesRead } = await a.read(buf, 0, buf.length);
+      if (!bytesRead) return;
+      await b.writeFile(buf.subarray(0, bytesRead));
+      how.onBytes(bytesRead);
+    }
+  } finally { await a.close(); await b.close(); }
+}
+
+/** The folder a tree is in was renamed or moved while the tree is open: making it again would leave the tree in two places */
+const folderGone = (base) => new Error(`The folder of this tree can't be found:\n${path.dirname(base)}\n\nIt may have been renamed or moved. To choose where the tree is now, use File > Save as.`);
+
+/** Copy files into the media folder beside the tree file `base`; returns [{ file (its GEDCOM file path), form, title }]. Reuses an identical copy.
+ * how: see copyInPieces */
+async function copyMedia(files, base, how) {
   const dir = path.join(path.dirname(base), 'media'), out = [];
+  if (!fs.existsSync(path.dirname(base))) throw folderGone(base);
   fs.mkdirSync(dir, { recursive: true });
   for (const src of files) {
     const ext = path.extname(src).toLowerCase(), form = MediaFiles.formFor(src);
@@ -181,7 +213,7 @@ async function copyMedia(files, base) {
     while (fs.existsSync(path.join(dir, name)) && !(await sameFile(src, path.join(dir, name)))) name = `${stem}-${++n}${ext}`;
     const to = path.join(dir, name);
     if (!fs.existsSync(to)) {
-      try { await fs.promises.copyFile(src, to + '.saving'); fs.renameSync(to + '.saving', to); } catch (e) { // e.g. the disk is full
+      try { await (how ? copyInPieces(src, to + '.saving', how) : fs.promises.copyFile(src, to + '.saving')); fs.renameSync(to + '.saving', to); } catch (e) { // e.g. the disk is full
         try { fs.unlinkSync(to + '.saving'); } catch (x) { /* not there */ }
         throw e;
       }
@@ -191,9 +223,9 @@ async function copyMedia(files, base) {
   return out;
 }
 
-/** Bring the files in one media folder along to another: all of them, and those in folders inside it. Nothing already there is replaced.
+/** Bring the files in one folder along to another: all of them, and those in folders inside it, or only those in `only` (paths in the folder). Nothing already there is replaced.
  * Returns the ones that can't be shown from there: { failed: not copied, clash: another file has that name }, as paths in the folder. */
-async function bringMedia(from, to) {
+async function bringMedia(from, to, only) {
   const all = [], failed = [], clash = [], usable = (f) => !!MediaFiles.formFor(f);
   // Listed before anything is copied, because the new folder can be inside the old one
   const list = (sub) => {
@@ -201,7 +233,7 @@ async function bringMedia(from, to) {
     try { entries = fs.readdirSync(path.join(from, sub), { withFileTypes: true }); } catch (e) { failed.push(sub || path.basename(from)); return; }
     for (const e of entries) if (e.isDirectory()) list(path.join(sub, e.name)); else all.push(path.join(sub, e.name));
   };
-  list('');
+  if (only) all.push(...only); else list('');
   for (const f of all) {
     const src = path.join(from, f), dest = path.join(to, f);
     try {
@@ -261,4 +293,16 @@ function windowPlace(last, areas) {
   return reachable ? { x, y, width, height } : size;
 }
 
-module.exports = { readSettings, mergeSettings, windowPlace, decodeText, writeDurably, writeChosen, stamp, keepCopy, backupFolderFor, photoPath, copyMedia, bringMedia, fileResponse, FILE_KINDS };
+/** The files of a tree that are kept beside it, as paths in its folder, from its FILE lines */
+function filesBeside(text) {
+  const out = new Set();
+  for (const [, value] of text.matchAll(/^1 FILE (.+?)\r?$/gm)) {
+    const fp = value.replace(/^@@/, '@');
+    if (/^[a-z][a-z0-9+.-]*:/i.test(fp)) continue;
+    const p = photoPath(fp, path.join('x', 'x.ged')); // (nothing above the folder, and only kinds of files that can be shown)
+    if (p) out.add(path.relative('x', p));
+  }
+  return [...out];
+}
+
+module.exports = { addCopy, dropCopies, filesBeside, folderGone, readSettings, mergeSettings, windowPlace, decodeText, writeDurably, writeChosen, stamp, keepCopy, backupFolderFor, photoPath, copyMedia, bringMedia, fileResponse, FILE_KINDS };

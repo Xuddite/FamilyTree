@@ -103,7 +103,7 @@
     { key: 'website', group: 'Published', name: 'Website or online database', type: 'Internet', words: 'internet web page online tree database',
       use: 'Something that is only online, such as an index, an article or someone\'s family tree. For scans of a register or census, use the template for that record.',
       fields: [['title', 'Name of the page or database', 'Elmsworth marriages', true], ['author', 'Author or owner', 'Northshire History Group'], ['site', 'Name of the website', 'Northshire Records'], ['address', 'Web address', 'https://example.com/marriages'], ['seen', 'Date you looked', '2 Feb 2026', true]],
-      make: { title: '{title}', author: '{author}', publ: '[seen {seen}]', repoName: '{site}', repoAddress: '{address}' } },
+      make: { title: '{title}', author: '{author}', publ: '[{address}][, seen {seen}]', repoName: '{site}' } }, // (the address is of the page: the repository is the whole website)
 
     { key: 'letter', group: 'Family and personal', name: 'Letter or email', type: 'Letter', words: 'correspondence message card postcard',
       use: 'Something a person wrote to you or to someone else. For an email, change the type to Email afterwards.',
@@ -168,7 +168,7 @@
   /** "Film: 1234567, Frame: 344" -> { rest: '', pairs: [['Film', '1234567'], ['Frame', '344']] }. rest: words before the first label */
   function readEntry(text) {
     const pairs = [], rest = [];
-    for (const piece of String(text || '').split(/,\s*/)) {
+    for (const piece of String(text || '').split(/,\s+|,$/)) { // ("1,234,567" is one number)
       const m = /^(\p{L}[\p{L}\d .\/-]{0,30}):\s+(\S.*)$/u.exec(piece.trim());
       if (m) pairs.push([m[1], m[2]]);
       else if (pairs.length) pairs[pairs.length - 1][1] += ', ' + piece.trim();

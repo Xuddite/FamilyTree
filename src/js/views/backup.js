@@ -13,11 +13,17 @@
   /** "14 files, 32 MB", and how many can't be found */
   const about = (info) => (!info ? '' : [info.count ? `${files(info.count)}, ${size(info.bytes)}.` : info.missing ? '' : 'There are no files to include.', info.missing ? `${files(info.missing)} not found.` : ''].filter(Boolean).join(' '));
 
-  /** Do something that can take a while. From when it has started on the files, a window shows how far it is, with a Cancel button. */
-  async function working(title, run) {
-    let d = null, bar, text, ended = false;
-    Storage.onProgress((done, total) => {
+  /** Do something that can take a while. From when it has started on the files, a window shows how far it is, with a Cancel button.
+   * after: only if it takes longer than that many milliseconds */
+  async function working(title, run, after) {
+    let d = null, bar, text, ended = false, wait = null;
+    Storage.onProgress(function show(done, total) {
       if (ended) return;
+      if (after && !d) {
+        if (wait) clearTimeout(wait.timer); else wait = { from: Date.now() };
+        const left = after - (Date.now() - wait.from);
+        if (left > 0) { wait.timer = setTimeout(() => show(done, total), left); return; }
+      }
       if (!d) {
         bar = h('progress', { max: '100', style: { width: '100%' }, 'aria-label': title });
         text = h('p.muted', { style: { margin: '6px 0 0' } });
@@ -59,7 +65,8 @@
       if (!r) return;
       if (!app.loadFile(r)) return;
       if (!r.missing.length) { toast('Restored to ' + r.path); return; }
-      FT.UI.confirm('Some files are missing', `The tree was restored to:\n${r.path}\n\n${r.missing.length === 1 ? 'This file isn\'t' : 'These files aren\'t'} in the backup, or can't be opened by FamilyTree:\n` +
+      const one = r.missing.length === 1;
+      FT.UI.confirm('Some files are missing', `The tree was restored to:\n${r.path}\n\n${r.alone ? `This backup has only the tree, without photos and files. ${one ? 'This file' : 'These files'} can't be found from the new folder:\n` : `${one ? 'This file isn\'t' : 'These files aren\'t'} in the backup, or can't be opened by FamilyTree:\n`}` +
         r.missing.slice(0, 10).join('\n') + (r.missing.length > 10 ? `\nand ${r.missing.length - 10} more` : ''), 'OK');
     } catch (e) { console.error('Could not restore:', e); toast('Could not restore: ' + reason(e), true); }
   }
@@ -153,14 +160,16 @@
   async function write(app, o) {
     const stem = app.suggestedName().replace(/\.(ged|gedcom)$/i, '').replace(/ \(GEDCOM 7\)$/, '');
     try {
-      const src = treeFor(app, o), name = stem + (o.version === '7' ? ' (export)' : o.version === 'simple' ? ' (GEDCOM 5.5.1 simplified)' : ' (GEDCOM 5.5.1)') + '.ged';
+      // Full paths let other programs find the photos, but they often have the name of whoever uses this computer.
+      // (To put the files themselves in a .gdz, main.js needs their paths: it gives them new ones in there)
+      const hide = o.living !== 'full', whole = treeFor(app, o), src = hide && !o.bundle ? Sharing.shortPaths(whole) : whole, name = stem + (o.version === '7' ? ' (export)' : o.version === 'simple' ? ' (GEDCOM 5.5.1 simplified)' : ' (GEDCOM 5.5.1)') + '.ged';
       const text = o.version === '7' ? FT.Gedcom7.exportGedcom7(src, { excludePrivate: o.excludePrivate })
         : FT.Gedcom.exportGedcom(src, { excludePrivate: o.excludePrivate, simplified: o.version === 'simple', filename: name,
-          baseDir: app.path && /[\\/]/.test(app.path) ? app.path.replace(/[\\/][^\\/]*$/, '') : '' }); // photos get full paths
+          baseDir: !hide && /[\\/]/.test(app.path || app.origin || '') ? (app.path || app.origin).replace(/[\\/][^\\/]*$/, '') : '' });
       const res = o.bundle ? await working('Exporting…', () => Storage.saveBundle(stem + ' (export)', text, 'export', true)) : await Storage.exportText(name, text, 'ged');
       if (res) toast('Exported ' + Storage.baseName(res.path));
     } catch (e) { console.error('Could not export:', e); toast('Could not export: ' + reason(e), true); }
   }
 
-  FT.Backup = { backup, restore, exportWindow };
+  FT.Backup = { backup, restore, exportWindow, working };
 })(window);

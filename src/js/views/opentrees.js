@@ -11,7 +11,7 @@
   const MOST = 4;
   const people = (n) => n.toLocaleString() + (n === 1 ? ' person' : ' people');
   /** What `app` has about a tree, as it is before one is opened. `view` is kept too, but a new tab starts with the view that is on the screen */
-  const fresh = () => ({ tree: null, path: null, newName: null, current: null, history: [], histPos: -1, famChoice: {}, parentChoice: {}, highlight: null,
+  const fresh = () => ({ tree: null, path: null, origin: null, newName: null, current: null, history: [], histPos: -1, famChoice: {}, parentChoice: {}, highlight: null,
     lastCitation: null, lastPictures: [], sourceFind: '', sourceShown: null, recentPeople: [], treeColor: '', findText: '', _descCollapsed: null, _nlScroll: 0, _nlScrollX: 0 });
   // The choices in app.viewState that are about people of one tree
   const CHOICES = [['relationship', 'other'], ['pedigree', 'alt'], ['namelist', 'f'], ['map', 'filter']];
@@ -92,7 +92,7 @@
       localStorage.setItem('ft.view', app.view);
       FT.Sidebar.search.value = doc.search || '';
       if (!app.current || !app.tree.person(app.current)) app.current = app.tree.meta.homePerson || app.tree.personIds()[0] || null; // changed while another was shown
-      Storage.setTreePath(app.path);
+      Storage.setTreePath(app.path, app.origin);
       FT.Look.tree(app.treeColor);
       app.showTreeColor();
       this.note();
@@ -271,9 +271,9 @@
           const list = parts.media ? Transfer.filesFor(t, tree, ids, parts, same) : [];
           if (list.length) {
             count.textContent = 'Copying files…';
-            const r = await Storage.copyMediaTo(app.path, path, list);
+            const r = await Storage.copyMediaTo(app.path || app.origin, path, list);
+            if (closed || !r) return; // cancelled meanwhile
             files = new Map(r.files); missing = r.missing;
-            if (closed) return; // cancelled meanwhile
           }
           const r = Transfer.copyPeople(t, tree, ids, { parts, files, same });
           close();
@@ -285,7 +285,7 @@
           toast('Could not copy: ' + e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, ''), true);
         }
       };
-      const d = dialog({ title: 'Copy to another tree', narrow: true, onClose: () => { closed = true; }, buttons: [{ label: 'Cancel' }, { label: 'Copy', primary: true, action: copy }] });
+      const d = dialog({ title: 'Copy to another tree', narrow: true, onClose: () => { closed = true; if (busy) Storage.cancelWork(); }, buttons: [{ label: 'Cancel' }, { label: 'Copy', primary: true, action: copy }] });
       d.el.classList.add('exp-dialog');
       const row = (label, box, ...more) => [h('label.rep-label', { for: box.id }, label), h('div', box, more)];
       d.body.append(h('div.exp-grid', h('div.rep-label', 'Person'), h('div.rep-person', h('span', h('b', nameText(t, p)), numberMark(p), ' ', h('span.years', t.lifespan(p)))),

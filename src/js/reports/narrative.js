@@ -68,7 +68,7 @@
       if (name && says[0] === name[0]) name = null; // they have been named: "He" from now on
       out.push(...stop(says), ...rep.cite(e.citations || []), ' ');
       if (e.cause) out.push(...stop(['The cause was recorded as ' + e.cause]), ' ');
-      if (o.notes && e.note) out.push(...stop(rep.noteRuns(e.note, ' ')), ' ');
+      if (o.notes && e.note) out.push(...stop(rep.noteRuns(e.note, ' ', p.events.includes(e) ? p.id : '')), ' ');
     }
     return out;
   }
@@ -127,7 +127,7 @@
     t.spouseFamilies(p.id).forEach((sf, i) => {
       const kids = rep.kids(p.id, sf.fam);
       blocks.push({ k: 'p', runs: partnership(rep, p, sf, i, link, o) });
-      if (o.notes) blocks.push(...rep.noteBlocks(sf.family.notes));
+      if (o.notes) blocks.push(...rep.noteBlocks(sf.family.notes, sf.family.id));
       if (!kids.length) return;
       if (o.listed.has(sf.fam)) { blocks.push({ k: 'p', cls: 'muted', runs: ['Their children are listed under ', link(sf.spouse), '.'] }); return; }
       o.listed.add(sf.fam);
@@ -137,7 +137,7 @@
         blocks.push({ k: 'item', level: 1, runs: [ROMAN(n + 1) + '. ', link(c), y ? ' (' + y + ')' : '', linkKind ? ', ' + linkKind : '', at && o.numbered ? ` – no. ${at}` : ''] });
       });
     });
-    if (o.notes) blocks.push(...rep.noteBlocks(p.notes));
+    if (o.notes) blocks.push(...rep.noteBlocks(p.notes, p.id));
     return blocks;
   }
 

@@ -393,8 +393,8 @@
     const el = h('div.place-panel', h('h4.tidy-head', 'Position'), says, map.el, list, handRow, wrong, h('div.place-do', saveButton, removeButton));
 
     const chosen = () => (on === 'hand' ? Position.parse(hand.value) : (options.find(o => o.id === on) || {}).p) || null;
-    const choose = (id) => { on = id; touched = true; mark(); const p = chosen(); if (p) map.reveal(p); };
-    hand.addEventListener('input', () => { on = 'hand'; touched = true; mark(); const p = chosen(); if (p) map.reveal(p); });
+    const choose = (id) => { on = id; touched = true; mark(); const p = chosen(); if (p) map.reveal([p], 50); };
+    hand.addEventListener('input', () => { on = 'hand'; touched = true; mark(); const p = chosen(); if (p) map.reveal([p], 50); });
     hand.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.ctrlKey) { e.preventDefault(); if (!saveButton.disabled) saveButton.click(); } });
 
     /** Show which one is chosen */

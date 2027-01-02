@@ -61,7 +61,7 @@
   }
 
   /** Lines from HTML. exact: spaces and line breaks in the text count as they are, as in the box a note is typed in. */
-  function fromHtml(html, exact) {
+  function fromHtml(html, exact, links) {
     const out = [], open = []; // open: the tags we are inside, [{ tag, look }]
     let cur = null, last = '', unseen = '';
     const inside = (test) => open.some(x => test(x.tag));
@@ -95,6 +95,11 @@
         if (t) start().parts[start().parts.length - 1].push(Object.assign({ t }, l));
       });
     };
+    /** The address of a link goes after its words, unless those are the address */
+    const address = (a) => {
+      const words = cur ? cur.parts.flat().slice(a.at).map(r => r.t).join('') : '', bare = (s) => s.toLowerCase().replace(/^(https?:\/\/|mailto:)/, '').replace(/\/$/, '');
+      if (!bare(words).includes(bare(a.href))) say((/\S/.test(words) ? ' (' : '(') + a.href.replace(/&/g, '&amp;').replace(/</g, '&lt;') + ')');
+    };
     const close = (tag) => { const i = open.map(x => x.tag).lastIndexOf(tag); if (i >= 0) open.length = i; };
 
     for (const m of String(html || '').matchAll(/<!--[^]*?(?:-->|$)|<[!?][^>]*>|<(\/?)([a-z][a-z0-9:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|[^<]+|</gi)) {
@@ -103,7 +108,7 @@
       if (!name) { if (!/^<[!?]/.test(all)) say(all, exact || inside(t => t === 'pre')); continue; }
       if (tag === 'br') { if (!end) start().parts.push([]); continue; }
       if (BLOCK.has(tag)) flush();
-      if (end) { close(tag); continue; }
+      if (end) { const a = tag === 'a' && links && open[open.length - 1]; if (a && a.href) address(a); close(tag); continue; }
       if (UNSEEN.has(tag)) { if (!/\/\s*$/.test(attrs)) unseen = tag; continue; }
       if ((tag === 'td' || tag === 'th') && cur) say(' ');
       if (EMPTY.has(tag)) continue;
@@ -113,7 +118,8 @@
       const lk = FORMAT[tag] ? { [FORMAT[tag]]: true } : /^h[1-6]$/.test(tag) ? { b: true } : {}, weight = css('font-weight'), slant = css('font-style');
       if (weight) lk.b = weight === 'bold' || weight === 'bolder' || +weight >= 600;
       if (slant) lk.i = slant === 'italic' || slant === 'oblique';
-      open.push({ tag, look: lk });
+      const to = tag === 'a' && links && /(?:^|\s)href\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)/i.exec(attrs), href = to ? unescape(to[1].replace(/^["']|["']$/g, '')).trim() : '';
+      open.push(/^(https?:|mailto:|ftp:)/i.test(href) ? { tag, look: lk, href, at: cur ? cur.parts.flat().length : 0 } : { tag, look: lk });
     }
     flush();
     return tidy(out);

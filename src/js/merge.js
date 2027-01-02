@@ -47,16 +47,17 @@
   }
   function setLines(x, key, lines) { if (lines.length) x[key] = lines; else delete x[key]; }
 
+  let notesOf = ''; // the record whose notes are being put together (see meta.noteDetails)
   /** Two notes that share one box. If either has a language or source of its own, that is still known for the two together. */
   function joinNotes(t, a, b) {
     if (!a || !b || a.trim() === b.trim()) return a || b;
-    const list = t.data.meta.noteDetails || [], has = (text) => list.find(n => n.text === text), within = (x, y) => !has(x) && ('\n' + y + '\n').includes('\n' + x + '\n');
+    const list = t.data.meta.noteDetails || [], has = (text) => list.find(n => n.text === text && (!n.of || n.of === notesOf)), within = (x, y) => !has(x) && ('\n' + y + '\n').includes('\n' + x + '\n');
     if (within(b, a)) return a;
     if (within(a, b)) return b;
     if (!has(a) && !has(b)) return a + '\n\n' + b;
     const raw = (text) => (has(text) ? has(text).extra : text.split('\n').map((l, i) => (i ? '1 CONT ' : '0 NOTE ') + l));
     const text = a + '\n' + b;
-    if (!has(text)) { list.push({ text, extra: raw(a).concat(raw(b)) }); list.sort((x, y) => (x.text < y.text ? -1 : 1)); }
+    if (!has(text)) { list.push({ of: notesOf, text, extra: raw(a).concat(raw(b)) }); list.sort((x, y) => (x.text < y.text ? -1 : 1)); }
     return text;
   }
 
@@ -178,7 +179,11 @@
   function joinFamilies(t, keep, drop, ask) {
     const a = t.family(keep), b = t.family(drop), couple = [a.husband, a.wife, b.husband, b.wife].filter(Boolean);
     const names = uniq(couple).map(id => t.displayName(id)).join(' and ');
+    const was = notesOf;
+    notesOf = keep;
+    t._moveNoteDetails(drop, keep);
     a.events = joinEvents(t, a.events, b.events, ask, keep + ':' + drop + ':', names ? ' of ' + names : '');
+    notesOf = was;
     for (const n of b.notes) if (!a.notes.includes(n)) a.notes.push(n);
     addMedia(a, b);
     addCitations(a, b.citations);
@@ -315,6 +320,8 @@
     const families = sameFamilies(t, keep, drop);
     const wed = [married(t, keep), married(t, drop)], mainB = (t.primaryParents(drop) || {}).fam, mainA = (t.primaryParents(keep) || {}).fam;
 
+    notesOf = keep;
+    t._moveNoteDetails(drop, keep);
     a.names = joinNames(t, a, b, ask);
     if (a.sex === 'U' || !a.sex) a.sex = b.sex;
     else if (b.sex !== 'U' && b.sex && a.sex !== b.sex) a.sex = ask({ key: 'sex', label: 'Sex', a: SEX[a.sex], b: SEX[b.sex], pick: 'a', options: either }) === 'b' ? b.sex : a.sex;
@@ -392,6 +399,7 @@
     delete d.people[drop];
     M.relinkRaw(d, '@' + drop + '@', '@' + keep + '@');
     a.extra = M.dropRaw(a.extra, l => l === `0 ALIA @${keep}@`); // "may be the same person as": now they are
+    M.unlinkRaw(a, l => /^\d+ ASSO /.test(l) && l.endsWith(' @' + keep + '@')); // nobody is their own friend or witness
 
     // ---- families that are now there twice
     const now = new Map(); // where a family that went is now

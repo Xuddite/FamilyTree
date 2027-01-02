@@ -79,7 +79,7 @@
           FT.happened(e) ? null : h('div.muted', { title: 'The imported file doesn\'t confirm that this event happened. Add a date or place to confirm it.' }, 'Not confirmed'),
           e.cause ? h('div', h('span.muted', 'Cause: '), e.cause) : null,
           fam ? h('div.muted', 'with ', personLink(app, fam.spouse, { years: false, blank: 'unknown spouse' })) : null,
-          e.note ? FT.V.note(t, e.note, '.muted', ' ', noteToSource({ ref })) : null),
+          e.note ? FT.V.note(t, e.note, ref.owner, '.muted', ' ', noteToSource({ ref })) : null),
         h('td.muted', { style: { whiteSpace: 'nowrap' } }, b && e !== b && e.type !== 'BIRT' ? FT.V.ageText(b.date, e.date) : ''),
         h('td', { style: { whiteSpace: 'nowrap', textAlign: 'right' } }, FT.Sources.mark(app, pid, ref)))))) : h('div.muted', 'No events recorded.')));
 
@@ -108,7 +108,7 @@
 
     // ---- Notes
     left.appendChild(h('div.panel', h('h3', 'Notes', editBtn('notes', p.notes.length ? 'Edit' : 'Add')),
-      p.notes.length ? p.notes.map((x, i) => FT.V.note(t, x, '.one-note', ' ', noteToSource({ note: i }))) : h('div.muted', 'No notes.')));
+      p.notes.length ? p.notes.map((x, i) => FT.V.note(t, x, pid, '.one-note', ' ', noteToSource({ note: i }))) : h('div.muted', 'No notes.')));
 
     // ---- Sources
     left.appendChild(FT.Sources.panel(app, pid));

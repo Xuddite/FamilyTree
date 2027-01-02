@@ -84,13 +84,20 @@
     writeRecovery() {
       if (!Storage.isNative) return;
       for (const doc of Trees.list) {
-        const { tree: t, path, newName } = Trees.of(doc);
+        const { tree: t, path, newName, origin } = Trees.of(doc);
         if (t && t.dirty) {
           if (doc.recovered === doc.seq) continue; // nothing new since the last copy
-          try { Storage.saveRecovery(doc.slot, FT.Gedcom7.exportGedcom7(t), { title: t.meta.title, newName, path }); }
-          catch (e) { console.error('Could not keep a recovery copy:', e); continue; }
-          doc.recovered = doc.seq;
+          const seq = doc.seq;
           doc.hasRecovery = true;
+          doc.recovered = seq; // (so the next minute doesn't start another if this one isn't finished)
+          const failed = (why) => { // tried again in a minute
+            if (doc.recovered === seq) doc.recovered = null;
+            doc.failures = (doc.failures || 0) + 1;
+            if (doc.failures === 2) toast(`Your unsaved changes to "${t.meta.title || 'this tree'}" can't be autosaved: ${why}. Save your tree to keep them.`, true);
+          };
+          let text;
+          try { text = FT.Gedcom7.exportGedcom7(t); } catch (e) { console.error('Could not keep a recovery copy:', e); failed(reason(e)); continue; }
+          Storage.saveRecovery(doc.slot, text, { title: t.meta.title, newName, path, origin }).then((why) => { if (why) failed(why); else doc.failures = 0; }, (e) => failed(reason(e)));
         } else if (doc.hasRecovery) {
           Storage.clearRecovery(doc.slot);
           doc.hasRecovery = false;
@@ -122,6 +129,7 @@
         return null;
       }
       this.newName = rec.path ? null : (rec.newName || null);
+      if (rec.origin) { this.origin = rec.origin; Storage.setTreePath(null, rec.origin); }
       this.tree.dirty = true;
       // What is unsaved is what differs from the file. With no file (or one that can't be read), that is everything
       let saved = FT.Tree.emptyData(this.tree.meta.title);
@@ -278,7 +286,7 @@
         const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
         const modal = document.querySelector('.overlay');
         const ctrl = e.ctrlKey || e.metaKey;
-        if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); if (!modal) this.command(e.shiftKey ? 'saveAs' : 'save'); return; }
+        if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); this.command(e.shiftKey ? 'saveAs' : 'save'); return; }
         if (modal) return;
         if (ctrl && e.key === ',') { e.preventDefault(); this.command('settings'); }
         else if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); this.command('open'); }
@@ -355,13 +363,15 @@
       Trees.add();
       if (r.kind === 'ged7') {
         this.setTree(tree, path);
+        Storage.opened(path);
         this.newName = null;
-        const lost = r.report.lost.join('\n');
+        const lost = [...r.report.lost, ...FT.Gedcom.linksText(r.report)].join('\n');
         if (note || damaged || lost) FT.UI.confirm('Problems found in this file', [damaged, note, lost].filter(Boolean).join('\n\n'), 'OK');
         return true;
       }
       tree.dirty = true;
-      this.setTree(tree, null);
+      this.setTree(tree, null, path); // its photos are still where that file is
+      Storage.opened(path);
       this.newName = (base || 'Family Tree') + (r.kind === 'gedcom' ? ' (GEDCOM 7)' : '') + '.ged';
       this.syncDirty();
       const rep = r.report;
@@ -370,20 +380,21 @@
       FT.UI.confirm('File converted to GEDCOM 7',
         `Opened ${what} with ${tree.count} ${tree.count === 1 ? 'person' : 'people'}.` +
         (skipped ? `\nNot imported: ${skipped}.` : '') +
-        (rep.warnings.length ? `\nRepaired ${rep.warnings.length} broken ${rep.warnings.length === 1 ? 'link' : 'links'} between people.` : '') +
+        FT.Gedcom.linksText(rep).map(x => '\n' + x).join('') +
         (damaged ? '\n' + damaged : '') + (rep.lost && rep.lost.length ? '\n' + rep.lost.join('\n') : '') + (note ? '\n' + note : '') +
         `\n\nSaving will create a new file, "${this.newName}". The original file won't be changed.`, 'OK');
       return true;
     },
 
     /** Put a tree in the tab that is shown, instead of what is there. (For a new tab, Trees.add comes first.) */
-    setTree(tree, path) {
+    setTree(tree, path, origin) {
       const doc = Trees.active || Trees.add();
       if (doc.unsub) doc.unsub();
       this.forms = [];
       const first = !this.tree, vs = this.viewState, was = vs.treeFile;
       this.tree = tree;
       this.path = path || null;
+      this.origin = (!path && origin) || null; // the older file a tree that isn't saved yet came from
       this.lastCitation = null; this.lastPictures = []; this.sourceFind = ''; this.sourceShown = null;
       // People and families chosen in a view are only for the tree they were chosen in
       this.noteViewTree();
@@ -397,7 +408,7 @@
       }
       Trees.atStart.file = Trees.starting ? Trees.atStart.file : null;
       this.syncDirty();
-      Storage.setTreePath(this.path);
+      Storage.setTreePath(this.path, this.origin);
       this.showTreeColor();
       doc.unsub = tree.onChange(() => { doc.seq++; if (doc === Trees.active) this.onTreeChange(); else Trees.changed(); });
       doc.seq++;
@@ -446,10 +457,11 @@
         const r = asNew ? await Storage.saveAs(text, this.suggestedName()) : await Storage.save(this.path, text, this.suggestedName());
         if (!r) return false;
         const own = Trees.of(doc); // another tab may have been chosen meanwhile
-        if (own.tree !== tree) { Storage.setTreePath(this.path); return true; } // or another tree put in this one
+        if (own.tree !== tree) { Storage.setTreePath(this.path, this.origin); return true; } // or another tree put in this one
         own.path = r.path;
         own.newName = null;
-        Storage.setTreePath(this.path);
+        own.origin = null;
+        Storage.setTreePath(this.path, this.origin);
         Trees.note();
         if (doc === Trees.active) {
           this.noteViewTree();
@@ -505,17 +517,17 @@
         const ok = await confirm('Save the tree first', 'Photos and files are stored in a "media" folder next to your tree file, so you need to save the tree before adding any.\n\nSave it now?', 'Save…');
         if (!ok || !(await this.save(false))) return null;
       }
-      const r = await Storage.addPhotos(this.path);
+      const r = await FT.Backup.working('Copying files…', () => Storage.addPhotos(this.path), 400);
       if (!r) return null;
       if (r.error) { toast('Could not add the file: ' + r.error, true); return null; }
       return r.files;
     },
     async addPhotos(pid) {
-      const files = await this.pickPictures();
-      if (!files) return;
-      const hadMain = !!this.tree.mainPhoto(pid), photos = files.filter(f => FT.MediaFiles.kind(f) === 'photo').length;
-      this.tree.addPhotos(pid, files);
-      if (files.length === 1) toast(!photos ? 'File added' : 'Photo added' + (hadMain || !this.tree.person(pid) ? '' : ' as the main photo'));
+      const t = this.tree, files = await this.pickPictures();
+      if (!files || !t.owner(pid)) return; // (another tree may be shown by now, or whoever it was for deleted)
+      const hadMain = !!t.mainPhoto(pid), photos = files.filter(f => FT.MediaFiles.kind(f) === 'photo').length;
+      t.addPhotos(pid, files);
+      if (files.length === 1) toast(!photos ? 'File added' : 'Photo added' + (hadMain || !t.person(pid) ? '' : ' as the main photo'));
       else toast(files.length + (photos === files.length ? ' photos added' : ' files added'));
     },
 
@@ -528,20 +540,21 @@
       const oneUse = !!pid.ref, isMain = isPhoto && !oneUse && t.mainPhoto(pid).id === mid; // the pictures of one use of a source have no main one
       const users = Object.values(t.data.people).filter(p => (p.media || []).some(l => l.id === mid) && p.id !== pid);
       const caption = h('input.f', { type: 'text', value: rec.title || '', 'aria-label': 'Caption', placeholder: isPhoto ? 'Caption, e.g. "Wedding day, 1985"' : 'Caption, e.g. "Interview, 1985"', style: { width: '100%' } });
-      const form = this.addForm({ what: `this ${word}'s caption`, changed: () => caption.value.trim() !== (rec.title || ''), save: () => d.close(), discard: () => { caption.value = rec.title || ''; d.close(); } });
+      const shown = caption.value, changed = () => caption.value !== shown && caption.value.trim() !== (rec.title || ''); // (the box shows a line break or a space at the end differently)
+      const form = this.addForm({ what: `this ${word}'s caption`, changed, save: () => d.close(), discard: () => { caption.value = shown; d.close(); } });
       const d = FT.UI.dialog({
         title: rec.title || FT.MediaFiles.name(rec.file) || (isPhoto ? 'Photo' : 'File'),
-        onClose: () => { this.removeForm(form); const v = caption.value.trim(); if (v !== (rec.title || '')) t.updatePhoto(mid, { title: v }); },
+        onClose: () => { this.removeForm(form); if (changed()) t.updatePhoto(mid, { title: caption.value.trim() }); },
         buttons: [
           { label: 'Remove from ' + ownerText(t, pid), danger: true, action: async (close) => {
             if (await confirm(`Remove ${word}?`, `Remove this ${word} from ` + ownerText(t, pid) + '?' + (users.length ? '' : '\n\nThe file will stay in the media folder.'), 'Remove', true)) { close(); t.removePhoto(pid, mid); }
           } },
           !isPhoto || isMain || oneUse ? null : { label: 'Set as main photo', action: (close) => { close(); t.setMainPhoto(pid, mid); toast('Main photo changed'); } },
-          Storage.isNative ? { label: 'Open in default app', action: async () => { const err = await Storage.openPhoto(this.path, rec.file); if (err) toast(err, true); } } : null,
+          Storage.isNative ? { label: 'Open in default app', action: async () => { const err = await Storage.openPhoto(this.path || this.origin, rec.file); if (err) toast(err, true); } } : null,
           Storage.isNative ? { label: 'Replace file…', action: async (close) => {
             // e.g. a photo whose file was on another computer: point it at a copy (it's copied into the media folder)
             if (!this.path) { toast('Save the tree first', true); return; }
-            const r = await Storage.addPhotos(this.path, false);
+            const r = await FT.Backup.working('Copying files…', () => Storage.addPhotos(this.path, false), 400);
             if (!r) return;
             if (r.error) { toast('Could not use that file: ' + r.error, true); return; }
             close(); t.updatePhoto(mid, { file: r.files[0].file, form: r.files[0].form }); toast('File replaced');
@@ -553,7 +566,7 @@
         isPhoto ? FT.V.photoImg(this, rec, 'photo-large') : FT.V.player(this, rec),
         h('div', { style: { marginTop: '10px' } }, caption),
         h('div.muted', { style: { marginTop: '6px', fontSize: '.85em', wordBreak: 'break-all' } },
-          isMain ? 'Main photo · ' : '', /^data:/.test(rec.file) ? 'Stored in the tree file' : FT.MediaFiles.toPath(rec.file, this.path ? this.path.replace(/[\\/][^\\/]*$/, '') : ''),
+          isMain ? 'Main photo · ' : '', /^data:/.test(rec.file) ? 'Stored in the tree file' : FT.MediaFiles.toPath(rec.file, (this.path || this.origin || '').replace(/[\\/]?[^\\/]*$/, '')),
           users.length ? h('div', 'Also on: ', users.map((u, i) => [i ? ', ' : '', personLink(this, u, { years: false })])) : null));
     },
 
@@ -658,6 +671,7 @@
       const report = FT.ReportsWindow.showing; // with the Reports window open, printing is about the report
       if (report && (cmd === 'print' || cmd === 'printPage')) return cmd === 'print' ? report.save('pdf') : report.print();
       if (document.querySelector('.overlay') && !['about', 'print', 'printPage'].includes(cmd)) {
+        if (cmd === 'save' || cmd === 'saveAs') toast('The tree wasn\'t saved. Close the open window first, then save.', true);
         if (cmd === 'openPath') toast('Close the open window first, then open the file again', true); // e.g. double-clicked in Windows
         return;
       }
@@ -855,7 +869,7 @@
       const label = t.parentLabel({ sex }).toLowerCase();
       const partner = pf && pf.family[role === 'husband' ? 'wife' : 'husband'];
       const r = await this.getPerson(`Add ${label} of ${nameText(t, p)}`,
-        { sex, names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, [pid], { children: [pid], spouses: partner ? [partner] : [] });
+        { sex, names: [{ type: 'birth', given: '', surname, prefix: '', suffix: '' }] }, [pid, ...(pf ? [pf.family.husband, pf.family.wife] : [])].filter(Boolean), { children: [pid], spouses: partner ? [partner] : [] });
       if (!r || r.skip) return;
       this.tryChange('Add ' + label, () => {
         const id = r.id || t.addPerson(r.fields);
@@ -879,10 +893,10 @@
         const ok = await confirm('Add parents', nameText(t, pid) + ' already has both parents. Add another set (for example adoptive parents)?', 'Add another set');
         if (!ok) return;
       }
-      const p = t.person(pid);
-      const fr = await this.getPerson('Father (or first parent) of ' + nameText(t, p), { sex: 'M', names: [{ type: 'birth', given: '', surname: t.primaryName(p).surname }] }, [pid], { children: [pid] }, null, 'Skip (unknown)');
+      const p = t.person(pid), there = pf ? [pf.family.husband, pf.family.wife].filter(Boolean) : []; // those are a parent already
+      const fr = await this.getPerson('Father (or first parent) of ' + nameText(t, p), { sex: 'M', names: [{ type: 'birth', given: '', surname: t.primaryName(p).surname, suffix: '' }] }, [pid, ...there], { children: [pid] }, null, 'Skip (unknown)');
       if (!fr) return;
-      const mr = await this.getPerson('Mother (or second parent) of ' + nameText(t, p), { sex: 'F' }, [pid, fr.id].filter(Boolean), { children: [pid], spouses: fr.id ? [fr.id] : [] }, null, 'Skip (unknown)');
+      const mr = await this.getPerson('Mother (or second parent) of ' + nameText(t, p), { sex: 'F' }, [pid, fr.id, ...there].filter(Boolean), { children: [pid], spouses: fr.id ? [fr.id] : [] }, null, 'Skip (unknown)');
       if (!mr) return;
       if (fr.skip && mr.skip) return;
       this.tryChange('Add parents', () => {

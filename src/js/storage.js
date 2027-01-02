@@ -104,11 +104,15 @@
     cancelWork() { if (native) native.cancelWork(); },
 
     // ---------- photos and other files ----------
-    /** Tell the program which tree file is open (photo paths are relative to its folder). */
-    setTreePath(p) {
-      if ((p || null) !== treePath) { treePath = p || null; treeCount++; }
-      if (native) native.setTreePath(treePath);
+    /** Tell the program which tree file is open (photo paths are relative to its folder).
+     * origin: for a tree that isn't saved yet, the older file it came from, which has its photos beside it. */
+    setTreePath(p, origin) {
+      const now = p || origin || null;
+      if (now !== treePath) { treePath = now; treeCount++; }
+      if (native) native.setTreePath(p || null, origin || null);
     },
+    /** A file could be opened: it goes in the list of recent files */
+    opened(path) { if (native && path) native.opened(path); },
     /** Let the person pick photos or other files; they're copied beside the tree. Resolves { files:[{file,form,title}] }, { error } or null. */
     async addPhotos(treePath, many) {
       if (native) return native.addPhotos(treePath, many !== false);
@@ -131,7 +135,7 @@
     },
     /** Which trees are open, in the order of their tabs, and which is shown: they are opened again at the next start */
     setOpenTrees(paths, active) { if (native) native.setOpenTrees(paths, active); },
-    /** Copy files of one tree beside another. Returns { files: [[path in the first, path in the other]], missing } */
+    /** Copy files of one tree beside another. Returns { files: [[path in the first, path in the other]], missing }, or null if it was cancelled */
     async copyMediaTo(from, to, files) { return native ? native.copyMediaTo(from, to, files) : { files: [], missing: 0 }; },
     async openPhoto(treePath, file) { if (native) return native.openPhoto(treePath, file); return null; },
 
@@ -205,7 +209,8 @@
 
     // ---------- recovery of unsaved changes (see main.js) ----------
     // slot: 1 to 4, a number each open tree has for this
-    saveRecovery(slot, text, info) { if (native) native.saveRecovery(slot, text, info); },
+    /** Returns what went wrong, or '' */
+    async saveRecovery(slot, text, info) { return native ? native.saveRecovery(slot, text, info) : ''; },
     clearRecovery(slot) { if (native) native.clearRecovery(slot); },
     async recovery() { return native ? native.getRecovery() : []; },
     async restoreRecovery(slot) { return native ? native.restoreRecovery(slot) : null; },

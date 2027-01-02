@@ -96,8 +96,8 @@
 
   /** What to look for between, as [first, last] day; { problem } if what was typed isn't a date */
   function wantedDays(op, a, b) {
-    const either = [a, op === 'between' ? b : a].map(s => Dates.read(s).ask).find(Boolean);
-    if (either) return { problem: `Did you mean ${either.map(d => Dates.display(d)).join(' or ')}? Type the month as a word.` };
+    const either = [a, op === 'between' ? b : a].map(s => Dates.read(s)).find(r => r.ask);
+    if (either) return { problem: `Did you mean ${either.ask.map(d => Dates.display(d)).join(' or ')}? ${either.short ? 'Type the year in full.' : 'Type the month as a word.'}` };
     const read = (s) => { const d = Dates.span(Dates.read(s).date); return d && isFinite(d[0]) && isFinite(d[1]) ? d : null; };
     const x = read(a), y = op === 'between' ? read(b) : x;
     if (!x || !y) return { problem: 'Enter a year or a date, such as 1850 or ' + Dates.display('5 MAR 1850') };

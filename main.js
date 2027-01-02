@@ -17,7 +17,8 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, shell, session, protocol, net
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
-const { decodeText, writeDurably, writeChosen, keepCopy, backupFolderFor, stamp, photoPath, copyMedia, bringMedia, fileResponse, windowPlace, readSettings, mergeSettings, FILE_KINDS } = require('./src/files.js');
+const { decodeText, writeDurably, writeChosen, addCopy, dropCopies, keepCopy, filesBeside, folderGone, backupFolderFor, stamp, photoPath, copyMedia, bringMedia, fileResponse, windowPlace, readSettings, mergeSettings, FILE_KINDS } = require('./src/files.js');
+const crypto = require('crypto');
 const Gedzip = require('./src/gedzip.js');
 const Settings = require('./src/js/settings.js');
 const { MediaFiles } = require('./src/js/model.js');
@@ -26,6 +27,8 @@ const { Worker } = require('worker_threads');
 
 // ---------- photos and other files ----------
 let treeFile = null; // the tree being looked at: photo paths like "media/x.jpg" are relative to its folder
+let originFile = null; // if it isn't saved yet: the older file it came from, which its photos are beside
+const photosBeside = () => treeFile || originFile;
 let openTrees = []; // the files of all the trees that are open, in the order of their tabs
 protocol.registerSchemesAsPrivileged([{ scheme: 'ftmedia', privileges: { standard: true, secure: true, stream: true } }]);
 
@@ -198,7 +201,7 @@ ipcMain.handle('checkPlaces', (e, list, style) => askPlaces('check', list, style
 ipcMain.handle('mapData', () => askPlaces('map'));
 
 // ---------- the colour of the open tree ----------
-const treeColor = (file) => { const c = file && settings.treeColors[fileKey(file)]; return Settings.isColor(c) ? c : ''; };
+const treeColor = (file) => { const c = file && (settings.treeColors[fileKey(file)] || settings.treeColors[path.resolve(file).toLowerCase()]); return Settings.isColor(c) ? c : ''; };
 function setTreeColor(file, color) {
   const all = settings.treeColors, key = fileKey(file);
   delete all[key];
@@ -235,7 +238,12 @@ function showLog() {
 // ---------- which files the window may save to ----------
 // Only files that were opened, or chosen in a Save dialog, by this program: the window can't name any other file.
 const allowed = new Set();
-const fileKey = (f) => path.resolve(f).toLowerCase();
+/** The same for one file however it is reached: through a linked folder, or a drive letter for a folder on a network */
+function fileKey(f) {
+  const full = path.resolve(f), real = (p) => { try { return fs.realpathSync.native(p); } catch (e) { return null; } };
+  const folder = () => real(path.dirname(full));
+  return (real(full) || (folder() ? path.join(folder(), path.basename(full)) : full)).toLowerCase();
+}
 function allow(f) { if (f) allowed.add(fileKey(f)); }
 const isAllowed = (f) => !!f && allowed.has(fileKey(f));
 /** Is this the file of a tree that is open, in any tab? */
@@ -248,25 +256,40 @@ function fileArg(argv) {
 }
 
 // ---------- files ----------
+// What was in each file when it was opened or last saved here, to notice when another program changes it
+const prints = new Map();
+const printOf = (data) => crypto.createHash('sha256').update(data).digest('hex');
+/** Was it changed by something else since? */
+function changedElsewhere(file) {
+  const was = prints.get(fileKey(file));
+  try { return !!was && printOf(fs.readFileSync(file)) !== was; } catch (e) { return false; } // it's gone, or can't be read: saving says so
+}
+
 function readTree(file) {
   if (file && BUNDLE_EXT.test(file)) return fs.existsSync(file) ? { bundle: file } : { error: 'File not found: ' + file }; // the window asks for it to be unpacked
   if (!file || !TREE_EXT.test(file)) return { error: 'Not a family tree file: ' + file };
   try {
-    const { text, note } = decodeText(fs.readFileSync(file));
+    // One that is open already has the name it was opened by, so the window finds it
+    file = [treeFile, ...openTrees].find(x => x && fileKey(x) === fileKey(file)) || file;
+    const data = fs.readFileSync(file), { text, note } = decodeText(data);
     allow(file);
-    if (/^\uFEFF?0 HEAD\b/.test(text)) rememberFile(file); // as readTreeFile checks: anything else is refused by the window, and mustn't be opened at the next start
-    return { path: file, text, note };
+    if (!isOpen(file)) prints.set(fileKey(file), printOf(data));
+    return { path: file, text, note }; // (it is remembered once the window could open it: see 'opened')
   } catch (e) {
     return { error: 'Could not open ' + file + ': ' + e.message };
   }
 }
 
 /** Save: back up the previous version beside the file, write the new one safely, then (if chosen)
- * put a copy in the second backup folder, e.g. on OneDrive or a USB drive. */
+ * put a copy in the second backup folder, e.g. on OneDrive or a USB drive. Older copies only go once the new version is there. */
 function writeWithBackup(file, text) {
-  const own = path.join(path.dirname(file), BACKUP_FOLDER), keep = prefs().keepBackups;
-  const backup = fs.existsSync(file) ? keepCopy(file, own, keep, true) : null;
-  writeChosen(file, text);
+  if (!fs.existsSync(path.dirname(file))) throw folderGone(file);
+  const own = path.join(path.dirname(file), BACKUP_FOLDER), keep = prefs().keepBackups, data = Buffer.from(text);
+  const same = () => { try { return fs.statSync(file).size === data.length && fs.readFileSync(file).equals(data); } catch (e) { return false; } };
+  const backup = fs.existsSync(file) && !same() ? addCopy(file, own, true) : null;
+  writeChosen(file, data);
+  prints.set(fileKey(file), printOf(data));
+  if (backup) dropCopies(file, own, keep);
   let backupWarning = null;
   if (settings.backupDir && fileKey(settings.backupDir) === fileKey(own)) {
     // A second copy beside the first is no use if that folder is lost
@@ -302,7 +325,13 @@ function clearRecovery(slot) {
 function clearDecided() { for (const slot of SLOTS) if (!recoveryUndecided.has(slot)) clearRecovery(slot); }
 function readRecoveryInfo(slot) {
   const r = recoveryFiles(slot);
-  try { return fs.existsSync(r.tree) ? JSON.parse(fs.readFileSync(r.info, 'utf8')) : null; } catch (e) { return null; }
+  if (!fs.existsSync(r.tree)) return null;
+  try {
+    const info = JSON.parse(fs.readFileSync(r.info, 'utf8'));
+    if (info && typeof info === 'object') return info;
+  } catch (e) { /* damaged */ }
+  // The tree itself is there, so it can still be offered, without where it was saved
+  try { return { path: null, title: '', newName: null, time: fs.statSync(r.tree).mtimeMs }; } catch (e) { return null; }
 }
 
 const OPEN_FILTER = [{ name: 'Family tree (GEDCOM)', extensions: ['ged', 'gedcom', 'gdz'] }, { name: 'All files', extensions: ['*'] }];
@@ -335,14 +364,26 @@ ipcMain.handle('openDialog', async () => {
   return r.canceled ? null : readTree(r.filePaths[0]);
 });
 ipcMain.handle('openPath', (e, file) => readTree(file));
-ipcMain.handle('save', (e, file, text) => {
+ipcMain.on('opened', (e, file) => { if (isAllowed(file)) rememberFile(file); });
+ipcMain.handle('save', async (e, file, text) => {
   if (!isAllowed(file)) throw new Error('Use "Save as…" to choose where to save this file.');
   checkTree(text);
+  const saveAs = (why) => dialog.showMessageBox(win, { title: 'Save', type: 'warning', noLink: true, ...why });
+  if (!fs.existsSync(path.dirname(file))) {
+    const r = await saveAs({ message: 'The folder of this tree can\'t be found.', detail: path.dirname(file) + '\n\nIt may have been renamed or moved, or it may be on a drive that isn\'t connected.', buttons: ['Save as…', 'Cancel'], defaultId: 0, cancelId: 1 });
+    return r.response === 0 ? saveTreeAs(path.basename(file), text) : null;
+  }
+  if (changedElsewhere(file)) {
+    const r = await saveAs({ message: 'This file was changed by another program since you opened it.', detail: path.basename(file) + '\n\nIf you replace it, those changes won\'t be in your tree. That version will be kept in the backups folder.', buttons: ['Replace', 'Save as…', 'Cancel'], defaultId: 2, cancelId: 2 });
+    if (r.response === 1) return saveTreeAs(path.basename(file), text);
+    if (r.response !== 0) return null;
+  }
   const r = writeWithBackup(file, text);
   rememberFile(file);
   return { path: file, ...r };
 });
-ipcMain.handle('saveAsDialog', async (e, name, text) => {
+ipcMain.handle('saveAsDialog', (e, name, text) => saveTreeAs(name, text));
+async function saveTreeAs(name, text) {
   const dir = await startIn('trees', defaultDir());
   let file;
   for (;;) {
@@ -355,20 +396,27 @@ ipcMain.handle('saveAsDialog', async (e, name, text) => {
   const saved = writeWithBackup(file, text);
   allow(file);
   // Saved into another folder: bring the photos along, so "media/..." still finds them
-  const old = treeFile, from = old && path.join(path.dirname(old), 'media'), to = path.join(path.dirname(file), 'media');
-  if (from && fileKey(from) !== fileKey(to) && fs.existsSync(from)) {
-    const { failed, clash } = await bringMedia(from, to);
+  // (beside a file it was converted from, there can be photos of other trees, so only its own come along)
+  const old = treeFile, from = photosBeside() && path.dirname(photosBeside()), to = path.dirname(file);
+  if (from && fileKey(from) !== fileKey(to)) {
+    const own = filesBeside(text), whole = !!old && fs.existsSync(path.join(from, 'media')), inMedia = (f) => /^media[\\/]/i.test(f);
+    const more = own.filter(f => !(whole && inMedia(f)) && (fs.existsSync(path.join(from, f)) || !fs.existsSync(from))); // one that wasn't there before isn't left behind now
+    const { failed, clash } = await doWork(0, async () => {
+      const a = whole ? await bringMedia(path.join(from, 'media'), path.join(to, 'media')) : { failed: [], clash: [] }, b = await bringMedia(from, to, more);
+      return { failed: [...a.failed, ...b.failed], clash: [...a.clash, ...b.clash] };
+    }, 'Your files are still being copied.');
     const some = (list) => list.slice(0, 3).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
     if (failed.length) logError('media', 'Not copied to ' + to + ': ' + failed.join(', '));
     if (clash.length) logError('media', 'Another file with this name is in ' + to + ': ' + clash.join(', '));
-    const parts = [failed.length ? `could not be copied to the new media folder: ${some(failed)}` : '', clash.length ? `were not copied because the new media folder has different files with the same names: ${some(clash)}` : ''].filter(Boolean);
+    const parts = [failed.length ? `could not be copied to the new folder: ${some(failed)}` : '', clash.length ? `were not copied because the new ${clash.some(f => own.includes(f)) ? '' : 'media '}folder has different files with the same names: ${some(clash)}` : ''].filter(Boolean);
     if (parts.length) saved.backupWarning = [saved.backupWarning, 'Saved, but some photos and files ' + parts.join('. Others ') + '.'].filter(Boolean).join(' ');
   }
   if (!old || fileKey(old) !== fileKey(file)) setTreeColor(file, treeColor(old)); // a copy starts with the same colour
   treeFile = file;
+  originFile = null;
   rememberFile(file);
   return { path: file, ...saved };
-});
+}
 ipcMain.handle('exportDialog', async (e, name, text, kind) => {
   const filters = kind === 'csv' ? [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }] : GED_FILTER;
   const dir = await startIn('exports', defaultDir());
@@ -388,12 +436,13 @@ ipcMain.handle('exportDialog', async (e, name, text, kind) => {
 });
 
 // ---------- a tree with its files in one file ----------
-let work = null; // { cancelled, then } while one is being written or read
+let work = null; // { cancelled, then, says } while one is being written or read, or files are being copied
 ipcMain.on('cancelWork', () => { if (work) work.cancelled = true; });
-/** Do something with files that can take a while. fn gets what gedzip.js calls "how". Returns null if it was cancelled. */
-async function doWork(total, fn) {
-  if (work) throw new Error('Another backup or export is still in progress.');
-  const mine = work = { cancelled: false, then: null };
+/** Do something with files that can take a while. fn gets what gedzip.js calls "how". Returns null if it was cancelled.
+ * says: what to tell someone who closes the program meanwhile */
+async function doWork(total, fn, says) {
+  if (work) throw new Error(work.says + ' Try again when it has finished.');
+  const mine = work = { cancelled: false, then: null, says };
   let last = -1;
   const onBytes = (done) => { const part = Math.floor(done / (total || 1) * 100); if (part !== last && win) { last = part; win.webContents.send('progress', done, total); } };
   try { onBytes(0); return await fn({ onBytes, cancelled: () => mine.cancelled }); } catch (e) {
@@ -402,11 +451,11 @@ async function doWork(total, fn) {
     throw e;
   } finally { work = null; if (mine.then) mine.then(); }
 }
-ipcMain.handle('bundleInfo', (e, text) => { const p = Gedzip.plan(text, treeFile); return { count: p.files.length, bytes: p.bytes, missing: p.missing.length }; });
+ipcMain.handle('bundleInfo', (e, text) => { const p = Gedzip.plan(text, photosBeside()); return { count: p.files.length, bytes: p.bytes, missing: p.missing.length }; });
 ipcMain.handle('saveBundle', async (e, name, text, kind, withFiles) => {
   checkTree(text);
-  const isBackup = kind === 'backup', title = isBackup ? 'Back up tree' : 'Export', stem = path.basename(String(name)) + (isBackup ? ' ' + stamp() : '');
-  const planned = withFiles ? Gedzip.plan(text, treeFile) : null;
+  const isBackup = kind === 'backup', title = isBackup ? 'Back up tree' : 'Export', stem = path.basename(String(name)) + (isBackup ? ' backup ' + stamp() : ''); // (with another name than the automatic ones, or it would be deleted like one)
+  const planned = withFiles ? Gedzip.plan(text, photosBeside()) : null;
   if (planned && planned.missing.length) {
     const n = planned.missing.length;
     const r = await dialog.showMessageBox(win, { title, type: 'warning', message: n === 1 ? '1 file can\'t be found.' : n + ' files can\'t be found.',
@@ -423,11 +472,11 @@ ipcMain.handle('saveBundle', async (e, name, text, kind, withFiles) => {
       continue;
     }
     if (!withFiles) { writeChosen(file, text); return { path: file, files: 0, bytes: Buffer.byteLength(text) }; }
-    return doWork(planned.bytes, async (how) => { await Gedzip.pack(file, planned, how); return { path: file, files: planned.files.length, bytes: fs.statSync(file).size }; });
+    return doWork(planned.bytes, async (how) => { await Gedzip.pack(file, planned, how); return { path: file, files: planned.files.length, bytes: fs.statSync(file).size }; }, isBackup ? 'A backup is still in progress.' : 'An export is still in progress.');
   }
 });
-/** "Smith 2026-12-30 101500.gdz" -> "Smith" */
-const withoutDate = (file) => path.basename(file, path.extname(file)).replace(/ \d{4}-\d\d-\d\d \d{6}$/, '').trim() || 'Family Tree';
+/** "Smith backup 2026-12-30 101500.gdz" -> "Smith" */
+const withoutDate = (file) => path.basename(file, path.extname(file)).replace(/(?: backup)? \d{4}-\d\d-\d\d \d{6}$/, '').trim() || 'Family Tree';
 ipcMain.handle('restoreBundle', async (e, given) => {
   let file = given;
   if (!file) {
@@ -441,10 +490,12 @@ ipcMain.handle('restoreBundle', async (e, given) => {
     if (r.canceled || !r.filePaths.length) return null;
     let folder = path.join(r.filePaths[0], name);
     for (let n = 2; fs.existsSync(folder); n++) folder = path.join(r.filePaths[0], `${name} (${n})`);
-    const done = await doWork(await Gedzip.unpackedSize(file), (how) => Gedzip.unpack(file, folder, name, how));
+    const done = await doWork(await Gedzip.unpackedSize(file), (how) => Gedzip.unpack(file, folder, name, how), 'A backup is still being restored.');
     return done && { ...readTree(done.path), missing: done.missing };
   }
   if (!TREE_EXT.test(file)) throw new Error('Not a backup of a family tree: ' + file);
+  const { text } = decodeText(fs.readFileSync(file));
+  if (!/^\uFEFF?0 HEAD\b/.test(text)) throw new Error('This is not a GEDCOM file.');
   // A copy of the tree alone. Beside the tree it was made from, it finds the photos
   const from = path.dirname(file), beside = path.basename(from) === BACKUP_FOLDER ? path.dirname(from) : await startIn('trees', defaultDir());
   for (;;) {
@@ -455,7 +506,9 @@ ipcMain.handle('restoreBundle', async (e, given) => {
       continue;
     }
     fs.copyFileSync(file, to, fs.constants.COPYFILE_EXCL);
-    return { ...readTree(to), missing: [] };
+    // Those that were missing beside its own tree already aren't left behind now
+    const before = path.basename(from) === BACKUP_FOLDER ? new Set(Gedzip.plan(text, path.join(beside, 'x.ged')).missing) : new Set();
+    return { ...readTree(to), missing: Gedzip.plan(text, to).missing.filter(f => !before.has(f)), alone: true };
   }
 });
 
@@ -519,29 +572,35 @@ ipcMain.handle('printReport', (e, html, page) => withReport(html, (contents) => 
   const paper = ['A0', 'A1', 'A2', 'A3', 'A4', 'Letter', 'Legal', 'Tabloid'].includes(page.paper) ? page.paper : 'A4';
   contents.print({ printBackground: true, pageSize: paper, landscape: !!page.landscape }, (ok, why) => (ok || /cancel/i.test(why) ? resolve() : reject(new Error(why || 'the printer did not answer'))));
 })));
-ipcMain.on('setTreePath', (e, p) => { treeFile = isAllowed(p) ? p : null; });
+ipcMain.on('setTreePath', (e, p, origin) => { treeFile = isAllowed(p) ? p : null; originFile = !treeFile && isAllowed(origin) ? origin : null; });
+/** Copy files into a tree's media folder, in a way that can be cancelled. Returns null if it was */
+const copyingMedia = (files, fn) => {
+  const total = files.reduce((n, f) => { try { return n + fs.statSync(f).size; } catch (e) { return n; } }, 0);
+  return doWork(total, ({ onBytes, cancelled }) => { let done = 0; return fn({ onBytes: (n) => onBytes(done += n), cancelled }); }, 'Your files are still being copied.');
+};
 ipcMain.handle('addPhotos', async (e, base, many) => {
   if (!base) return { error: 'Save the tree first.' };
   if (!isAllowed(base)) return { error: 'Save the tree first (use "Save as…").' };
   const r = await dialog.showOpenDialog(win, { title: many ? 'Add photos and files' : 'Choose a file', defaultPath: await startIn('pictures', app.getPath('pictures')),
     filters: [{ name: 'Photos and files', extensions: Object.values(FILE_KINDS).flat() }, ...[['photo', 'Pictures'], ['document', 'Documents'], ['sound', 'Sound'], ['video', 'Video']].map(([kind, name]) => ({ name, extensions: FILE_KINDS[kind] }))], properties: many ? ['openFile', 'multiSelections'] : ['openFile'] });
   if (r.canceled || !r.filePaths.length) return null;
-  try { return { files: await copyMedia(r.filePaths, base) }; } catch (err) { return { error: err.message }; }
+  try { const files = await copyingMedia(r.filePaths, (how) => copyMedia(r.filePaths, base, how)); return files && { files }; } catch (err) { return { error: err.message }; }
 });
 /** Files of people copied from one open tree to another: copied into the other's media folder. list: their GEDCOM file paths in the first.
- * Returns { files: [[path in the first, path in the other]], missing: how many can't be found }. Those are still linked to where they should be. */
+ * Returns { files: [[path in the first, path in the other]], missing: how many can't be found }, or null if it was cancelled. Those are still linked to where they should be. */
 ipcMain.handle('copyMediaTo', async (e, from, to, list) => {
   if (!isAllowed(to)) throw new Error('Save the tree first.');
-  const files = [], base = isAllowed(from) ? from : null;
+  const files = [], base = isAllowed(from) ? from : null, all = list.map(String).map(fp => [fp, base && photoPath(fp, base)]);
   let missing = 0;
-  for (const fp of list.map(String)) {
-    if (/^[a-z][a-z0-9+.-]*:/i.test(fp)) continue; // the same from anywhere
-    const p = base && photoPath(fp, base);
-    if (base && fileKey(path.dirname(base)) === fileKey(path.dirname(to))) continue; // both trees use the same folder
-    if (p && fs.existsSync(p)) files.push([fp, (await copyMedia([p], to))[0].file]);
-    else { missing++; if (p) files.push([fp, pathToFileURL(p).toString()]); }
-  }
-  return { files, missing };
+  return copyingMedia(all.map(x => x[1]).filter(Boolean), async (how) => {
+    for (const [fp, p] of all) {
+      // The same from anywhere, or both trees use the same folder
+      if (/^[a-z][a-z0-9+.-]*:/i.test(fp) || (base && fileKey(path.dirname(base)) === fileKey(path.dirname(to)))) files.push([fp, fp]);
+      else if (p && fs.existsSync(p)) files.push([fp, (await copyMedia([p], to, how))[0].file]);
+      else { missing++; if (p) files.push([fp, pathToFileURL(p).toString()]); }
+    }
+    return { files, missing };
+  });
 });
 ipcMain.handle('openPhoto', (e, base, fp) => {
   const p = photoPath(fp, base);
@@ -549,18 +608,20 @@ ipcMain.handle('openPhoto', (e, base, fp) => {
   if (!p || !fs.existsSync(p)) return 'File not found' + (p ? ': ' + p : '.');
   return shell.openPath(p);
 });
-ipcMain.on('saveRecovery', (e, slot, text, info) => {
-  if (!SLOTS.includes(slot)) return;
+/** Returns what went wrong, or '' */
+ipcMain.handle('saveRecovery', (e, slot, text, info) => {
+  if (!SLOTS.includes(slot)) return 'No such tree';
   try {
     checkTree(text);
-    const r = recoveryFiles(slot), file = info && isAllowed(info.path) ? info.path : null;
+    const r = recoveryFiles(slot), file = info && isAllowed(info.path) ? info.path : null, origin = info && isAllowed(info.origin) ? info.origin : null;
     fs.mkdirSync(recoveryDir(), { recursive: true });
     // A copy from last time that couldn't be restored is put aside, not overwritten
     if (recoveryUndecided.has(slot) && fs.existsSync(r.tree)) fs.renameSync(r.tree, path.join(recoveryDir(), `${path.basename(r.tree, '.ged')} (kept ${stamp()}).ged`));
     recoveryUndecided.delete(slot);
     writeDurably(r.tree, text);
-    writeDurably(r.info, JSON.stringify({ path: file, title: (info && info.title) || '', newName: (info && info.newName) || null, time: Date.now() }));
-  } catch (err) { logError('recovery', err.message); }
+    writeDurably(r.info, JSON.stringify({ path: file, origin, print: (file && prints.get(fileKey(file))) || undefined, title: (info && info.title) || '', newName: (info && info.newName) || null, time: Date.now() }));
+    return '';
+  } catch (err) { logError('recovery', err.message); return err.message || 'Unknown error'; }
 });
 ipcMain.on('clearRecovery', (e, slot) => { if (SLOTS.includes(slot)) clearRecovery(slot); });
 /** The copies from last time: [{ slot, path, title, time }] */
@@ -579,9 +640,10 @@ ipcMain.handle('restoreRecovery', (e, slot) => {
     const text = fs.readFileSync(recoveryFiles(slot).tree, 'utf8');
     const p = info.path && fs.existsSync(path.dirname(info.path)) ? info.path : null;
     allow(p);
+    if (!p) allow(info.origin);
     let saved = null; // the tree as it was last saved, to compare with
-    try { if (p) saved = decodeText(fs.readFileSync(p)).text; } catch (err) { /* the file has gone */ }
-    return { text, saved, path: p, newName: info.newName };
+    try { if (p) { const data = fs.readFileSync(p); saved = decodeText(data).text; prints.set(fileKey(p), info.print || printOf(data)); } } catch (err) { /* the file has gone */ }
+    return { text, saved, path: p, origin: p ? null : info.origin || null, newName: info.newName };
   } catch (err) { logError('recovery', err.message); return { error: 'The unsaved changes could not be read: ' + err.message }; }
 });
 ipcMain.on('setTitle', (e, t) => { if (win) win.setTitle(t); });
@@ -718,6 +780,11 @@ function createWindow() {
     logError('window', 'The window stopped: ' + d.reason + ' (exit code ' + d.exitCode + ')');
     // It can't answer "save first?" any more: let it be closed, and keep the recovery copy for next time
     dirty = false; for (const slot of SLOTS) recoveryUndecided.add(slot);
+    if (d.reason === 'clean-exit' || d.reason === 'killed') return;
+    dialog.showMessageBox(win, { title: 'FamilyTree', type: 'error', noLink: true, message: 'FamilyTree stopped working.', detail: 'If you had unsaved changes, you can restore them from the last autosave when it starts again.', buttons: ['Restart', 'Close'], defaultId: 0, cancelId: 1 }).then((r) => {
+      if (r.response === 0) app.relaunch({ args: process.argv.slice(1).filter(a => !TREE_EXT.test(a) && !BUNDLE_EXT.test(a)) }); // (without the file, which may be the reason)
+      if (win) win.destroy();
+    });
   });
   win.webContents.on('unresponsive', () => logError('window', 'The window stopped responding'));
 
@@ -725,10 +792,18 @@ function createWindow() {
     settings.maximized = win.isMaximized();
     settings.bounds = win.getNormalBounds(); // its place when not maximized or minimized
     saveSettings();
-    if (work) { // stopped first, so half a backup isn't left behind
+    if (work) { // stopped first, so half a backup or video isn't left behind
       e.preventDefault();
-      work.cancelled = true;
-      work.then = () => { if (win) win.close(); };
+      const mine = work;
+      if (mine.asked) return;
+      mine.asked = true;
+      dialog.showMessageBox(win, { title: 'FamilyTree', type: 'warning', noLink: true, message: mine.says, detail: 'If you close FamilyTree now, it will be cancelled.', buttons: ['Keep open', 'Close anyway'], defaultId: 0, cancelId: 0 }).then((r) => {
+        mine.asked = false;
+        if (r.response !== 1 || !win) return;
+        if (work !== mine) { win.close(); return; } // finished meanwhile
+        mine.cancelled = true;
+        mine.then = () => { if (win) win.close(); };
+      });
       return;
     }
     if (dirty && !allowClose) {
@@ -758,7 +833,7 @@ if (!app.requestSingleInstanceLock()) {
     // Photos, sound and video: ftmedia://photo/<GEDCOM file path>, read only if it is that kind of file
     protocol.handle('ftmedia', (req) => {
       const fp = decodeURIComponent(new URL(req.url).pathname.slice(1));
-      const p = photoPath(fp, treeFile), kind = p && MediaFiles.kind({ file: p });
+      const p = photoPath(fp, photosBeside()), kind = p && MediaFiles.kind({ file: p });
       if (!p || kind === 'document' || !fs.existsSync(p)) return new Response('not found', { status: 404 });
       if (kind !== 'photo') return fileResponse(p, req.headers.get('range'));
       return net.fetch(pathToFileURL(p).toString());

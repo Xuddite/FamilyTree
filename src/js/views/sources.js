@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, clear, dialog, toast, personLink, nameText, ownerText } = FT.UI;
+  const { h, clear, dialog, toast, personLink, nameText, ownerText, oneLine, given, lineBox, typed } = FT.UI;
   const { Dates, Templates } = FT;
 
   // These words are what other programs' files use, so they must stay exactly as they are
@@ -57,7 +57,7 @@
     publ: (sort) => ({
       record: 'The year of the entry, or a few words about the original: "original volume, no page numbers, in date order".',
       told: 'The year, or a few words about what it is: "handwritten, 4 pages". Leave blank if there\'s nothing to add.',
-      online: 'The website owner or file creator, and the date you accessed it.',
+      online: 'The web address of the page, and the date you accessed it.',
     }[sort] || 'Place, publisher and year, with the edition or volume first if it matters: "2nd ed., Elmsworth: Example Press, 1862".') + ' Brackets are added automatically.',
     repoName: () => 'Where the source is held: an archive, library, church, website or family member. Suggestions appear as you type.',
     callno: () => 'The reference used to find it there, such as a shelf mark, film number or certificate number.',
@@ -77,8 +77,8 @@
   const row = (label, input, help) => h('div.src-row', { 'data-help': help }, h('label', h('span.lab', label), input));
   /** For a noteBox: a click on a button in it, or on its label, must not press its first button */
   const noteRow = (label, box, help) => h('div.src-row', { 'data-help': help }, h('span.lab', { onclick: () => box.focus() }, label), box.el);
-  const textBox = (value, placeholder) => h('input.f', { type: 'text', value: value || '', placeholder: placeholder || '' });
-  const bigBox = (value, placeholder, rows) => h('textarea.f', { spellcheck: 'true', rows: rows || 3, placeholder: placeholder || '' }, value || '');
+  const textBox = (value, placeholder) => lineBox(value, { placeholder: placeholder || '' });
+  const bigBox = (value, placeholder, rows) => given(h('textarea.f', { spellcheck: 'true', rows: rows || 3, placeholder: placeholder || '' }, value || ''), value);
 
   /** A dialog whose typing is protected like every other form's. read(): what would be saved; save(value): return false to stay open.
    * existing: it changes something in the tree already, so with nothing typed there is nothing to save.
@@ -101,7 +101,7 @@
       if (focus) show(focus);
     }
     setTimeout(() => { if (focus) focus.focus(); }, 0);
-    return d;
+    return Object.assign(d, { finish });
   }
 
   const qualityBox = (value) => h('select.f', QUALITY.map(([v, l]) => h('option', { value: v, selected: v === (value || '') }, l)));
@@ -188,21 +188,21 @@
     repoName.setAttribute('list', 'ft-repos');
     const repoAddress = textBox(repo.address, 'Address (optional)');
     // The one in the tree with this name; two may have the same, and then the source stays with its own
-    const repoCalled = (name) => { const called = (r) => !!r && (r.name || '').trim() === name, own = t.repository(s.repo); return !name ? null : called(own) ? own : Object.values(t.data.repositories).find(called); };
-    repoName.addEventListener('change', () => { const r = repoCalled(v(repoName)); if (r) repoAddress.value = r.address || ''; });
+    const repoCalled = (name) => { const called = (r) => !!r && FT.sameLine(r.name, name), own = t.repository(s.repo); return !name ? null : called(own) ? own : Object.values(t.data.repositories).find(called); };
+    repoName.addEventListener('change', () => { const r = repoCalled(v(repoName)); if (r) repoAddress.value = oneLine(r.address); });
     const callno = textBox(s.callno, 'Reference number, shelf mark or film number');
     const text = bigBox(s.text, 'Full text, if short', 3);
     const other = textBox(s.other, 'Other details');
     const quality = qualityBox(s.quality);
-    const notes = FT.V.noteBox(t, s.notes.length > 1 ? s.notes.join('\n\n') : s.notes[0], { label: 'Comments about the source', placeholder: 'Reliability, missing parts, how you obtained it…', rows: 2, was: s.notes,
-      lines: s.notes.length > 1 ? s.notes.flatMap((x, i) => [...(i ? [{ list: '', runs: [] }] : []), ...(t.noteLines(x) || FT.RichText.fromText(x))]) : null });
-    const v = (x) => x.value.trim();
+    const notes = FT.V.noteBox(t, s.notes.length > 1 ? s.notes.join('\n\n') : s.notes[0], { of: sid, label: 'Comments about the source', placeholder: 'Reliability, missing parts, how you obtained it…', rows: 2, was: s.notes,
+      lines: s.notes.length > 1 ? s.notes.flatMap((x, i) => [...(i ? [{ list: '', runs: [] }] : []), ...(t.noteLines(x, sid) || FT.RichText.fromText(x))]) : null });
+    const v = typed;
     // A template fills in these boxes. What was typed in it is there again if it is opened again from this form
     const filled = { title, author, publ, other, repoName, repoAddress, callno };
     let used = { key: '', values: {} };
     const useTemplate = () => templateForm(app, used, async (boxes, now) => {
       const held = repoCalled((boxes.repoName || '').trim());
-      if (held && !boxes.repoAddress) boxes.repoAddress = (held.address || '').replace(/[\r\n]+/g, ''); // as the box shows it: a template doesn't ask for the address, and leaving it empty would remove it
+      if (held && !boxes.repoAddress) boxes.repoAddress = oneLine(held.address); // as the box shows it: a template doesn't ask for the address, and leaving it empty would remove it
       const over = Object.keys(filled).filter(k => v(filled[k]) && v(filled[k]) !== boxes[k] && v(filled[k]) !== (used.boxes || {})[k]);
       if (over.length && !(await FT.UI.confirm('Replace what is in the form?', 'The type, title, author, publisher and repository will be replaced. The quality, text and comments are kept.', 'Replace'))) return;
       type.value = boxes.type;
@@ -210,7 +210,30 @@
       used = Object.assign({ boxes }, now);
       title.focus();
     });
-    formDialog(app, {
+    /** A change to a repository that other sources may share is asked about first. Returns false to stay open until that is answered. */
+    let agreed = null;
+    const askRepository = (f) => {
+      const had = t.repository(s.repo), name = f.repoName.trim(), held = repoCalled(name), key = JSON.stringify([f.repoName, f.repoAddress]);
+      if (agreed && agreed.key === key) { Object.assign(f, agreed.fields); return true; }
+      const ask = (title, message, choices) => {
+        FT.UI.choose(title, message, [{ key: 'cancel', label: 'Cancel' }, ...choices]).then((r) => {
+          const c = choices.find(x => x.key === r);
+          if (c) { agreed = { key, fields: c.fields }; form.finish(); } else repoName.focus();
+        });
+        return false;
+      };
+      const others = (r) => Object.values(t.data.sources).filter(x => x.repo === r.id && x !== s).length, n = (k) => (k === 1 ? '1 other source' : k + ' other sources');
+      if (held && f.repoAddress && held.address && !FT.sameLine(held.address, f.repoAddress) && others(held)) {
+        return ask('Change the repository\'s address?', `"${oneLine(held.name)}" already has the address:\n${held.address}\n\n${n(others(held))} ${others(held) === 1 ? 'uses' : 'use'} this repository, so changing the address changes it there too.`,
+          [{ key: 'keep', label: 'Keep the address', fields: { repoAddress: held.address }, primary: true }, { key: 'change', label: 'Change the address', fields: {} }]);
+      }
+      if (had && name && !held && ((had.extra || []).length || (had.changeExtra || []).length)) {
+        return ask('Rename the repository?', `"${oneLine(had.name)}" has other details, such as a phone number or notes.\n\nDo you want to rename it to "${name}" and keep them, or use a different repository?` + (others(had) ? `\n\n${n(others(had))} ${others(had) === 1 ? 'uses' : 'use'} it too.` : ''),
+          [{ key: 'new', label: 'Use a different repository', fields: {} }, { key: 'rename', label: 'Rename', fields: { repoRename: true }, primary: true }]);
+      }
+      return true;
+    };
+    const form = formDialog(app, {
       title: sid ? 'Edit source' : 'New source', what: sid ? 'this source' : 'the new source', okLabel: sid ? 'Save' : 'Add source', focus: title, existing: !!sid,
       help: (key) => HELP[key](sortOfSource(type.value)),
       body: [names,
@@ -222,7 +245,8 @@
         notes: !notes.changed() ? s.notes : [notes.text()].filter(Boolean), noteFormats: notes.formats() }),
       save: (f) => {
         if (!f.title && !f.author && !f.text) { toast('Enter a title for the source', true); title.focus(); return false; }
-        return done(f);
+        if (f.repoAddress && !f.repoName.trim()) { toast('Enter a repository name for this address', true); repoName.focus(); return false; }
+        return askRepository(f) && done(f);
       },
     });
   }
@@ -254,7 +278,7 @@
     const quality = qualityBox(c.quality);
     let given = ''; // the quality filled in from the chosen source, until someone picks another
     const text = bigBox(opts.note ? opts.note.text : c.text, 'Relevant text from the source', opts.note ? 6 : 3);
-    const note = FT.V.noteBox(t, c.note, { label: 'Comments', placeholder: 'Your notes about this evidence', rows: 2 });
+    const note = FT.V.noteBox(t, c.note, { of: opts.ref && opts.ref.owner, label: 'Comments', placeholder: 'Your notes about this evidence', rows: 2 });
     const pictures = pictureBox(app, c.media);
     const rest = opts.note ? bigBox('', 'Leave blank to remove the note completely', 2) : null;
 
@@ -298,7 +322,7 @@
     };
     drawPick();
 
-    const v = (x) => x.value.trim();
+    const v = typed;
     const read = () => {
       const when = date.get();
       const out = Object.assign({}, c, { source: chosen && chosen.id, page: v(page), refn: v(refn), date: when, quality: quality.value, text: v(text), note: note.text() });
@@ -315,10 +339,11 @@
       read,
       save: ({ cite, to, fields, rest: keep, pictures: pics, formats }) => {
         if (!chosen) { toast('Choose a source or add a new one', true); find.focus(); return false; }
+        if (pictures.copying()) { toast('Wait until the files have been copied', true); return false; }
         const ref = parts[to].ref;
         t.change(opts.note ? 'Move note to a source' : changing ? 'Edit source details' : 'Add source', () => {
           if (fields) cite.source = t.addSource(fields);
-          t.setNoteFormats(formats);
+          t.setNoteFormats(formats, changing ? opts.ref.owner : ref.owner);
           if (changing) t.updateCitation(opts.ref, opts.index, cite, ref, pics); else t.addCitation(ref, cite, pics);
           if (opts.note) opts.note.put(keep);
         });
@@ -334,17 +359,21 @@
   function pictureBox(app, links) {
     const t = app.tree;
     let pics = (links || []).filter(l => t.data.media[l.id]).map(l => ({ id: l.id, extra: l.extra }));
+    let copying = false;
     const rec = (x) => (x.id ? t.data.media[x.id] : x), el = h('div');
     const draw = () => clear(el).append(
       ...(pics.length ? [h('div.photo-grid', pics.map(x => h('div.photo-tile.src-pic', FT.V.photoImg(app, rec(x), 'thumb'),
         h('div.photo-cap', rec(x).title || FT.MediaFiles.name(rec(x).file)),
         h('button.src-pic-off', { type: 'button', title: 'Remove this file', 'aria-label': 'Remove this file', onclick: () => { pics = pics.filter(y => y !== x); draw(); } }, '×'))))] : []),
-      h('button.btn.small', { type: 'button', onclick: async () => {
-        const files = await app.pickPictures();
-        if (files) { pics = pics.concat(files.filter(f => !pics.some(x => rec(x).file === f.file))); draw(); }
-      } }, '+ Add file…'), h('span.muted', ' For example, a picture of one line of a register. Add scans of the full source to the source itself.'));
+      h('button.btn.small', { type: 'button', disabled: copying, onclick: async () => {
+        copying = true; draw();
+        let files = null;
+        try { files = await app.pickPictures(); } finally { copying = false; }
+        if (files) pics = pics.concat(files.filter(f => !pics.some(x => rec(x).file === f.file)));
+        draw();
+      } }, copying ? 'Copying files…' : '+ Add file…'), h('span.muted', ' For example, a picture of one line of a register. Add scans of the full source to the source itself.'));
     draw();
-    return { el, set: (files) => { pics = files.slice(); draw(); }, list: () => pics, files: () => pics.map(rec).map(({ file, form, title }) => ({ file, form, title })) };
+    return { el, copying: () => copying, set: (files) => { pics = files.slice(); draw(); }, list: () => pics, files: () => pics.map(rec).map(({ file, form, title }) => ({ file, form, title })) };
   }
 
   // ---------------- copying to several things at once ----------------
@@ -466,7 +495,7 @@
       uses.length ? uses.map(({ ref, label, index, citation: c }) => h('div.src-use', { 'data-ref': [ref.owner, ref.part, ref.index].join(':') },
         h('div', h('b', label), ' — ', footnote(t, t.source(c.source), [c.page, c.refn && 'ref. ' + c.refn].filter(Boolean).join(', ')), c.quality ? h('span.tagpill', QUALITY_SHORT[c.quality]) : null),
         c.text ? h('div.notes-text.src-text', c.text) : null,
-        c.note ? FT.V.note(t, c.note, '.muted') : null,
+        c.note ? FT.V.note(t, c.note, ref.owner, '.muted') : null,
         t.photos(c).length ? h('div.photo-grid.src-pics', t.photos(c).map(ph => h('button.photo-tile', { title: ph.rec.title || FT.MediaFiles.name(ph.rec.file), onclick: () => app.viewPhoto({ ref, index }, ph.id) },
           FT.V.photoImg(app, ph.rec, 'thumb'), h('div.photo-cap', ph.rec.title || '')))) : null,
         h('div.src-tools',
@@ -549,7 +578,7 @@
       } }, 'Delete…')),
       h('div.src-title', t.sourceTitle(s)),
       h('table.facts', fact('Type', s.type), fact('Quality', s.quality && QUALITY[+s.quality][1].slice(4)), fact('Author', s.author), fact('Additional info', s.other), fact('Publisher / facts', s.publ), fact('Repository', repo && [repo.name, repo.address].filter(Boolean).join('\n')), fact('Call number', s.callno),
-        fact('Short title', s.abbr !== s.title && s.abbr), fact('Actual text', s.text), s.notes.length ? h('tr', h('th', 'Comments'), h('td', s.notes.map(x => FT.V.note(t, x)))) : null)),
+        fact('Short title', s.abbr !== s.title && s.abbr), fact('Actual text', s.text), s.notes.length ? h('tr', h('th', 'Comments'), h('td', s.notes.map(x => FT.V.note(t, x, s.id)))) : null)),
     h('div.panel', h('h3', 'Photos and files', h('button.btn.small', { onclick: () => app.addPhotos(s.id) }, '+ Add')),
       photos.length ? h('div.photo-grid', photos.map(ph => h('button.photo-tile', { title: ph.rec.title || FT.MediaFiles.name(ph.rec.file), onclick: () => app.viewPhoto(s.id, ph.id) }, FT.V.photoImg(app, ph.rec, 'thumb'), h('div.photo-cap', ph.rec.title || ''))))
         : h('div.muted', 'No photos or files yet.')),

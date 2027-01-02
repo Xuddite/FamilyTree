@@ -333,6 +333,7 @@
   /**
    * A date as someone typed it -> { date, ask }. date: as it is stored. Reads everything display() can show, and dates in
    * numbers. ask: for one like 5/10/1959, the two dates it could be, when the settings say to ask (date is then as typed).
+   * A year with one or two digits ("12 Jun 85") is asked about as well, whatever the settings: 1985 or 1885? Then `short` is true.
    * Only for typing: dates already in a tree go through parse(), which leaves numbers alone, since nobody can say what was meant.
    */
   function read(input, order) {
@@ -352,7 +353,24 @@
     };
     const day = as(true), month = as(false);
     if (unclear && how === 'ask' && day !== month) return { date: raw, ask: [day, month] };
-    return { date: how === 'mdy' ? month : day, ask: null };
+    const date = how === 'mdy' ? month : day, full = /\b0\d{2,3}\b/.test(raw) ? [] : fullYears(date); // (0085 says it on purpose)
+    return full.length ? { date: raw, ask: full, short: true } : { date, ask: null };
+  }
+  const isShort = (d) => !!d && d.year != null && d.year > 0 && d.year < 100;
+  /** Has a stored date a year of one or two digits, such as the year 85? */
+  function shortYear(input) { const p = parse(input); return isShort(p.d1) || isShort(p.d2); }
+  /** For a date with a year of one or two digits, the dates it could be with the year in full, the latest first */
+  function fullYears(date) {
+    const p = parse(date), now = new Date().getFullYear();
+    if (!isShort(p.d1) && !isShort(p.d2)) return [];
+    const write = (a, b) => normalize((p.kind === 'range' ? 'BET ' : p.kind === 'period' ? (a ? 'FROM ' : '') : p.qual ? p.qual + ' ' : '') + simpleToGed(a) + (b ? (p.kind === 'range' ? ' AND ' : a ? ' TO ' : 'TO ') + simpleToGed(b) : ''));
+    const inYear = (d, year) => Object.assign({}, d, { year });
+    const from = (d, least) => inYear(d, least - least % 100 + d.year + (d.year < least % 100 ? 100 : 0)); // the first year with these digits that isn't before `least`
+    if (p.d1 && !isShort(p.d1)) return [write(p.d1, from(p.d2, p.d1.year))]; // "from 1950 to 62"
+    if (p.d2 && !isShort(p.d2)) { const y = p.d2.year - p.d2.year % 100 + (p.d1 ? p.d1.year : 0); return [write(p.d1 && inYear(p.d1, y > p.d2.year ? y - 100 : y), p.d2)]; }
+    const first = p.d1 || p.d2, latest = Math.floor(now / 100) * 100;
+    return [0, 100, 200].map(back => latest - back + first.year).filter(y => y <= now && y >= 1800)
+      .map(y => { const a = inYear(first, y); return p.d1 ? write(a, p.d2 && from(p.d2, y)) : write(null, a); });
   }
 
   /** Normalise any typed or imported date to tidy GEDCOM text. Free text is returned unchanged. */
@@ -545,7 +563,7 @@
     return phrase && s ? 'INT ' + s + ' (' + phrase + ')' : s;
   }
 
-  const api = { yearText, from551, to551, MONTHS, MONTH_NAMES, parse, read, setFormat, setTyped, normalize, display, compare, sortKey, span, monthDay, possible, wholeYears, year, ageBetween, daysBetween, today, localDay, localTime, dayNumber, toGed7, fromGed7, isGed7Date };
+  const api = { shortYear, yearOf: (n) => fromDayNumber(n)[0], yearText, from551, to551, MONTHS, MONTH_NAMES, parse, read, setFormat, setTyped, normalize, display, compare, sortKey, span, monthDay, possible, wholeYears, year, ageBetween, daysBetween, today, localDay, localTime, dayNumber, toGed7, fromGed7, isGed7Date };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Dates = api; }
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -24,6 +24,7 @@
     { key: 'checkMarriageAge', label: 'Age at marriage', limits: age('marriage') },
     { key: 'checkDeathAge', label: 'Age at death', limits: ['deathAge', 'or over'] },
     { key: 'checkBurial', label: 'Buried too long after death', limits: ['more than', 'burialDays', 'days'] },
+    { key: 'checkShortYear', label: 'Year with one or two digits' },
     { key: 'checkSex', label: 'No sex entered' },
     { key: 'checkGiven', label: 'Missing given name' },
     { key: 'checkSurname', label: 'Missing surname' },
@@ -107,6 +108,12 @@
       if (birth && death) {
         const a = ages(birth.days, death.days);
         if (a[0] >= options.deathAge) add('checkDeathAge', '', `Age at death is ${ageText(a)}`);
+      }
+
+      // ---- a year like 85, typed in a version that didn't ask which was meant
+      for (const e of p.events) if (Dates.shortYear(e.date)) add('checkShortYear', e.type + ' ' + e.date, `${say(e)} is in the first century. Is the year missing its first two digits?`);
+      for (const { sf } of families) if (id === (t.person(sf.family.husband) ? sf.family.husband : sf.family.wife)) {
+        for (const e of sf.family.events) if (Dates.shortYear(e.date)) add('checkShortYear', sf.family.uid + ' ' + e.type + ' ' + e.date, `${say(e)} is in the first century. Is the year missing its first two digits?`, spouse(sf), sf.fam);
       }
 
       // ---- beside the parents, if they are the birth parents

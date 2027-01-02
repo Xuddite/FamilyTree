@@ -44,7 +44,7 @@
         for (const e of t.events(p, 'OCCU')) if (e.value) rows.push(line('Occupation', e, e.value + (e.date ? ', ' : '')));
         for (const [label, x] of [['Father', pf && pf.father], ['Mother', pf && pf.mother]]) rows.push(wide(x ? t.parentLabel(x) : label, [x ? rep.nameYears(x) : '']));
         if (others.length) rows.push(wide(others.length > 1 ? 'Other spouses' : 'Other spouse', join(others.map(sf => [rep.spouseName(sf) + (rep.marriage(sf.family) ? ', ' + rep.marriageMark(sf, true) : '')]), '; ')));
-        extra.push(...(o.notes && p.notes.length ? [{ k: 'h', level: 3, runs: ['Notes about ' + rep.name(p)] }, ...rep.noteBlocks(p.notes)] : []));
+        extra.push(...(o.notes && p.notes.length ? [{ k: 'h', level: 3, runs: ['Notes about ' + rep.name(p)] }, ...rep.noteBlocks(p.notes, p.id)] : []));
       } else {
         rows.push([{ th: true, span: 3, cls: 'who', runs: [t.spouseLabel({ sex }) + ': unknown'] }]);
       }
@@ -69,7 +69,7 @@
         }) });
     } else blocks.push({ k: 'p', cls: 'muted', runs: ['No children recorded.'] });
 
-    if (o.notes && f.notes.length) blocks.push({ k: 'h', level: 3, runs: ['Notes about this family'] }, ...rep.noteBlocks(f.notes));
+    if (o.notes && f.notes.length) blocks.push({ k: 'h', level: 3, runs: ['Notes about this family'] }, ...rep.noteBlocks(f.notes, f.id));
     blocks.push(...extra, ...rep.sourceList());
     return { title: 'Family Group Sheet', subtitle: t.ownerName(f.id, (id) => rep.nameYears(t.person(id))), name: 'Family group sheet - ' + t.ownerName(f.id, (id) => rep.name(t.person(id))), blocks, info: plural(kids.length, 'child', 'children') };
   }
@@ -187,13 +187,13 @@
     if (bars) blocks.push(bars);
     if (rows.length) {
       blocks.push({ k: 'table', cls: 'grid', cols: [5, 2, 8, 8], head: ['Date', 'Age', 'Event', 'Place'].map(x => ({ runs: [x], th: true })),
-        rows: rows.map(x => [[rep.date(x.e)], [ageAt(x)], { paras: [[x.own ? bold(x.what) : x.what, ...rep.cite(x.own ? x.e.citations || [] : [])], ...(x.more ? [[x.more]] : []), ...(o.notes && x.own && x.e.note ? [rep.noteRuns(x.e.note, '\n').map(r => ({ t: r.t || r, i: true, b: r.b }))] : [])] }, [x.e.place || '']]) });
+        rows: rows.map(x => [[rep.date(x.e)], [ageAt(x)], { paras: [[x.own ? bold(x.what) : x.what, ...rep.cite(x.own ? x.e.citations || [] : [])], ...(x.more ? [[x.more]] : []), ...(o.notes && x.own && x.e.note ? [rep.noteRuns(x.e.note, '\n', pid).map(r => ({ t: r.t || r, i: true, b: r.b }))] : [])] }, [x.e.place || '']]) });
     } else blocks.push({ k: 'p', cls: 'muted', runs: ['No events recorded.'] });
     blocks.push(...rep.sourceList());
     const notes = o.notes, cited = rep.notes.length > 0;
     return { title: 'Timeline of ' + rep.name(p), subtitle: t.lifespan(p), blocks, info: plural(rows.length, 'event'),
       sheets: [{ name: 'Timeline', cols: [['Date', 20], ['Age', 8], ['Event', 44], ['Details', 30], ['Place', 40], ...(notes ? [['Notes', 50]] : []), ...(cited ? [['Sources', 12]] : [])].map(([title, width]) => ({ title, width })),
-        rows: rows.map(x => [rep.date(x.e), ageAt(x), x.what, x.more, x.e.place || '', ...(notes ? [x.own && x.e.note ? plain(rep.noteRuns(x.e.note, '\n')) : ''] : []), ...(cited ? [x.own ? sourceNos(rep.cite(x.e.citations || [])) : ''] : [])]) }, ...sourceSheet(rep)] };
+        rows: rows.map(x => [rep.date(x.e), ageAt(x), x.what, x.more, x.e.place || '', ...(notes ? [x.own && x.e.note ? plain(rep.noteRuns(x.e.note, '\n', pid)) : ''] : []), ...(cited ? [x.own ? sourceNos(rep.cite(x.e.citations || [])) : ''] : [])]) }, ...sourceSheet(rep)] };
   }
 
   // ---------- calendar ----------

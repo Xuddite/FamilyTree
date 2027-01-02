@@ -604,7 +604,7 @@ test('editing a source never takes the address off a repository that others use'
   assert.notStrictEqual(t.source(a).repo, t.source(b).repo);
 });
 
-test('a note whose words are corrected keeps its language and sources, and others that say the same keep their look', () => {
+test('a note whose words are corrected keeps its language and sources, and others that say the same keep theirs', () => {
   const file = ['0 HEAD', '1 GEDC', '2 VERS 7.0', ...['I1', 'I2'].flatMap(id => ['0 @' + id + '@ INDI', '1 NAME Ann /Example/', '1 NOTE Born at hom', '2 LANG fr', '2 TRAN Old words', '3 LANG de', '2 SOUR @S1@', '3 PAGE 12']), '0 @S1@ SOUR', '1 TITL Book', '0 TRLR'].join('\n');
   const t = new Tree(readTreeFile(file).data), out = () => exportGedcom7(t).replace(/\r\n/g, '\n');
   const type = (id, now, html, was) => t.updatePerson(id, { notes: [now], noteFormats: { [now]: { html, was } } });
@@ -614,16 +614,18 @@ test('a note whose words are corrected keeps its language and sources, and other
   type('I2', 'Born at home', '<p>Born at <b>home</b></p>', 'Born at hom');
   assert.ok(out().includes('2 LANG fr\n2 SOUR @S1@\n3 PAGE 12\n2 TRAN <p>Born at <b>home</b></p>\n3 MIME text/html\n') && !/LANG fr\n2 LANG|PAGE 12\n2 SOUR/.test(out()), 'each once');
 
-  // The same words typed as a new note, or in place of others, leave the formatting alone; taking it off in that note doesn't
-  const c = t.addPerson({ notes: ['Born at home'], noteFormats: { 'Born at home': { html: '', was: '' } } });
-  assert.ok(t.noteLines('Born at home'));
+  // The same words typed for someone else are a note of their own: with no formatting, language or source, and changing it leaves the others alone
+  const c = t.addPerson({ notes: ['Born at home'], noteFormats: { 'Born at home': { html: '', was: '' } } }), theirs = () => out().split('\n0 ').find(x => x.startsWith('@' + c + '@')) + '\n';
+  const looks = () => ['I1', 'I2', c].map(id => !!t.noteLines('Born at home', id));
+  assert.deepStrictEqual(looks(), [false, true, false]);
   type(c, 'Born at home', '', 'Something else');
-  assert.ok(t.noteLines('Born at home'));
-  type(c, 'Born at home', '', 'Born at home');
+  assert.deepStrictEqual(looks(), [false, true, false]);
+  assert.ok(/1 NOTE Born at home\n(?!2)/.test(theirs()), theirs());
+  type('I2', 'Born at home', '', 'Born at home');
   assert.strictEqual(t.noteLines('Born at home'), null);
-  assert.ok(out().includes('1 NOTE Born at home\n2 LANG fr\n2 SOUR @S1@\n3 PAGE 12\n'));
+  assert.strictEqual(out().split('1 NOTE Born at home\n2 LANG fr\n2 SOUR @S1@\n3 PAGE 12\n').length, 3, 'two of them have it');
   // Several notes that were in one box
-  type(c, 'Both', '', ['Born at home', 'Other']);
+  type('I1', 'Both', '', ['Born at home', 'Other']);
   assert.ok(out().includes('1 NOTE Both\n2 LANG fr\n2 SOUR @S1@\n3 PAGE 12\n'));
 });
 
