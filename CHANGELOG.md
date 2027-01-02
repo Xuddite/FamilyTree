@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.0 (2027-01-02)
 
 ### Wording
 - Buttons, menus, messages, tooltips and reports are shorter and use standard terms. Each feature has the same name everywhere.
