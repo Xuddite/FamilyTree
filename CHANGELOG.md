@@ -22,12 +22,17 @@
 - Exports that hide living people no longer contain the full folder names of photos on your computer, or who the primary individual is.
 - Exports and reports leave out people and details marked Private unless you choose to include them.
 - The Export window starts with People and Living people, and says how many people are marked private.
+- With living people hidden, the Export window says that notes and captions of other people may still mention them.
+- Before files from outside the folder of your tree are included in an export, they are listed and you are asked.
 
 ### Opening and exporting files
 - Fixed: a file that was cut short opened without a warning.
 - Fixed: spaces after the links in a file removed people's connections to their families.
 - Much more is kept from GEDCOM 5.5.1 files: details on names, family links, events, shared notes and photos. Anything that can't be kept is listed.
 - Fixed: photo records that aren't attached to anyone were deleted.
+- Fixed: accented letters were wrong in older GEDCOM files from Macintosh and MS-DOS programs.
+- Fixed: a GEDCOM file that starts with a blank line couldn't be opened.
+- Opening a file that has been moved or deleted, or is on a drive that isn't connected, now shows a clear message.
 - Fixed: a death that a file says didn't happen was shown as a death.
 - A damaged or harmful file can no longer stop the program from starting. If the program stops working, a message offers to restart it.
 
@@ -53,6 +58,9 @@
 - The names sidebar shows at least ten people on a laptop. On this day and Life summary close when there is no room, and can be opened again.
 - Messages stay longer, have an X, and no longer cover each other.
 - New: Help > Keyboard shortcuts (`F1`).
+- After saving someone, the keyboard returns to the button that opened the form.
+- Name List has a "#" button for people with no surname, or one that doesn't start with A to Z. The column "Birth/Mar/Death label" is now "Birth/Mar/Death event".
+- The Reports menu is turned off while a tree is empty.
 - Name List starts with the birth and death dates and places as columns. Fixed: ID numbers were sorted as text, and couples without a marriage date were mixed with unmarried people.
 - Fixed: text starting with =, +, - or @ could become a formula when the exported name list was opened in a spreadsheet.
 - Right-click menus for people are shorter. The views are under "Show in".
@@ -61,7 +69,8 @@
 - Fixed: Descendants, its report and its charts could leave out people when relatives of different generations married.
 - Fixed: some in-laws were named by a distant relationship instead of the closest one.
 - Screen readers now say the names of the boxes in the edit windows, and read messages aloud.
-- The Timeline no longer warns about dates that can be right, or about adopted children.
+- The Timeline no longer warns about dates that can be right, or about adopted children. Fixed: it showed a year 0.
+- Find problems now reports dates in the future.
 - Fixed: in Places, the map didn't move to the position you typed or chose.
 - The Individual page uses one column when there is little room. Before, events were hidden behind the boxes on the right, and place names were broken in the middle of a word.
 

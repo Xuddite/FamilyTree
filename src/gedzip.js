@@ -46,7 +46,8 @@ function freeName(name, taken) {
 }
 
 /** What goes with a tree. base: the tree's own file, or null if it isn't saved yet.
- * Returns { text: the tree with its FILE lines as they have to be in the zip file, files: [{ from, name, size, time }], bytes, missing: [path] } */
+ * Returns { text: the tree with its FILE lines as they have to be in the zip file, files: [{ from, name, size, time }], bytes, missing: [path],
+ * outside: [path], those that aren't in the folder of the tree: a tree from someone else could point at any file on this computer } */
 function plan(text, base) {
   const files = new Map(), missing = new Set(), taken = new Set([TREE]);
   const out = changeFiles(text, (fp) => {
@@ -64,8 +65,9 @@ function plan(text, base) {
     }
     return encode(files.get(key).name);
   });
-  const list = [...files.values()];
-  return { text: out, files: list, bytes: list.reduce((n, f) => n + f.size, 0), missing: [...missing] };
+  const list = [...files.values()], home = base && path.dirname(path.resolve(base));
+  const within = (file) => { const way = home && path.relative(home, path.resolve(file)); return !!way && !path.isAbsolute(way) && !/^\.\.(?:[\\/]|$)/.test(way); };
+  return { text: out, files: list, bytes: list.reduce((n, f) => n + f.size, 0), missing: [...missing], outside: list.map(f => f.from).filter(f => !within(f)) };
 }
 
 // ---------- writing ----------

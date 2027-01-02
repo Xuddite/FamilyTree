@@ -145,7 +145,7 @@
     const names = Math.min(58, width * 0.32), heads = rows.filter((r, i) => r.group && r.group !== (rows[i - 1] || {}).group).length;
     const rh = Math.min(5.4, (tall - 12) / (rows.length + heads)), x = (y) => names + (y - lo) / (hi - lo) * (width - names - 4), shapes = [];
     const h = 6 + rh * (rows.length + heads) + 2;
-    for (let y = lo; y <= hi; y += step) shapes.push({ k: 'line', x1: x(y), y1: 5, x2: x(y), y2: h - 1, stroke: '#d5d5d5', sw: 0.2 }, { k: 'text', x: x(y), y: 3.6, size: 2.7, text: Dates.yearText(y), anchor: 'middle', fill: '#555' });
+    for (let y = lo; y <= hi; y += step) shapes.push({ k: 'line', x1: x(y), y1: 5, x2: x(y), y2: h - 1, stroke: '#d5d5d5', sw: 0.2 }, { k: 'text', x: x(y), y: 3.6, size: 2.7, text: Dates.yearText(y || 1), anchor: 'middle', fill: '#555' });
     let at = 6, group = '';
     for (const r of rows) {
       if (r.group && r.group !== group) { shapes.push({ k: 'text', x: 0, y: at + rh * 0.75, size: rh * 0.5, text: r.group, fill: '#555', bold: true }); at += rh; group = r.group; }

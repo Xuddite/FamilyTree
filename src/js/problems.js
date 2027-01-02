@@ -25,6 +25,7 @@
     { key: 'checkDeathAge', label: 'Age at death', limits: ['deathAge', 'or over'] },
     { key: 'checkBurial', label: 'Buried too long after death', limits: ['more than', 'burialDays', 'days'] },
     { key: 'checkShortYear', label: 'Year with one or two digits' },
+    { key: 'checkFuture', label: 'Date in the future' },
     { key: 'checkSex', label: 'No sex entered' },
     { key: 'checkGiven', label: 'Missing given name' },
     { key: 'checkSurname', label: 'Missing surname' },
@@ -50,7 +51,7 @@
 
   /** Looks for problems in a tree, as it is now. options: the settings, by the names in settings.js. */
   function finder(t, options) {
-    const lives = new Map();
+    const lives = new Map(), today = Dates.possible(Dates.today())[1];
     const dated = (events) => events.filter(M.happened).map(e => ({ e, days: Dates.possible(e.date) })).filter(x => x.days);
     /** When someone was born and died, as { e, days }, or null if there is nothing to go by */
     function life(p) {
@@ -110,9 +111,14 @@
         if (a[0] >= options.deathAge) add('checkDeathAge', '', `Age at death is ${ageText(a)}`);
       }
 
+      // ---- later than today, whatever day it is
+      const later = (evs, whose, about, fam) => { for (const x of evs) if (x.days[0] > today) add('checkFuture', whose + x.e.type + ' ' + x.e.date, `${say(x.e)} is in the future`, about, fam); };
+      later(events, '');
+
       // ---- a year like 85, typed in a version that didn't ask which was meant
       for (const e of p.events) if (Dates.shortYear(e.date)) add('checkShortYear', e.type + ' ' + e.date, `${say(e)} is in the first century. Is the year missing its first two digits?`);
-      for (const { sf } of families) if (id === (t.person(sf.family.husband) ? sf.family.husband : sf.family.wife)) {
+      for (const { sf, events: evs } of families) if (id === (t.person(sf.family.husband) ? sf.family.husband : sf.family.wife)) { // about the couple, so said once
+        later(evs, sf.family.uid + ' ', spouse(sf), sf.fam);
         for (const e of sf.family.events) if (Dates.shortYear(e.date)) add('checkShortYear', sf.family.uid + ' ' + e.type + ' ' + e.date, `${say(e)} is in the first century. Is the year missing its first two digits?`, spouse(sf), sf.fam);
       }
 

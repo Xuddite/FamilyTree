@@ -6,14 +6,20 @@
   const Dates = FT.Dates;
 
   /** Make the edit form shown on this page. It stays open, and keeps its typing, until it's saved or discarded. */
-  function openForm(app, pid) {
+  function openForm(app, pid, sec) {
     const t = app.tree, form = FT.PersonEditor.buildForm(app, t.person(pid));
     const original = JSON.stringify(form.getFields());
-    const close = () => { app.removeForm(entry); app.render(); };
+    /** Back to the page, with the keyboard on the button that opened the form */
+    const back = () => {
+      app.render();
+      const button = app.el.main.querySelector(`[data-edit="${sec || ''}"]`);
+      if (button && document.activeElement === document.body) button.focus();
+    };
+    const close = () => { app.removeForm(entry); back(); };
     const entry = {
       inline: true, pid, what: nameText(t, pid),
       changed: () => JSON.stringify(form.getFields()) !== original,
-      save: () => { if (FT.unansweredDate(form.el)) return; app.removeForm(entry); if (entry.changed()) t.updatePerson(pid, form.getFields()); app.render(); },
+      save: () => { if (FT.unansweredDate(form.el)) return; app.removeForm(entry); if (entry.changed()) t.updatePerson(pid, form.getFields()); back(); },
       discard: close,
       focus: (sec) => {
         const s = sec && form.el.querySelector('[data-sec="' + sec + '"]');
@@ -37,8 +43,8 @@
     const inline = app.inlineForm(), editing = !!inline && inline.pid === pid;
     // Every panel with editable details has the same small Edit button; it opens the
     // edit form at that panel's section (the big Edit at the top opens it from the start).
-    const startEdit = (sec) => { openForm(app, pid); app.render(); app.inlineForm().focus(sec); };
-    const editBtn = (sec, label) => h('button.btn.small', { onclick: () => startEdit(sec) }, label || 'Edit');
+    const startEdit = (sec) => { openForm(app, pid, sec); app.render(); app.inlineForm().focus(sec); };
+    const editBtn = (sec, label) => h('button.btn.small', { 'data-edit': sec, onclick: () => startEdit(sec) }, label || 'Edit');
 
     // Notes that only say where something was found are better as a source
     const noteToSource = (from) => h('button.src-mark.none', { title: 'Move this note to a source', onclick: () => FT.Sources.moveNote(app, pid, from) }, 'move to source');
@@ -57,7 +63,7 @@
         relLine(app, pid),
         FT.Alerts.of(t, pid).map(x => h('div.rel-line.alert-line', '⚠\uFE0E ' + x.text))),
       h('div.tools', { style: { marginLeft: 'auto' } },
-        editing ? null : h('button.btn.primary', { onclick: () => startEdit(null) }, 'Edit'),
+        editing ? null : h('button.btn.primary', { 'data-edit': '', onclick: () => startEdit(null) }, 'Edit'),
         h('button.btn', { title: 'More actions', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); FT.UI.personMenu(app, pid, r.left, r.bottom + 4); } }, '⋯'))));
 
     if (editing) {

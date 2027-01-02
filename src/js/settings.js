@@ -46,6 +46,7 @@
     checkDeathAge: { std: true, values: YES_NO },
     deathAge: { std: 100, values: [], min: 1, max: 150 },
     checkShortYear: { std: true, values: YES_NO },
+    checkFuture: { std: true, values: YES_NO },
     checkBurial: { std: true, values: YES_NO },
     burialDays: { std: 30, values: [], min: 0, max: 3650 },
     checkSex: { std: true, values: YES_NO },

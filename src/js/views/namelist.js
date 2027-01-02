@@ -56,6 +56,12 @@
   const hasSources = (o) => [o, ...(o.names || []), ...(o.events || [])].some(x => x.citations && x.citations.length) || rawLines(o).some(l => /^\d+ SOUR\b/.test(l));
   const namesOfType = (p, type, say) => p.names.filter(n => n.type === type).map(say.full).filter(Boolean).join('; ');
   // Birth, else christening, else marriage, else death, else burial
+  /** The letter someone is under: that of their surname, or "#" if they have none or it starts with something else */
+  function letterOf(t, p) {
+    const c = fold(t.primaryName(p).surname).charAt(0).toUpperCase();
+    return /^[A-Z]$/.test(c) ? c : '#';
+  }
+
   function bmd(t, p) {
     const b = firstOf(t, p, ['BIRT', 'CHR']);
     if (b) return b;
@@ -115,7 +121,7 @@
     name: C('General', 'Name', 'name'),
     id: C('General', 'ID', 'id', (t, p) => p.id),
     sex: C('General', 'Sex', 'text', (t, p) => p.sex === 'U' ? '' : p.sex),
-    bmdLabel: C('General', 'Birth/Mar/Death label', 'text', (t, p) => { const e = bmd(t, p); return e ? FT.eventLabel(e) : ''; }),
+    bmdLabel: C('General', 'Birth/Mar/Death event', 'text', (t, p) => { const e = bmd(t, p); return e ? FT.eventLabel(e) : ''; }),
     bmdDate: C('General', 'Birth/Mar/Death date', 'date', (t, p) => (bmd(t, p) || {}).date),
     bmdPlace: C('General', 'Birth/Mar/Death place', 'text', (t, p) => (bmd(t, p) || {}).place),
     kids: C('General', 'Children', 'num', (t, p) => t.allChildren(p.id).length || ''),
@@ -227,7 +233,7 @@
     return (p) => {
       if (f.sex && p.sex !== f.sex) return false;
       if (adv && !adv.test(p)) return false;
-      if (f.letter && fold(t.primaryName(p).surname).charAt(0).toUpperCase() !== f.letter) return false;
+      if (f.letter && letterOf(t, p) !== f.letter) return false;
       if (words.length) {
         if (sx) {
           const codes = p.names.flatMap(n => [n.surname, ...(n.given || '').split(/\s+/)]).map(soundex);
@@ -306,7 +312,7 @@
     });
 
     // ---- header and filters
-    const letters = new Set(rows.map(r => fold(t.primaryName(r.p).surname).charAt(0).toUpperCase()).filter(Boolean));
+    const letters = new Set(rows.map(r => letterOf(t, r.p)));
     const textIn = h('input', { type: 'text', placeholder: 'Name contains…', value: f.text, style: { width: '200px' } });
     textIn.addEventListener('input', debounce(() => { f.text = textIn.value; save(); restoreFocus(el, 'nl-text'); }, 250));
     textIn.dataset.focusKey = 'nl-text';
@@ -327,7 +333,8 @@
 
     el.appendChild(h('div.letters',
       h('button' + (f.letter ? '' : '.on'), { onclick: () => { f.letter = ''; save(); } }, 'All'),
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(L => h('button' + (f.letter === L ? '.on' : ''), {
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('').map(L => h('button' + (f.letter === L ? '.on' : ''), {
+        title: L === '#' ? 'No surname, or one that doesn\'t start with A–Z' : null,
         disabled: !letters.has(L), onclick: () => { f.letter = f.letter === L ? '' : L; save(); },
       }, L))));
 

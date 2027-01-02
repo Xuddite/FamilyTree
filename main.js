@@ -265,8 +265,9 @@ function changedElsewhere(file) {
   try { return !!was && printOf(fs.readFileSync(file)) !== was; } catch (e) { return false; } // it's gone, or can't be read: saving says so
 }
 
+const notFound = (file) => ({ error: `File not found: ${file}. It may have been moved, or be on a drive that isn't connected.` });
 function readTree(file) {
-  if (file && BUNDLE_EXT.test(file)) return fs.existsSync(file) ? { bundle: file } : { error: 'File not found: ' + file }; // the window asks for it to be unpacked
+  if (file && BUNDLE_EXT.test(file)) return fs.existsSync(file) ? { bundle: file } : notFound(file); // the window asks for it to be unpacked
   if (!file || !TREE_EXT.test(file)) return { error: 'Not a family tree file: ' + file };
   try {
     // One that is open already has the name it was opened by, so the window finds it
@@ -276,7 +277,7 @@ function readTree(file) {
     if (!isOpen(file)) prints.set(fileKey(file), printOf(data));
     return { path: file, text, note }; // (it is remembered once the window could open it: see 'opened')
   } catch (e) {
-    return { error: 'Could not open ' + file + ': ' + e.message };
+    return e.code === 'ENOENT' ? notFound(file) : { error: 'Could not open ' + file + ': ' + e.message };
   }
 }
 
@@ -451,7 +452,7 @@ async function doWork(total, fn, says) {
     throw e;
   } finally { work = null; if (mine.then) mine.then(); }
 }
-ipcMain.handle('bundleInfo', (e, text) => { const p = Gedzip.plan(text, photosBeside()); return { count: p.files.length, bytes: p.bytes, missing: p.missing.length }; });
+ipcMain.handle('bundleInfo', (e, text) => { const p = Gedzip.plan(text, photosBeside()); return { count: p.files.length, bytes: p.bytes, missing: p.missing.length, outside: p.outside }; });
 ipcMain.handle('saveBundle', async (e, name, text, kind, withFiles) => {
   checkTree(text);
   const isBackup = kind === 'backup', title = isBackup ? 'Back up tree' : 'Export', stem = path.basename(String(name)) + (isBackup ? ' backup ' + stamp() : ''); // (with another name than the automatic ones, or it would be deleted like one)
@@ -496,7 +497,7 @@ ipcMain.handle('restoreBundle', async (e, given) => {
   }
   if (!TREE_EXT.test(file)) throw new Error('Not a backup of a family tree: ' + file);
   const { text } = decodeText(fs.readFileSync(file));
-  if (!/^\uFEFF?0 HEAD\b/.test(text)) throw new Error('This is not a GEDCOM file.');
+  if (!/^\uFEFF?\s*0 HEAD\b/.test(text)) throw new Error('This is not a GEDCOM file.');
   // A copy of the tree alone. Beside the tree it was made from, it finds the photos
   const from = path.dirname(file), beside = path.basename(from) === BACKUP_FOLDER ? path.dirname(from) : await startIn('trees', defaultDir());
   for (;;) {
@@ -654,6 +655,11 @@ ipcMain.on('closeNow', () => { allowClose = true; clearDecided(); if (win) win.c
 // ---------- menus ----------
 function send(cmd, arg) { if (win) win.webContents.send('menu', cmd, arg); }
 
+let hasPeople = false; // in the tree that is shown. Without any, there is nothing to report on
+ipcMain.on('setHasPeople', (e, has) => {
+  hasPeople = !!has;
+  for (const i of Menu.getApplicationMenu().items.find(x => x.label === '&Reports').submenu.items) i.enabled = hasPeople;
+});
 function buildMenu() {
   const recent = (settings.recent || []).filter(f => fs.existsSync(f));
   const template = [
@@ -727,9 +733,9 @@ function buildMenu() {
       ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }, { role: 'reload' }]),
     ] },
     { label: '&Reports', submenu: [
-      ...[['family', 'Family group sheet…'], ['pedigree', 'Pedigree chart…'], ['descendants', 'Descendant list…'], ['narrative', 'Narrative report…'], ['timeline', 'Timeline…'], ['calendar', 'Calendar…']].map(([kind, label]) => ({ label, click: () => send('report', { kind }) })),
+      ...[['family', 'Family group sheet…'], ['pedigree', 'Pedigree chart…'], ['descendants', 'Descendant list…'], ['narrative', 'Narrative report…'], ['timeline', 'Timeline…'], ['calendar', 'Calendar…']].map(([kind, label]) => ({ label, enabled: hasPeople, click: () => send('report', { kind }) })),
       { type: 'separator' },
-      { label: 'Box, fan and wall charts…', click: () => send('report', { kind: 'wall' }) },
+      { label: 'Box, fan and wall charts…', enabled: hasPeople, click: () => send('report', { kind: 'wall' }) },
     ] },
     { label: '&Tools', submenu: [
       { label: 'Search tree…', accelerator: 'CmdOrCtrl+Shift+F', click: () => send('findEverywhere') },

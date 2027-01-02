@@ -94,7 +94,8 @@
     } });
     // axis and grid
     const step = (y1 - y0) > 200 ? 25 : 10;
-    for (let yr = y0; yr <= y1; yr += step) {
+    for (let at = y0; at <= y1; at += step) {
+      const yr = at || 1; // 1 BCE is followed by the year 1
       s.appendChild(svg('line', { class: 'gridline', x1: X(yr), x2: X(yr), y1: TOP - 8, y2: H }));
       s.appendChild(svg('text', { class: 'axis', x: X(yr), y: 16, 'text-anchor': 'middle' }, Dates.yearText(yr)));
     }

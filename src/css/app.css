@@ -258,7 +258,7 @@ table.facts td .place { color: var(--muted); }
 @media (max-width: 700px) { .fam-facts { grid-template-columns: minmax(0, 1fr); gap: 0; } } /* no room for two side by side */
 .card .card-tools { margin-top: 6px; display: flex; gap: 6px; }
 .card-photo ~ .name, .card-photo ~ .fam-facts { margin-right: 66px; }
-.fam-top { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); align-items: center; margin-top: 16px; }
+.fam-top { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); align-items: center; margin-top: 12px; }
 .fam-box {
   display: flex; align-items: center; flex-wrap: wrap; align-content: center; gap: 0 10px; width: 100%; min-height: 42px; line-height: 1.25; padding: 2px 12px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--unk);
   border-radius: 7px; cursor: pointer; white-space: nowrap; min-width: 0; user-select: none;
@@ -288,10 +288,12 @@ table.facts td .place { color: var(--muted); }
 .fam-added { cursor: pointer; padding: 2px 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel); }
 .fam-added.sel { background: var(--sel); border-color: var(--sel-line); }
 .fam-added.sel .muted { color: inherit; }
-.fam-spouses, .fam-kids { margin-top: 14px; }
+.fam-spouses, .fam-kids { margin-top: 10px; }
 .fam-spouses .view-head, .fam-kids .view-head { margin-bottom: 6px; }
 .view-head h2 { font-size: 1.12em; margin: 0; font-weight: 600; }
 .fam-none { padding: 4px 2px; }
+.exp-outside { margin: 0; padding: 8px 10px; list-style: none; max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; user-select: text; }
+.exp-outside li + li { margin-top: 4px; }
 .fam-spouses .div { color: var(--warn); }
 .fam-spouses tr[data-pid], .fam-kids tr[data-pid] { cursor: pointer; user-select: none; }
 .fam-spouses tr[data-pid]:focus-visible, .fam-kids tr[data-pid]:focus-visible { outline-offset: -2px; }

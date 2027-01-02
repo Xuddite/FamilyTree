@@ -200,3 +200,15 @@ test('settings: only values that are allowed are used', () => {
   assert.ok(Settings.valid('burialDays', 45) && [-1, 1.5, '30', 9999].every(x => !Settings.valid('burialDays', x)));
   assert.ok(Settings.valid('textSize', 120) && !Settings.valid('textSize', 120.5) && !Settings.valid('toString', true));
 });
+
+test('accented names in Macintosh and MS-DOS files', () => {
+  const file = (char, name) => Buffer.concat([Buffer.from(`0 HEAD\r\n1 CHAR ${char}\r\n0 @I1@ INDI\r\n1 NAME `), Buffer.from(name), Buffer.from('\r\n0 TRLR\r\n')]);
+  const mac = [0x4A, 0x6F, 0x73, 0x8E, 0x20, 0x2F, 0x4D, 0x9F, 0x6C, 0x6C, 0x65, 0x72, 0x2F], dos = [0x4A, 0x6F, 0x73, 0x82, 0x20, 0x2F, 0x4D, 0x81, 0x6C, 0x6C, 0x65, 0x72, 0x2F], ansi = [0x4A, 0x6F, 0x73, 0xE9, 0x20, 0x2F, 0x4D, 0xFC, 0x6C, 0x6C, 0x65, 0x72, 0x2F];
+  for (const [char, bytes] of [['MACINTOSH', mac], ['IBMPC', dos], ['IBM DOS', dos], ['CP437', dos], ['IBM WINDOWS', ansi], ['ANSI', ansi]]) assert.deepStrictEqual(nameIn(file(char, bytes)), ['José Müller', true], char);
+});
+
+test('blank lines before the first line of a file', () => {
+  const text = '\r\n \r\n' + ged('UTF-8', 'Zoë /Müller/');
+  for (const buf of [Buffer.from(text), Buffer.from('\uFEFF' + text), Buffer.from(text, 'utf16le'), Buffer.from('\uFEFF' + text, 'utf16le'), Buffer.from(text, 'utf16le').swap16()]) assert.deepStrictEqual(nameIn(buf), ['Zoë Müller', false]);
+  assert.throws(() => readTreeFile('\n\nhello'), /not a GEDCOM file/);
+});

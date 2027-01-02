@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('ftNative', {
   saveReport: (name, kind, data, openIt) => ipcRenderer.invoke('saveReport', name, kind, data, openIt),
   printReport: (html, page) => ipcRenderer.invoke('printReport', html, page),
   setTitle: (t) => ipcRenderer.send('setTitle', t),
+  setHasPeople: (has) => ipcRenderer.send('setHasPeople', has),
   setTreePath: (p, origin) => ipcRenderer.send('setTreePath', p, origin),
   opened: (p) => ipcRenderer.send('opened', p),
   setOpenTrees: (list, active) => ipcRenderer.send('setOpenTrees', list, active),

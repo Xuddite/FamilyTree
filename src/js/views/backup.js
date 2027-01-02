@@ -66,8 +66,8 @@
       if (!app.loadFile(r)) return;
       if (!r.missing.length) { toast('Restored to ' + r.path); return; }
       const one = r.missing.length === 1;
-      FT.UI.confirm('Some files are missing', `The tree was restored to:\n${r.path}\n\n${r.alone ? `This backup has only the tree, without photos and files. ${one ? 'This file' : 'These files'} can't be found from the new folder:\n` : `${one ? 'This file isn\'t' : 'These files aren\'t'} in the backup, or can't be opened by FamilyTree:\n`}` +
-        r.missing.slice(0, 10).join('\n') + (r.missing.length > 10 ? `\nand ${r.missing.length - 10} more` : ''), 'OK');
+      FT.UI.notice('Some files are missing', `The tree was restored to:\n${r.path}\n\n${r.alone ? `This backup has only the tree, without photos and files. ${one ? 'This file' : 'These files'} can't be found from the new folder:\n` : `${one ? 'This file isn\'t' : 'These files aren\'t'} in the backup, or can't be opened by FamilyTree:\n`}` +
+        r.missing.slice(0, 10).join('\n') + (r.missing.length > 10 ? `\nand ${r.missing.length - 10} more` : ''));
     } catch (e) { console.error('Could not restore:', e); toast('Could not restore: ' + reason(e), true); }
   }
 
@@ -96,7 +96,7 @@
     const select = (id, list) => h('select.f', { id }, list.map(([v, l]) => h('option', { value: v }, l)));
     const version = select('exp-version', VERSIONS), who = select('exp-who', Sharing.PEOPLE.map(x => [x.key, x.label])), living = select('exp-living', LIVING);
     if (VERSIONS.some(x => x[0] === kept.version)) version.value = kept.version;
-    const versionHint = h('p.muted.exp-hint'), livingHint = h('p.muted.exp-hint'), person = h('div.rep-who'), count = h('p.muted.exp-hint', { role: 'status' });
+    const versionHint = h('p.muted.exp-hint'), livingHint = h('p.muted.exp-hint'), notesHint = h('p.muted.exp-hint'), person = h('div.rep-who'), count = h('p.muted.exp-hint', { role: 'status' });
     const parts = Object.fromEntries(Sharing.PARTS.map(x => [x.key, tick(x.label, !(kept.without || []).includes(x.key), { 'data-part': x.key })]));
     const priv = tick('Exclude everything marked private', true, { 'data-part': 'private', id: 'exp-private' }), marked = t.people().filter(p => p.private).length;
     const bundle = tick('Include copies of the files (.gdz)', !!kept.bundle, { 'data-part': 'bundle' }), bundleHint = h('p.muted.exp-hint.exp-under');
@@ -122,6 +122,9 @@
     const draw = () => {
       versionHint.textContent = VERSIONS.find(x => x[0] === version.value)[2];
       livingHint.textContent = LIVING.find(x => x[0] === living.value)[2] + (living.value === 'full' ? '' : WHO_LIVES);
+      const inWords = [parts.notes.box.checked && 'Notes', parts.media.box.checked && 'captions'].filter(Boolean).join(' and ');
+      notesHint.textContent = living.value === 'full' || !inWords ? '' : inWords[0].toUpperCase() + inWords.slice(1) + ' of other people may still mention someone living. Please check them before you share the file.';
+      notesHint.hidden = !notesHint.textContent;
       // The submitter is often the person making the export, so they are never in one that hides living people
       parts.submitter.box.disabled = living.value !== 'full';
       parts.submitter.box.checked = submitter && !parts.submitter.box.disabled;
@@ -145,7 +148,7 @@
     } }] });
     d.el.classList.add('exp-dialog');
     const row = (label, box, ...more) => [h('label.rep-label', { for: box.id }, label), h('div', box, more)];
-    d.body.append(h('div.exp-grid', row('People', who, person, count), row('Living people', living, livingHint),
+    d.body.append(h('div.exp-grid', row('People', who, person, count), row('Living people', living, livingHint, notesHint),
       h('div.rep-label', 'Private'), h('div', priv.row, h('p.muted.exp-hint.exp-under', marked ? (marked === 1 ? '1 person is' : marked.toLocaleString() + ' people are') + ' marked private.' : 'No one is marked private.')),
       row('GEDCOM version', version, versionHint), h('div.rep-label', 'Include'), h('div.exp-parts', { role: 'group', 'aria-label': 'Include' },
         parts.notes.row, parts.sources.row, parts.contact.row, parts.submitter.row, parts.media.row, bundle.row, bundleHint)));
@@ -158,6 +161,17 @@
     who.focus();
   }
 
+  /** Files that aren't with the tree may have nothing to do with it, so all of them are shown first. Resolves true to go on. */
+  function askOutside(list) {
+    return new Promise((resolve) => {
+      const one = list.length === 1, d = dialog({ title: 'Export', onClose: (r) => resolve(!!r), buttons: [{ label: 'Cancel' }, { label: 'Continue', primary: true, action: (close) => close(true) }] });
+      d.body.append(h('p', { style: { margin: '0 0 10px' } }, one ? '1 file isn\'t in the folder of this tree.' : list.length.toLocaleString() + ' files aren\'t in the folder of this tree.',
+        ` If you continue, ${one ? 'it' : 'they'} will be included in the export. Please check that you want to share ${one ? 'it' : 'them'}.`),
+        h('ul.exp-outside', { tabindex: '0', 'aria-label': 'Files' }, list.map(x => h('li', x))));
+      d.footer.querySelector('.btn').focus();
+    });
+  }
+
   async function write(app, o) {
     const stem = app.suggestedName().replace(/\.(ged|gedcom)$/i, '').replace(/ \(GEDCOM 7\)$/, '');
     try {
@@ -167,6 +181,10 @@
       const text = o.version === '7' ? FT.Gedcom7.exportGedcom7(src, { excludePrivate: o.excludePrivate })
         : FT.Gedcom.exportGedcom(src, { excludePrivate: o.excludePrivate, simplified: o.version === 'simple', filename: name,
           baseDir: !hide && /[\\/]/.test(app.path || app.origin || '') ? (app.path || app.origin).replace(/[\\/][^\\/]*$/, '') : '' });
+      if (o.bundle) {
+        const { outside } = await Storage.bundleInfo(text);
+        if (outside.length && !(await askOutside(outside))) return;
+      }
       const res = o.bundle ? await working('Exporting…', () => Storage.saveBundle(stem + ' (export)', text, 'export', true)) : await Storage.exportText(name, text, 'ged');
       if (res) toast('Exported ' + Storage.baseName(res.path));
     } catch (e) { console.error('Could not export:', e); toast('Could not export: ' + reason(e), true); }

@@ -304,6 +304,14 @@
     });
   }
 
+  /** Something to read, with only an OK button. Resolves when it is closed. */
+  function notice(title, message) {
+    return new Promise((resolve) => {
+      const d = dialog({ title, narrow: true, onClose: () => resolve(), buttons: [{ label: 'OK', primary: true }] });
+      d.body.appendChild(h('p', { style: { margin: '4px 0', whiteSpace: 'pre-wrap' } }, message));
+    });
+  }
+
   /** Three-way choice. Resolves the chosen key or null. choices: [{key,label,primary,danger,left}] */
   function choose(title, message, choices) {
     return new Promise((resolve) => {
@@ -440,5 +448,5 @@
     });
   }
 
-  FT.UI = { labelled, foundBy, clearError, nameText, listName, surnameText, otherName, ownerText, numberText, numberMark, h, act, oneLine, given, lineBox, typed, svg, clear, append, personLink, menu, closeMenu, personMenu, dialog, confirm, choose, toast, soundex, fold, byName, byLife, findPeople, pickPerson, SEX_MARK };
+  FT.UI = { labelled, foundBy, clearError, nameText, listName, surnameText, otherName, ownerText, numberText, numberMark, h, act, oneLine, given, lineBox, typed, svg, clear, append, personLink, menu, closeMenu, personMenu, dialog, confirm, notice, choose, toast, soundex, fold, byName, byLife, findPeople, pickPerson, SEX_MARK };
 })(window);

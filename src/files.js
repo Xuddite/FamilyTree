@@ -31,20 +31,27 @@ function anselText(latin1) {
     : letter(all))).normalize('NFC');
 }
 
+// The two others of that time: Macintosh, and MS-DOS (code page 850, which has the letters of 437 and those it lacks). From 0x80 on
+const MAC = 'ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»…\xA0ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\uF8FFÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ';
+const DOS = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\xAD±‗¾¶§÷¸°¨·¹³²■\xA0';
+const LETTERS = [[/^MAC/, MAC], [/^(IBM[ _-]?(PC|DOS)|MS-?DOS|(CP|IBM)[ _-]?(437|850))\b/, DOS]]; // ("IBM WINDOWS" is ANSI)
+
 /** The text of a GEDCOM file, whatever lettering it was written in.
  * Returns { text, note }: note is set when the letters had to be worked out, so accents are worth checking. */
 function decodeText(buf) {
   if (buf.length > 1 && buf[0] === 0xFF && buf[1] === 0xFE) return { text: buf.toString('utf16le'), note: '' };
   if (buf.length > 1 && buf[0] === 0xFE && buf[1] === 0xFF) return { text: Buffer.from(buf.subarray(0, buf.length & ~1)).swap16().toString('utf16le'), note: '' };
-  if (buf.length > 1 && buf[0] === 0x30 && buf[1] === 0) return { text: buf.toString('utf16le'), note: '' }; // "0" as UTF-16, unmarked
-  if (buf.length > 1 && buf[0] === 0 && buf[1] === 0x30) return { text: Buffer.from(buf.subarray(0, buf.length & ~1)).swap16().toString('utf16le'), note: '' };
+  const starts = (c) => c === 0x30 || c === 0x0D || c === 0x0A; // "0", or a blank line before it
+  if (buf.length > 1 && starts(buf[0]) && buf[1] === 0) return { text: buf.toString('utf16le'), note: '' }; // UTF-16, unmarked
+  if (buf.length > 1 && buf[0] === 0 && starts(buf[1])) return { text: Buffer.from(buf.subarray(0, buf.length & ~1)).swap16().toString('utf16le'), note: '' };
   if (isUtf8(buf)) return { text: buf.toString('utf8'), note: '' };
   const raw = buf.toString('latin1');
   const m = /[\r\n]1 CHAR +([^\r\n]+)/.exec(raw.slice(0, 20000));
   const says = m ? m[1].trim().toUpperCase() : '';
   if (says === 'ANSEL') return { text: anselText(raw), note: 'This file uses an older text encoding (ANSEL). Please check that accented names are correct.' };
   if (says && !/^(UTF-?8|UNICODE|ASCII)$/.test(says)) {
-    return { text: raw.replace(/[\x80-\x9F]/g, ansiChar), note: `This file uses an older text encoding (${says.slice(0, 20)}). Please check that accented names are correct.` };
+    const [, table] = LETTERS.find(([name]) => name.test(says)) || [];
+    return { text: table ? raw.replace(/[\x80-\xFF]/g, c => table[c.charCodeAt(0) - 0x80]) : raw.replace(/[\x80-\x9F]/g, ansiChar), note: `This file uses an older text encoding (${says.slice(0, 20)}). Please check that accented names are correct.` };
   }
   // Mostly UTF-8 with a few stray letters, or it doesn't say: keep what is good UTF-8 and read the rest as Windows letters
   const text = raw.replace(/[\xC2-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF4][\x80-\xBF]{3}|[\x80-\xFF]/g, (s) => {

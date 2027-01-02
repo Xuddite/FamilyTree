@@ -146,6 +146,7 @@
     onCloseRequest(cb) { if (native) native.onCloseRequest(cb); },
     closeNow() { if (native) native.closeNow(); },
     setTitle(t) { document.title = t; if (native) native.setTitle(t); },
+    setHasPeople(has) { if (native) native.setHasPeople(has); },
     setDirty(d) { if (native) native.setDirty(d); },
     async printToPDF(name) { if (native) return native.printToPDF(name); root.print(); return null; },
     printPage() { if (native) native.printPage(); else root.print(); },

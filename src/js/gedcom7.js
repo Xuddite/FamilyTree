@@ -920,7 +920,7 @@
   /** Open any family tree file: GEDCOM 7 (our own format) or an older GEDCOM (5.5.1, say).
    * Returns { data, report, kind: 'ged7' | 'gedcom' }. */
   function readTreeFile(text, opts) {
-    const t = text.replace(/^﻿/, '');
+    const t = text.replace(/^\uFEFF?\s*/, ''); // some files start with a blank line
     if (!/^0 HEAD\b/.test(t)) throw new Error('This is not a GEDCOM file.');
     const v = gedcomVersion(t);
     if (/^7\./.test(v)) return Object.assign(importGedcom7(t, opts), { kind: 'ged7' });

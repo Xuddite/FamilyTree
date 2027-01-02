@@ -2549,7 +2549,7 @@ module.exports = {
   async 'opening a file at the wrong moment, or one that isn\'t a tree'(t) {
     await ready(t);
     const other = small(t, 'other', ['Una /Sample/']), junk = path.join(t.dir, 'junk.ged');
-    fs.writeFileSync(junk, '\n0 HEAD\n1 GEDC\n2 VERS 7.0\n0 TRLR\n'); // (refused because of the empty line)
+    fs.writeFileSync(junk, 'Notes\n0 HEAD\n1 GEDC\n2 VERS 7.0\n0 TRLR\n'); // (refused because of its first line)
     await t.js(`FT.app.command('settings'); 0`);
     menu(t, 'openPath', other);
     await t.until(`document.querySelector('.toast')`);
@@ -4274,6 +4274,155 @@ module.exports = {
       for (const [f, c] of [[f1, bob], [f1, abe], [f2, dot], [f3, eli], [f4, fay]]) x.addChild(f, c); FT.app.viewState.descendants = { gens: 4 }; FT.app.go(ann, 'descendants'); ann }`);
     assert.ok(ann);
     assert.deepStrictEqual(await t.js(`[/Fay/.test(document.querySelector('.desc').textContent), document.querySelectorAll('.desc .warn').length, document.querySelector('.view-head h1 .muted').textContent]`), [true, 1, '6 people shown']);
+  },
+
+  async 'Family shows two children with larger text on a full screen'(t) {
+    await ready(t);
+    t.win.setContentSize(1920, 1009);
+    await t.js(`FT.Prefs.set('textSize', 125); FT.app.go('I1', 'family'); 0`);
+    await t.until(`Math.abs(innerWidth - 1920 / 1.25) < 3`);
+    await t.wait(200);
+    assert.ok(await t.js(`document.querySelectorAll('.fam-kids tr[data-pid]').length`) >= 2);
+    const [second, bottom] = await t.js(`[document.querySelectorAll('.fam-kids tr[data-pid]')[1].getBoundingClientRect().bottom, FT.app.el.main.getBoundingClientRect().bottom]`);
+    assert.ok(second <= bottom, `the second child ends at ${second}, and the view at ${bottom}`);
+  },
+
+  async 'a file that is gone is described in plain words'(t) {
+    await ready(t);
+    for (const name of ['Gone.ged', 'Gone.gdz']) {
+      const file = path.join(t.dir, 'nowhere', name);
+      await t.js(`FT.app.command('openPath', ${JSON.stringify(file)}); 0`);
+      await t.until(`document.querySelector('.toast')`);
+      assert.deepStrictEqual(await toasts(t), [`File not found: ${file}. It may have been moved, or be on a drive that isn't connected.`]);
+    }
+  },
+
+  async 'after saving, the keyboard is back on the button that opened the form'(t) {
+    await ready(t);
+    const at = () => t.js(`{ const x = document.activeElement; x === document.body ? 'nowhere' : x.dataset.pid || x.textContent }`), dialog = `document.querySelector('.overlay')`;
+    const save = async () => { await t.js(`document.querySelector('.overlay footer .primary').click(); 0`); await t.until(`!${dialog}`); await t.wait(50); };
+    const button = (box, words, n) => t.js(`{ const b = [...document.querySelectorAll('${box} button')].filter(x => x.textContent === '${words}')[${n || 0}]; b.focus(); b.click(); 0 }`);
+    // The details of a person, with a real key
+    await t.js(`FT.app.go('I1', 'family'); [...document.querySelectorAll('.fam-info button')].find(x => x.textContent === 'Edit…').focus(); 0`);
+    await press(t, 'Enter', '\r');
+    await t.until(dialog);
+    await t.type(GIVEN, 'Changed');
+    await save();
+    assert.deepStrictEqual([await t.js(given), await at()], ['Changed', 'Edit…']);
+    // A child in the list, with F2
+    const child = await t.js(`{ const r = document.querySelector('.fam-kids tr[data-pid]'); r.click(); r.focus(); r.dataset.pid }`);
+    await t.key('F2');
+    await t.until(dialog);
+    await t.type(GIVEN, 'Also');
+    await save();
+    assert.strictEqual(await at(), child);
+    // The second of two marriages
+    const twice = await t.js(`FT.app.tree.people().find(p => FT.app.tree.spouseFamilies(p.id).filter(x => x.spouse).length > 1).id`);
+    await t.js(`FT.app.go('${twice}', 'family'); 0`);
+    await button('.fam-spouses', 'Edit family…', 1);
+    await t.until(dialog);
+    await t.js(`{ const x = [...document.querySelectorAll('.overlay textarea, .overlay .note-area')].pop(); x.focus(); document.execCommand('insertText', false, 'A note'); 0 }`);
+    await save();
+    assert.ok(await t.js(`FT.app.tree.canUndo() && document.activeElement === [...document.querySelectorAll('.fam-spouses button')].filter(x => x.textContent === 'Edit family…')[1]`));
+    // The form on the Individual page: saved, and cancelled
+    for (const [words, sec] of [['Save changes', 'notes'], ['Cancel', 'notes'], ['Cancel', '']]) {
+      await t.js(`FT.app.go('I1', 'individual'); { const b = document.querySelector('[data-edit="${sec}"]') || [...document.querySelectorAll('.ind-head button')].find(x => x.textContent === 'Edit'); b.focus(); b.click(); } 0`);
+      if (words !== 'Cancel') await t.type(GIVEN, 'Once more');
+      await t.click(words);
+      await t.until(`!FT.app.inlineForm()`);
+      assert.strictEqual(await t.js(`document.activeElement.dataset.edit`), sec, words + ' ' + sec);
+    }
+    // On another page it doesn't go to a button that happens to look the same
+    await t.js(`FT.app.go('I1', 'family'); [...document.querySelectorAll('.fam-info button')].find(x => x.textContent === 'Edit…').focus(); FT.app.go('I2'); 0`);
+    assert.strictEqual(await at(), 'nowhere');
+  },
+
+  async 'Export says that notes can mention living people, and asks about files from other folders'(t) {
+    await ready(t);
+    const out = path.join(t.dir, 'out.gdz'), near = path.join(path.dirname(t.tree), 'media'), far = path.join(t.dir, 'elsewhere');
+    const says = () => t.js(`/of other people may still mention someone living/.test(document.querySelector('.exp-dialog').innerText)`);
+    const set = (sel, v) => t.js(`{ const x = document.querySelector('${sel}'); x.value = '${v}'; x.dispatchEvent(new Event('change')); 0 }`), part = (k) => t.js(`document.querySelector('[data-part="${k}"]').click(); 0`);
+    fs.mkdirSync(near, { recursive: true }); fs.mkdirSync(far);
+    fs.writeFileSync(path.join(near, 'near.txt'), 'x');
+    const files = Array.from({ length: 12 }, (x, i) => path.join(far, `private ${i + 1}.txt`));
+    for (const f of files) fs.writeFileSync(f, 'x');
+    await t.js(`for (const f of ${JSON.stringify(['media/near.txt', ...files.map(f => 'file:///' + encodeURI(f.replace(/\\/g, '/')))])}) FT.app.tree.addPhotos('I1', [{ file: f, title: '' }]); 0`);
+    const start = async () => { await t.js(`FT.app.command('exportGedcom'); 0`); await t.until(`document.querySelector('.exp-dialog')`); };
+    await start();
+    assert.strictEqual(await says(), true);
+    await part('notes'); await part('media');
+    assert.strictEqual(await says(), false, 'there are none');
+    await part('notes'); await part('media');
+    await set('#exp-living', 'full');
+    assert.strictEqual(await says(), false, 'nobody is hidden');
+    await part('bundle');
+    await t.click('Export…');
+    // All of them are listed, and nothing is written without a yes
+    await t.until(`document.querySelector('.exp-outside')`);
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.exp-outside li')].map(x => x.textContent)`), files);
+    assert.match(await t.js(`document.querySelector('.overlay .body p').textContent`), /^12 files aren't in the folder of this tree\. If you continue, they will be included/);
+    assert.strictEqual(await t.js(`document.activeElement.textContent`), 'Cancel');
+    await t.click('Cancel');
+    await t.wait(200);
+    assert.deepStrictEqual([t.asked.filter(a => a.kind === 'showSaveDialog').length, fs.existsSync(out)], [0, false]);
+    await start();
+    await set('#exp-living', 'full');
+    await t.click('Export…');
+    await t.until(`document.querySelector('.exp-outside')`);
+    t.answers.push({ response: 0 }, { filePath: out }); // (the test tree also has files that are missing)
+    await t.click('Continue');
+    await t.until(() => fs.existsSync(out));
+    // A backup is your own, so it only asks about files that are missing
+    await t.js(`FT.Backup.backup(FT.app); 0`);
+    await t.until(`document.querySelector('.overlay')`);
+    assert.strictEqual(await t.js(`!!document.querySelector('.exp-outside')`), false);
+  },
+
+  async 'Name List has a button for surnames that don\'t start with A to Z'(t) {
+    await ready(t);
+    await t.js(`FT.app.setView('namelist'); 0`); // makes its filters
+    await t.js(NL(['id', 'name']));
+    const bar = `[...document.querySelectorAll('button')].filter(x => /^[A-Z#]$/.test(x.textContent))`;
+    assert.strictEqual(await t.js(`${bar}.map(x => x.textContent).join('')`), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#');
+    const counts = await t.js(`{ const n = {}; for (const L of ${bar}.filter(x => !x.disabled).map(x => x.textContent)) { ${bar}.find(x => x.textContent === L).click(); n[L] = document.querySelectorAll('.nl-wrap tbody tr').length; } n }`);
+    const names = await t.js(`FT.app.tree.people().map(p => FT.app.tree.primaryName(p).surname)`);
+    assert.strictEqual(counts['#'], names.filter(s => !/^\p{Script=Latin}/u.test(s)).length);
+    assert.ok(counts['#'] > 2, 'the test tree has some');
+    assert.strictEqual(Object.values(counts).reduce((a, b) => a + b, 0), names.length, 'everyone is under one of them');
+  },
+
+  async 'reports can\'t be chosen while the tree is empty'(t) {
+    await ready(t);
+    const { Menu } = require('electron'), on = () => [...new Set(Menu.getApplicationMenu().items.find(i => i.label === '&Reports').submenu.items.filter(i => i.label).map(i => i.enabled))];
+    assert.deepStrictEqual(on(), [true]);
+    await open(t, small(t, 'none', []));
+    assert.deepStrictEqual([await t.js(`FT.app.tree.count`), on()], [0, [false]]);
+    await t.js(`FT.app.tree.addPerson({ sex: 'F', names: [{ type: 'birth', given: 'First', surname: 'Example' }] }); 0`);
+    assert.deepStrictEqual(on(), [true]);
+    await t.js(`FT.app.tree.undo(); 0`);
+    assert.deepStrictEqual(on(), [false]);
+    await t.js(`FT.app.command('previousTree'); 0`);
+    await t.until(`FT.app.tree.count > 0`);
+    assert.deepStrictEqual(on(), [true]);
+    menu(t, 'textSize', 100); // the menu is made again for this
+    await t.wait(100);
+    assert.deepStrictEqual(on(), [true]);
+  },
+
+  async 'About has one button'(t) {
+    await ready(t);
+    await t.js(`FT.app.command('about'); 0`);
+    await t.until(`document.querySelector('.overlay')`);
+    assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.overlay footer button')].map(x => x.textContent)`), ['OK']);
+    await t.click('OK');
+    await t.until(`!document.querySelector('.overlay')`);
+  },
+
+  async 'the Timeline has no year 0'(t) {
+    await ready(t);
+    await t.js(`{ const t = FT.app.tree, id = t.addPerson({ sex: 'M', names: [{ type: 'birth', given: 'Old', surname: 'Example' }], events: [{ type: 'BIRT', date: '30 BCE' }, { type: 'DEAT', date: '35' }] }); FT.app.go(id, 'timeline'); 0 }`);
+    const years = await t.js(`[...document.querySelectorAll('svg.tl text.axis')].map(x => x.textContent)`);
+    assert.deepStrictEqual(years.slice(years.indexOf('10 BCE'), years.indexOf('10 BCE') + 3), ['10 BCE', '1', '10']);
   },
 };
 

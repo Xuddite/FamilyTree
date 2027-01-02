@@ -61,13 +61,13 @@
       Trees.note();
       if (!this.tree) this.render();
       FT.PlaceMap.prepare();
-      if (problem) confirm('Your settings', problem, 'OK');
+      if (problem) FT.UI.notice('Your settings', problem);
     },
 
     /** The room for the view has changed: draw again the ones that are made to fit it. */
     relayout() {
       if (!this.tree || !['pedigree', 'timeline', 'namelist'].includes(this.view)) return;
-      if (!document.querySelector('.overlay')) { this.keepingFocus(() => this.render()); return; }
+      if (!document.querySelector('.overlay')) { this.render(); return; }
       if (this._relayoutLater) return;
       // Not under an open window: once the last one has closed
       this._relayoutLater = new MutationObserver(() => {
@@ -370,7 +370,7 @@
         Storage.opened(path);
         this.newName = null;
         const lost = [...r.report.lost, ...FT.Gedcom.linksText(r.report)].join('\n');
-        if (note || damaged || lost) FT.UI.confirm('Problems found in this file', [damaged, note, lost].filter(Boolean).join('\n\n'), 'OK');
+        if (note || damaged || lost) FT.UI.notice('Problems found in this file', [damaged, note, lost].filter(Boolean).join('\n\n'));
         return true;
       }
       tree.dirty = true;
@@ -381,12 +381,12 @@
       const rep = r.report;
       const skipped = Object.entries(rep.skipped).filter(([k]) => !k.endsWith('(kept)')).map(([k, v]) => `${v} ${k}`).join(', ');
       const what = `a GEDCOM ${rep.version} file${rep.source ? ' from ' + rep.source : ''}`;
-      FT.UI.confirm('File converted to GEDCOM 7',
+      FT.UI.notice('File converted to GEDCOM 7',
         `Opened ${what} with ${tree.count} ${tree.count === 1 ? 'person' : 'people'}.` +
         (skipped ? `\nNot imported: ${skipped}.` : '') +
         FT.Gedcom.linksText(rep).map(x => '\n' + x).join('') +
         (damaged ? '\n' + damaged : '') + (rep.lost && rep.lost.length ? '\n' + rep.lost.join('\n') : '') + (note ? '\n' + note : '') +
-        `\n\nSaving will create a new file, "${this.newName}". The original file won't be changed.`, 'OK');
+        `\n\nSaving will create a new file, "${this.newName}". The original file won't be changed.`);
       return true;
     },
 
@@ -765,7 +765,7 @@
           break;
         case 'printPage': Storage.printPage(); break;
         case 'shortcuts': shortcutsWindow(); break;
-        case 'about': FT.UI.confirm('About FamilyTree', 'FamilyTree ' + (await Storage.version()) + '\nA family tree editor that keeps your tree in a standard GEDCOM 7 (.ged) file, readable by other family tree programs.\nEverything stays on this computer.\n\nPlace names: GeoNames (geonames.org), CC BY 4.0. Map: Natural Earth.', 'OK'); break;
+        case 'about': FT.UI.notice('About FamilyTree', 'FamilyTree ' + (await Storage.version()) + '\nA family tree editor that keeps your tree in a standard GEDCOM 7 (.ged) file, readable by other family tree programs.\nEverything stays on this computer.\n\nPlace names: GeoNames (geonames.org), CC BY 4.0. Map: Natural Earth.'); break;
       }
     },
 
@@ -972,13 +972,16 @@
     },
 
     // ---------- drawing ----------
-    /** Do something that redraws the view, then put the keyboard back where it was. */
-    keepingFocus(fn) {
-      const was = document.activeElement, d = was && this.el.main.contains(was) ? was.dataset : null;
-      const find = !d ? null : d.focusKey ? '[data-focus-key="' + d.focusKey + '"]' : d.slot ? '[data-slot="' + d.slot + '"]' : was.matches('tr.sel') ? 'tr.sel' : null;
-      fn();
-      const now = find && this.el.main.querySelector(find);
-      if (now) now.focus({ preventScroll: true });
+    /** Where the keyboard is in the view, as a function that finds the same place once the view has been drawn again. */
+    keyboardAt() {
+      const main = this.el.main, was = document.activeElement;
+      if (!was || was === main || !main.contains(was)) return () => null;
+      const d = was.dataset, find = d.focusKey ? '[data-focus-key="' + d.focusKey + '"]' : d.slot ? '[data-slot="' + d.slot + '"]' : was.matches('tr.sel') ? 'tr.sel' : null;
+      if (find) return () => main.querySelector(find);
+      if (!was.matches('button, a')) return () => null;
+      // A button: the one with the same words, and if there are several, the one in the same place among them
+      const same = () => [...main.querySelectorAll(was.tagName)].filter(x => x.textContent === was.textContent && x.title === was.title), at = same().indexOf(was);
+      return () => same()[at] || null;
     },
 
     render() {
@@ -986,6 +989,7 @@
       const title = t ? (Trees.active ? Trees.name(Trees.active) : this.treeTitle()) : 'FamilyTree';
       clear(this.el.title).append(t && t.dirty ? h('span.dirty', { title: 'Unsaved changes' }, '● ') : '', title);
       Storage.setTitle((t && t.dirty ? '• ' : '') + title + ' — FamilyTree');
+      if (this._hasPeople !== !!(t && t.count)) Storage.setHasPeople(this._hasPeople = !!(t && t.count));
       this.el.back.disabled = this.stepTo(-1) < 0;
       this.el.fwd.disabled = this.stepTo(1) < 0;
       for (const b of [this.el.home, this.el.search, this.el.add, this.el.save]) b.disabled = !t;
@@ -1003,6 +1007,9 @@
       Trees.draw();
 
       const form = this.inlineForm(), focused = form && form.el.contains(document.activeElement) ? document.activeElement : null, scroll = this.el.main.scrollTop;
+      const shown = [Trees.active, this.view, this.current], again = !!this._shown && shown.every((x, i) => x === this._shown[i]);
+      const keyboard = again ? this.keyboardAt() : () => null; // the same page again, such as after saving someone
+      this._shown = shown;
       const main = clear(this.el.main);
       const showing = (...views) => !!t && !!this.current && views.includes(this.view);
       main.classList.toggle('fill', showing('namelist', 'sources')); // the list fills the window and scrolls by itself
@@ -1017,6 +1024,8 @@
       try { FT.Views[this.view].render(this, main); }
       catch (e) { console.error(e); main.appendChild(h('div.warnlist', 'This view could not be displayed: ' + e.message)); }
       if (form && form.el.isConnected) { main.scrollTop = scroll; if (focused) focused.focus({ preventScroll: true }); }
+      const at = document.activeElement === document.body && keyboard();
+      if (at) at.focus({ preventScroll: true });
     },
 
     renderStatus() {

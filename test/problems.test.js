@@ -105,3 +105,16 @@ test('missing names, and what an ignored problem is remembered by', () => {
   assert.strictEqual(all[0].key, 'checkGiven|' + t.person(id).uid);
   assert.deepStrictEqual(look(t).person('I99'), []);
 });
+
+test('dates in the future', () => {
+  const now = new Date(), year = now.getFullYear(), day = (n) => { const d = new Date(year, now.getMonth(), now.getDate() + n); return `${d.getDate()} ${Dates.MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
+  const of = (events) => { const x = family({ child: events }); return x.of(x.c).filter(([check]) => check === 'checkFuture').map(([, text]) => text); };
+  assert.deepStrictEqual(of({ BIRT: String(year + 60) }), [`Birth (${year + 60}) is in the future`]);
+  assert.strictEqual(of({ BIRT: '1950', RESI: day(1) }).length, 1);
+  // Only if no day it could be has come yet
+  for (const fine of [day(0), String(year), `ABT ${year + 2}`, `BEF ${year + 60}`, `BET 1950 AND ${year + 60}`]) assert.deepStrictEqual(of({ BIRT: fine }), [], fine);
+  // Of a marriage, it is said once
+  const x = family({ father: { BIRT: '1950' }, mother: { BIRT: '1950' }, wed: { MARR: String(year + 9) } });
+  assert.deepStrictEqual([x.f, x.m].map(id => x.of(id, { checkMarriageAge: false }).map(([, text]) => text)), [[`Marriage (${year + 9}) is in the future`], []]);
+  assert.deepStrictEqual(x.of(x.f, { checkMarriageAge: false, checkFuture: false }), []);
+});

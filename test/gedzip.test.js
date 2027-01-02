@@ -114,3 +114,11 @@ test('only the FILE lines of files are changed', () => {
   assert.strictEqual(changeFiles(text, (f) => { seen.push(f); return f === 'c' ? '@x' : null; }), text.replace('1 FILE c', '1 FILE @@x'));
   assert.deepStrictEqual(seen, ['@b', 'c']);
 });
+
+test('files that aren\'t in the folder of the tree are named', (t) => {
+  const dir = folder(t), base = put(dir, 'tree/x.ged', ''), near = put(dir, 'tree/media/a.jpg', 'x'), odd = put(dir, 'tree/..b.jpg', 'x'), far = put(dir, 'tree 2/c.jpg', 'x');
+  const url = (f) => 'file:///' + encodeURI(f.replace(/\\/g, '/')), text = ged(['media/a.jpg', url(near), url(odd), url(far)]);
+  assert.deepStrictEqual([plan(text, base).files.length, plan(text, base).outside], [3, [far]]);
+  assert.deepStrictEqual(plan(ged(['media/a.jpg', url(near)]), base).outside, []);
+  assert.deepStrictEqual(plan(ged([url(near)]), null).outside, [near], 'a tree that isn\'t saved has no folder');
+});
