@@ -367,8 +367,8 @@
     walk(data);
   }
 
-  /** For the exports: tree data without what is kept about the people in "skip" on those who stay: an association with them, or
-   * a note on a marriage to them. A copy, so the open tree is not changed. */
+  /** For the exports: tree data without what is kept about the people in "skip" on those who stay: an association with them, a
+   * note on a marriage to them, or how they came to be their child. A copy, so the open tree is not changed. */
   function leaveOut(data, skip) {
     if (!skip.size) return data;
     const d = JSON.parse(JSON.stringify(data)), gone = new Set(skip);
@@ -378,7 +378,11 @@
       if (f.members) f.members = f.members.filter(x => !skip.has(x.id));
     }
     M.unlinkRaw(d, (l) => M.linksTo(l, gone));
-    for (const p of Object.values(d.people)) if (p.famLinks) p.famLinks = p.famLinks.filter(x => { const f = d.families[x.fam]; return f && !skip.has(f.husband) && !skip.has(f.wife); });
+    const theirs = new Set(Object.values(d.families).filter(f => skip.has(f.husband) || skip.has(f.wife)).map(f => f.id));
+    for (const p of Object.values(d.people)) {
+      if (p.famLinks) p.famLinks = p.famLinks.filter(x => d.families[x.fam] && !theirs.has(x.fam));
+      M.plainChild(p, theirs);
+    }
     return d;
   }
 

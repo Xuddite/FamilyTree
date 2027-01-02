@@ -118,3 +118,37 @@ test('sources of a hidden person\'s photo go, and those of a photo that stays do
   assert.match(text, /Album one/);
   assert.doesNotMatch(text, /Album two|Hidden letters|First archive|Second archive/);
 });
+
+test('a living person\'s photo that a source has too, and how they adopted someone who has died, are left out', () => {
+  const t = open7(...LIVING('I1', 'Ann /Example/', '1 FAMS @F1@', '1 OBJE @M1@'), ...DEAD('I2', 'Cat /Example/', '1 FAMC @F1@', '1 ADOP Y', '2 FAMC @F1@', '3 ADOP WIFE', '4 PHRASE Ann took them in', '1 SOUR @S1@'),
+    '0 @F1@ FAM', '1 WIFE @I1@', '1 CHIL @I2@', '1 CHAN', '2 DATE 3 MAR 2021', '0 @M1@ OBJE', '1 FILE ann.jpg', '2 FORM image/jpeg', '2 TITL Ann at 9 Fig Lane', '0 @M2@ OBJE', '1 FILE page.jpg', '2 FORM image/jpeg', '2 TITL The register',
+    '0 @S1@ SOUR', '1 TITL Parish register', '1 OBJE @M1@', '1 OBJE @M2@');
+  assert.match(exportGedcom7(t), /took them in[^]*Fig Lane/);
+  for (const names of [false, true]) {
+    const x = t.privatizedCopy(NOW, names);
+    lacks(x, /took them|Fig Lane|ann\.jpg|MAR 2021/);
+    has(x, /Parish register/);
+    assert.match(exportGedcom7(x), /1 ADOP Y\r?\n2 FAMC @F1@[^]*The register/);
+  }
+});
+
+test('how someone came to be the child of a person marked private is left out', () => {
+  const t = open7(...DEAD('I1', 'Ann /Example/', '1 RESN CONFIDENTIAL', '1 FAMS @F1@'), ...DEAD('I2', 'Ben /Example/', '1 FAMS @F1@'), ...DEAD('I3', 'Cat /Example/', '1 FAMC @F1@', '2 PEDI ADOPTED', '3 PHRASE Found by Ann', '2 NOTE Ann told her', '1 ADOP Y', '2 FAMC @F1@', '3 ADOP WIFE', '4 PHRASE Ann took them in'),
+    '0 @F1@ FAM', '1 HUSB @I2@', '1 WIFE @I1@', '1 CHIL @I3@');
+  has(t, /Ann/);
+  for (const x of [exportGedcom7(t, { excludePrivate: true }), exportGedcom(t, { excludePrivate: true, simplified: false }), exportGedcom(t, { excludePrivate: true, simplified: true })]) {
+    assert.doesNotMatch(x, /Ann/);
+    assert.match(x, /PEDI adopted/i);
+  }
+});
+
+test('sources that only a hidden person\'s source, or the submitter, used are left out', () => {
+  const t = open7('1 SUBM @U1@', ...LIVING('I1', 'Ann /Example/', '1 SOUR @S1@'), ...DEAD('I2', 'Otto /Example/', '1 SOUR @S5@'), '0 @U1@ SUBM', '1 NAME Pat Example', '1 NOTE About Pat', '2 SOUR @S4@',
+    '0 @S1@ SOUR', '1 TITL Letters to Ann', '1 NOTE Found with these', '2 SOUR @S2@', '1 REPO @R1@', '0 @S2@ SOUR', '1 TITL Diary of Ann', '0 @R1@ REPO', '1 NAME Desk', '1 NOTE See', '2 SOUR @S3@',
+    '0 @S3@ SOUR', '1 TITL Inventory of Ann', '0 @S4@ SOUR', '1 TITL Passport of Pat', '0 @S5@ SOUR', '1 TITL Census', '1 NOTE Compare', '2 SOUR @S6@', '0 @S6@ SOUR', '1 TITL Map of the town', '0 @S7@ SOUR', '1 TITL Not used yet');
+  has(t, /Letters to Ann[^]*Diary of Ann[^]*Inventory of Ann[^]*Passport of Pat/);
+  const x = t.privatizedCopy(NOW);
+  lacks(x, /Ann|Pat\b|Desk/);
+  has(x, /Census[^]*Map of the town[^]*Not used yet/);
+  assert.deepStrictEqual(x.checkLinks(), []);
+});

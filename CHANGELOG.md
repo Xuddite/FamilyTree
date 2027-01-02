@@ -18,6 +18,8 @@
 
 ### Private and living people
 - Fixed: with living people hidden, a photo of a living person could still be exported with its caption, and so could people with no birth date who may be living.
+- Fixed: with living people hidden, an export could still contain a photo of a living person if a source had it too, a description of how a living person adopted someone, and sources used only by the submitter or by a living person's own sources.
+- Fixed: with private details excluded, an export could still describe how someone became the child of a person marked private.
 - Fixed: with private details excluded, an export could still contain adoptions, "did not marry", the address of an event, the names of witnesses, and notes, copyright lines and records written by other programs.
 - Exports that hide living people no longer contain the full folder names of photos on your computer, or who the primary individual is.
 - Exports and reports leave out people and details marked Private unless you choose to include them.

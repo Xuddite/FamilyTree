@@ -1563,26 +1563,29 @@
           names: [keepNames ? clean({ type: 'birth', given: given || '', surname: surname || '', prefix, suffix, surnameFirst }) : { type: 'birth', given: 'Living', surname: surname || '', prefix: '', suffix: '' }], changed: '' });
       }
       for (const f of Object.values(data.families)) {
-        if (theirs(f)) Object.assign(f, { events: [], notes: [], media: [], citations: [], extra: [], members: [], changeExtra: [], notMarried: false });
+        if (theirs(f)) Object.assign(f, { events: [], notes: [], media: [], citations: [], extra: [], members: [], changeExtra: [], notMarried: false, changed: '' });
         if (f.members) f.members = f.members.filter(x => !living.has(x.id));
       }
       // What was kept about someone who has died can be about the living too: an association with them, a note on a marriage to them,
       // or how they came to be their child
       // (someone who is only named, with no dates, counts as living too)
       unlinkRaw([data.people, data.families, data.media, data.meta], (l) => linksTo(l, living) || ONLY_NAMED.test(l));
+      const couples = new Set(Object.values(data.families).filter(theirs).map(f => f.id));
       for (const p of Object.values(data.people)) {
         if (p.famLinks) p.famLinks = p.famLinks.filter(x => data.families[x.fam] && !theirs(data.families[x.fam]));
-        p.famc = p.famc.map(fc => (theirs(data.families[fc.fam]) ? clean({ fam: fc.fam, pedi: ['adopted', 'foster', 'step', 'sealing'].includes(fc.pedi) ? fc.pedi : '', primary: fc.primary }) : fc));
+        plainChild(p, couples);
       }
-      // A photo of someone living goes, even if somebody who has died is in it: its caption may name them both
+      // A photo of someone living goes, even if somebody who has died is in it, or a source has it too: its caption may name them both
       const photos = new Set([...[...living].map(id => this.person(id)), ...Object.values(this.data.families).filter(theirs)].flatMap(mediaOn));
       if (photos.size) {
-        for (const o of [...Object.values(data.people), ...Object.values(data.families)]) for (const x of [o, ...citationsOn(o)]) if (x.media) x.media = x.media.filter(l => !photos.has(l.id));
-        unlinkRaw([data.people, data.families], (l) => /^\d+ OBJE /.test(l) && linksTo(l, photos));
+        for (const o of [...Object.values(data.people), ...Object.values(data.families), ...Object.values(data.sources)]) for (const x of [o, ...citationsOn(o)]) if (x.media) x.media = x.media.filter(l => !photos.has(l.id));
+        unlinkRaw([data.people, data.families, data.sources], (l) => /^\d+ OBJE /.test(l) && linksTo(l, photos));
       }
-      dropSources(data, sourcesOnlyFor(this.data, [...Object.values(data.people), ...Object.values(data.families)]));
+      const dropUnused = () => dropSources(data, sourcesOnlyFor(this.data, [...Object.values(data.people), ...Object.values(data.families)], data));
+      dropUnused(); // (first, as other programs' records that a source points at stay with it)
       dropSubmitter(data);
       dropHeader(data);
+      dropUnused(); // those that only the submitter or the header used
       data.bookmarks = (data.bookmarks || []).filter(id => !living.has(id));
       if (living.has(data.meta.homePerson)) data.meta.homePerson = null;
       const copy = new Tree(data);
@@ -1614,7 +1617,7 @@
       const gone = new Set([...Object.keys(this.data.families).filter(id => !data.families[id]), ...Object.keys(this.data.media).filter(id => !data.media[id])]);
       if (gone.size) unlinkRaw([data.people, data.families, data.sources], (l) => linksTo(l, gone));
       for (const o of [...left, ...Object.values(data.sources)]) o.media = (o.media || []).filter(l => data.media[l.id]);
-      dropSources(data, sourcesOnlyFor(this.data, left));
+      dropSources(data, sourcesOnlyFor(this.data, left, data));
       const copy = new Tree(data);
       copy._pruneMedia(true);
       return copy;
@@ -1661,6 +1664,13 @@
     return skip.has(f.husband) || skip.has(f.wife) ? Object.assign({}, f, { events: [], notes: [], media: [], citations: [], extra: [], members: [], changeExtra: [], notMarried: false }) : f;
   }
 
+  /** Leave only the plain link of a person to these families they are a child in (fams: a Set of IDs). Any words on how they came to be one,
+   * also with an adoption, can be about the parents. */
+  function plainChild(p, fams) {
+    for (const e of p.events) if (e.extra) e.extra = withoutUnder(e.extra, (l) => /^\d+ FAMC /.test(l) && linksTo(l, fams));
+    p.famc = p.famc.map(fc => (fams.has(fc.fam) ? clean({ fam: fc.fam, pedi: ['adopted', 'foster', 'step', 'sealing'].includes(fc.pedi) ? fc.pedi : '', primary: fc.primary }) : fc));
+  }
+
   /** IDs that lines kept from other programs point at, e.g. every "SOUR @S1@" anywhere in these records. */
   function linkedFrom(records, tag) {
     return new Set([...JSON.stringify(records).matchAll(new RegExp('\\b' + tag + ' @([^@ ]+)@', 'g'))].map(m => m[1]));
@@ -1697,10 +1707,21 @@
     return JSON.stringify(tidy(a)) === JSON.stringify(tidy(b));
   }
   /** Sources that are only evidence for people or families left out of `kept`: they would give those people away
-   * (a birth certificate's title, say). A source nobody uses isn't one of them. */
-  function sourcesOnlyFor(data, kept) {
-    const details = data.meta && data.meta.noteDetails, still = citedSources(kept, details, data.media);
-    const all = citedSources([...Object.values(data.people), ...Object.values(data.families)], details, data.media);
+   * (a birth certificate's title, say). left: the tree they are in, if something has been taken out of more than them. A source nobody uses isn't one of them. */
+  function sourcesOnlyFor(data, kept, left) {
+    const details = data.meta && data.meta.noteDetails, still = reached(kept, left || data);
+    const all = reached([...Object.values(data.people), ...Object.values(data.families)], data);
+    /** The sources these records use, those that the notes on such a source (or on where it is) use, and so on. tree: where those are */
+    function reached(owners, tree) {
+      const found = new Set(), next = (records, more) => {
+        const ids = [...citedSources(records, details, tree.media), ...linkedFrom(more, 'SOUR')].filter(id => tree.sources[id] && !found.has(id));
+        for (const id of ids) found.add(id);
+        const sources = [...new Set(ids)].map(id => tree.sources[id]);
+        if (sources.length) next(sources, [...linkedFrom(sources, 'REPO'), ...sources.map(s => s.repo)].map(id => tree.repositories[id]).filter(Boolean));
+      };
+      next(owners, [tree.meta.headExtra || [], tree.meta.gedcomExtra || []]);
+      return found;
+    }
     return new Set([...all, ...linkedFrom(Object.values(data.media), 'SOUR')].filter(id => !still.has(id)));
   }
   /** Take sources out of tree data, with any repository that only they were in. */
@@ -1720,6 +1741,17 @@
       if (level > under) return false;
       under = match(l) ? level : Infinity;
       return under === Infinity;
+    });
+  }
+
+  /** Kept raw lines without what is under those that match. */
+  function withoutUnder(lines, match) {
+    let over = Infinity;
+    return lines.filter(l => {
+      const level = parseInt(l, 10);
+      if (level > over) return false;
+      over = match(l) ? level : Infinity;
+      return true;
     });
   }
 
@@ -2003,7 +2035,7 @@
     return 'aged ' + (a.approx ? 'abt ' : '') + a.years;
   }
 
-  const api = { lifeEvents, pediLabel, ageText, program, MAX_AGE, allowedText, sameLine, soundOf, keptNameType, keepUnused, textsOn, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, capitals, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, dropSubmitter, clean, fold, soundex, rawBlocks, joinRaw, dropRaw, dropLinksTo, linksTo, relinkRaw, unlinkRaw, sameContent };
+  const api = { lifeEvents, pediLabel, ageText, program, MAX_AGE, allowedText, sameLine, soundOf, keptNameType, keepUnused, textsOn, isBlankAttribute, sortDate, namedOnly, happened, sharedFamily, plainChild, relationshipTerm, NOT_MARRIED_TEXT, isNotMarriedMarker, liftNotMarried, Tree, orderParents, MediaFiles, formatName, capitals, isCjk, NAME_TYPES, EVENT_LABELS, PERSON_EVENT_TYPES, FAMILY_EVENT_TYPES, eventLabel, idNum, nowStamp, newUid, blankPerson, blankFamily, blankSource, dropSources, sourcesOnlyFor, linkedFrom, dropSubmitter, clean, fold, soundex, rawBlocks, joinRaw, dropRaw, dropLinksTo, linksTo, relinkRaw, unlinkRaw, sameContent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; Object.assign(root.FT, api); }
 })(typeof window !== 'undefined' ? window : globalThis);

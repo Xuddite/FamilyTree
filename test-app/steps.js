@@ -3,6 +3,8 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { inPage } = require('./forms.js');
+const { marked, found, unzip, wordsIn, NAME } = require('./marked.js');
 
 const GIVEN = 'input[placeholder="Given names"]';
 const given = `FT.app.tree.person('I1').names[0].given`;
@@ -45,6 +47,41 @@ const holdCopies = (name) => {
 };
 const NL = (cols, more) => `Object.assign(FT.app.viewState.namelist, { marrCols: true, cols: ${JSON.stringify(cols)}, f: null }, ${JSON.stringify(more || {})}); FT.app.setView('namelist'); 0`;
 const column = (n) => `[...document.querySelectorAll('.nl-wrap tbody tr')].map(r => r.cells[${n}].textContent)`;
+
+/** Changing any one box of the form of these people in the test tree changes only what it is for, also in what the form doesn't show */
+async function keepsTheRest(t, tags, least) {
+  await ready(t);
+  await t.js(`window.F = (${inPage})(); 0`);
+  const r = await t.js(`(async () => {
+    const whole = FT.app.tree, tagged = (x) => whole.people().find(p => (p.tags || []).includes('Test: ' + x)).id;
+    // What may change in the record with each box: what it is saved as, and what belongs to the words that were there
+    const WITH = { Event: 'type|kind|unsure', 'Event type': 'kind', Date: 'date|datePhrase|dateExtra', Place: 'place|placeExtra', Details: 'value', 'Cause of death': 'cause', 'Note about this event': 'note', 'Sort as': 'sortDate|sortExtra', Private: 'private|resn',
+      'Type of name': 'type|extra', 'Given names': 'given|pieces', Surname: 'surname|pieces', Prefix: 'prefix|pieces', Suffix: 'suffix|pieces', Order: 'surnameFirst' };
+    const ONE = { Sex: 'sex', Nicknames: 'nicks', Private: 'private', 'ID #': 'refn', 'FamilySearch ID': 'fsid', Tags: 'tags', 'Physical description': 'description', Title: 'title', 'Never married': 'neverMarried' };
+    const may = (key) => {
+      const m = /^(event|name|note) (\\d+): (.*)$/.exec(key);
+      return new RegExp('^(changed|' + (!m ? (ONE[key] || (/^Not married/.test(key) ? 'notMarried' : 'private')) + '(\\\\..*)?' : m[1] === 'note' ? 'notes\\\\.' + (m[2] - 1) : m[1] + 's\\\\.' + (m[2] - 1) + '\\\\.(' + WITH[m[3]] + ')(\\\\..*)?') + ')$');
+    };
+    const seen = [];
+    for (const x of ${JSON.stringify(tags)}) {
+      const id = tagged(x), near = whole.spouseFamilies(id).concat(whole.parentFamilies(id)).flatMap(f => [f.family.husband, f.family.wife, ...f.family.children]).filter(Boolean);
+      const base = F.reopen(FT.Sharing.onlyPeople(whole, new Set([id, ...near])));
+      for (const x of F.paths(base.data, F.reopen(base).data, '', []).filter(p => p !== 'meta.modified')) F.wrong.push('saving again changes ' + x);
+      const fam = /family/.test(x) ? base.spouseFamilies(id)[0].fam : null, open = fam ? F.family(fam) : F.person(id), group = fam ? 'families' : 'people', own = fam || id;
+      let all = await F.look(base, open, (form) => [...F.boxes(form).values()].filter(b => b.shown && b.el.type !== 'radio' && !/^Relationship of/.test(b.label)).map(b => [b.key, F.options(b)[0]]), () => {});
+      seen.push(all.length);
+      if (all.length > 100) all = all.filter((b, i) => !/^event/.test(b[0]) || i % 13 === 0); // (dozens of events with the same boxes: each box comes up with some of them)
+      for (const [key, v] of all) {
+        const after = await F.one(x, F.reopen(base), open, key, v, null, (k, value) => /: Event$/.test(key) && k === key + ' type');
+        const ok = may(key), record = new RegExp('^' + group + '\\\\.' + own + '\\\\.');
+        for (const p of F.paths(base.data, after.data, '', [])) if (!/^meta\\.(modified|noteDetails)/.test(p) && !(record.test(p) && ok.test(p.replace(record, '')))) F.wrong.push(x + ', ' + key + ': changed ' + p);
+      }
+    }
+    return { wrong: F.wrong, saves: F.count(), seen };
+  })()`);
+  assert.deepStrictEqual(r.wrong, []);
+  assert.ok(r.saves > least, JSON.stringify(r));
+}
 
 module.exports = {
   async 'typing on the Individual page'(t) {
@@ -4423,6 +4460,134 @@ module.exports = {
     await t.js(`{ const t = FT.app.tree, id = t.addPerson({ sex: 'M', names: [{ type: 'birth', given: 'Old', surname: 'Example' }], events: [{ type: 'BIRT', date: '30 BCE' }, { type: 'DEAT', date: '35' }] }); FT.app.go(id, 'timeline'); 0 }`);
     const years = await t.js(`[...document.querySelectorAll('svg.tl text.axis')].map(x => x.textContent)`);
     assert.deepStrictEqual(years.slice(years.indexOf('10 BCE'), years.indexOf('10 BCE') + 3), ['10 BCE', '1', '10']);
+  },
+
+  async 'every box of the person form, filled in on its own, is saved'(t) {
+    await ready(t);
+    await t.js(`window.F = (${inPage})(); 0`);
+    const r = await t.js(`(async () => {
+      // Someone about whom nothing is known, and someone new
+      const tree = new FT.Tree(FT.Tree.emptyData('Test')), id = tree.addPerson({ sex: 'U', names: [{ type: 'birth', given: '', surname: '' }] });
+      for (const [what, open] of [['a blank person', F.person(id)], ['a new person', F.nobody]]) {
+        const all = await F.look(tree, open, (form) => [...F.boxes(form).values()].filter(b => b.shown).map(b => [b.key, F.options(b)]), () => {});
+        for (const [key, values] of all) for (const v of values) await F.one(what, F.reopen(tree), open, key, v, (form) => {
+          if (key === 'name 1: Order') for (const k of ['Given names', 'Surname']) F.put(F.boxes(form).get('name 1: ' + k), 'Example'); // (there is no order without them)
+          if (/: Event$/.test(key)) F.put(F.boxes(form).get(key.replace(/Event$/, 'Place')), 'Exampleton');
+        }, (k) => key === 'No' && /^event/.test(k)); // ("Living: No" is kept as a death)
+      }
+      // Another name, and a note
+      for (const key of ['Type of name', 'Given names', 'Surname', 'Suffix', 'Order']) await F.one('another name', F.reopen(tree), F.person(id), 'name 2: ' + key, key === 'Type of name' ? 'married' : 'Wörd', (form) => {
+        F.press(form, '+ Other name (married, also known as, phonetic, romanized…)');
+        for (const k of /Type|Order/.test(key) ? ['Given names', 'Surname'] : []) F.put(F.boxes(form).get('name 2: ' + k), 'Example');
+      });
+      await F.one('a note', F.reopen(tree), F.person(id), 'note 1: Note', 'One\\ntwo', (form) => F.press(form, '+ Add note'));
+      return { wrong: F.wrong, saves: F.count() };
+    })()`);
+    assert.deepStrictEqual(r.wrong, []);
+    assert.ok(r.saves > 40, r.saves + ' saved');
+  },
+
+  async 'every box of every kind of event, filled in on its own, is saved'(t) {
+    await ready(t);
+    await t.js(`window.F = (${inPage})(); 0`);
+    const r = await t.js(`(async () => {
+      const tree = new FT.Tree(FT.Tree.emptyData('Test')), add = (given, sex) => tree.addPerson({ sex, names: [{ type: 'birth', given, surname: 'Example' }] });
+      const a = add('Ann', 'F'), b = add('Ben', 'M'), fam = tree.addFamily(b, a);
+      for (const [open, types] of [[F.person(a), FT.PERSON_EVENT_TYPES], [F.family(fam), FT.FAMILY_EVENT_TYPES]]) for (const type of types) {
+        const row = (form) => { F.press(form, 'Other…'); F.put(F.boxes(form).get('event 1: Event'), type); F.unfold(form); };
+        const all = await F.look(tree, open, (form) => [...F.boxes(form).values()].filter(x => x.shown && /^event 1: (?!Event$)/.test(x.key)).map(x => [x.key, F.options(x)[0]]), row);
+        // A residence, say, with nothing but a place in the order or a tick says nothing, and isn't kept
+        for (const [key, v] of all) if (!(/Sort as|Private/.test(key) && FT.isBlankAttribute({ type }))) await F.one(type, F.reopen(tree), open, key, v, row);
+      }
+      return { wrong: F.wrong, saves: F.count() };
+    })()`);
+    assert.deepStrictEqual(r.wrong, []);
+    assert.ok(r.saves > 180, r.saves + ' saved');
+  },
+
+  async 'changing one box of a form that is filled in leaves the others as they were'(t) {
+    await ready(t);
+    await t.js(`window.F = (${inPage})(); 0`);
+    const r = await t.js(`(async () => {
+      const tree = new FT.Tree(FT.Tree.emptyData('Test')), add = (given, sex) => tree.addPerson({ sex, names: [{ type: 'birth', given, surname: 'Example' }] });
+      const a = add('Ann', 'F'), b = add('Ben', 'M'), fam = tree.addFamily(b, a), seen = [];
+      for (const given of ['Cat', 'Dan']) tree.addChild(fam, add(given, 'U'));
+      for (const [what, open, events] of [['person', F.person(a), ['BIRT', 'RESI', 'EVEN', 'OCCU', 'DEAT']], ['family', F.family(fam), ['MARR', 'RESI', 'EVEN']]]) {
+        // Everything at once
+        const full = await F.save(tree, open, (form) => {
+          if (what === 'person') for (let i = 0; i < 2; i++) F.press(form, '+ Other name (married, also known as, phonetic, romanized…)');
+          for (let i = 0; i < 2; i++) F.press(form, '+ Add note');
+          events.forEach((type, i) => { F.press(form, 'Other…'); F.put(F.boxes(form).get('event ' + (i + 1) + ': Event'), type); });
+          F.unfold(form);
+          for (const key of F.boxes(form).keys()) { // (found again each time: the order of a name draws the names again)
+            const b = F.boxes(form).get(key);
+            if (b.shown && !b.el.matches('select, [type=radio]')) F.put(b, F.options(b)[0]);
+          }
+        });
+        const base = F.reopen(full.app.tree), now = await F.read(base, open);
+        for (const x of F.differ(full.before, now, F.derived)) F.wrong.push(what + ', everything at once: ' + x);
+        const all = await F.look(base, open, (form) => [...F.boxes(form).values()].filter(b => b.shown && b.el.type !== 'radio').map(b => { const o = F.options(b); return [b.key, o.length > 6 ? [o[0], o[o.length >> 1], o[o.length - 1]] : o]; }), () => {});
+        seen.push(all.length);
+        for (const [key, values] of all) for (const v of values) {
+          // Only two kinds of event have a type, and a name without given names has no order
+          await F.one(what, F.reopen(base), open, key, v, null, (k, value) => (/: Event$/.test(key) && !/^(EVEN|FACT)$/.test(value) && k === key + ' type') || (/: Given names$/.test(key) && !value && k === key.replace('Given names', 'Order')));
+        }
+      }
+      return { wrong: F.wrong, saves: F.count(), seen };
+    })()`);
+    assert.deepStrictEqual(r.wrong, []);
+    assert.ok(r.seen[0] > 60 && r.seen[1] > 25 && r.saves > 150, JSON.stringify(r));
+  },
+
+  'changing one box keeps what the form doesn\'t show': (t) => keepsTheRest(t, ['sources, addresses and other kept details', 'every name type', 'prefix, suffix and title', 'date with a phrase', 'notes with bold, italics and a list', 'family with every family event'], 130),
+  'changing one box keeps what the form doesn\'t show, with every kind of event': (t) => keepsTheRest(t, ['every event type'], 25),
+
+  async 'nothing about a living person is in what the Export and Reports windows save'(t) {
+    await ready(t);
+    // Someone living about whom everything there can be is known (see marked.js), and a real photo of them
+    const { text, words } = marked(), dir = path.join(t.dir, 'living'), file = path.join(dir, 'family.ged'), out = (name) => path.join(dir, name);
+    fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'media', 'Zqphoto.jpg'), 'Zqpicture');
+    fs.writeFileSync(file, text.replace(/(0 @M1@ OBJE\n1 FILE ).*/, '$1media/Zqphoto.jpg'));
+    await open(t, file);
+    for (let i = 0; i < 5 && (await t.dialogs()).length; i++) await t.key('Escape');
+    const nothing = (name, allowed) => { const bytes = fs.readFileSync(out(name)), whole = bytes.toString('latin1', 0, 2) === 'PK' ? unzip(bytes) : bytes.toString('utf8'), x = /\.(ged|gdz|md)$/.test(name) ? whole : wordsIn(whole); assert.deepStrictEqual(found(x, words, allowed), [], name); return x; };
+    const set = (q, value) => t.js(`{ const x = document.querySelector('${q}'); if (x.type === 'checkbox') { if (x.checked !== ${value}) x.click(); } else { x.value = '${value}'; x.dispatchEvent(new Event('change', { bubbles: true })); } 0 }`);
+    for (const [name, version, living, bundle] of [['7.ged', '7', 'hide'], ['551.ged', '551', 'hide'], ['simple.ged', 'simple', 'hide'], ['names.ged', '7', 'names'], ['names-551.ged', '551', 'names'], ['bundle.gdz', '7', 'hide', true], ['names.gdz', '7', 'names', true], ['full.gdz', '7', 'full', true]]) {
+      await t.js(`FT.app.command('exportGedcom'); 0`);
+      await t.until(`document.querySelector('#exp-version')`);
+      assert.strictEqual(await t.js(`document.querySelector('#exp-living').value`), 'hide');
+      await set('#exp-version', version);
+      await set('#exp-living', living);
+      if (version === '7') await t.js(`{ const x = [...document.querySelectorAll('.overlay input[type=checkbox]')].find(b => /\\.gdz|zip|GEDZip/i.test(b.parentElement.textContent)); if (x.checked !== ${!!bundle}) x.click(); 0 }`);
+      t.answers.push(...(living === 'full' ? [{ response: 0 }] : []), { filePath: out(name) }); // (asked about the photos that can't be found: no other export has one)
+      await t.click('Export…');
+      await t.until(() => fs.existsSync(out(name)));
+      await t.until(`!document.querySelector('.overlay')`);
+      if (living !== 'full') assert.match(nothing(name, living === 'names' ? NAME : []), /Keptjob/);
+      else { const x = unzip(fs.readFileSync(out(name))); assert.match(x, /Zqpicture/); assert.ok(found(x, words).length > 1000); } // (the search does find them)
+    }
+    // Every report but the calendar, which is about living people
+    await t.js(`FT.app.go('I1', 'individual'); 0`);
+    require('electron').Menu.getApplicationMenu().items.find(i => i.label === '&Reports').submenu.items[0].click();
+    await t.until(`document.querySelector('#rep-kind')`);
+    const choices = (q) => t.js(`[...document.querySelector('${q}').options].map(o => [o.value, o.textContent])`);
+    await set('.rep-format select', 'html');
+    await t.js(`{ const x = [...document.querySelectorAll('.rep-dialog footer input')].pop(); if (x.checked) x.click(); 0 }`);
+    for (const [kind] of await choices('#rep-kind')) {
+      if (kind === 'calendar') continue;
+      await set('#rep-kind', kind);
+      for (const key of ['hideLiving', 'notes', 'sources']) if (await t.js(`!!document.querySelector('.rep-dialog [data-key="${key}"]')`)) await set(`.rep-dialog [data-key="${key}"]`, true);
+      for (const [format] of (await choices('.rep-format select')).filter(f => f[0] !== 'pdf')) { // (a PDF is made from the web page)
+        await set('.rep-format select', format);
+        const name = `${kind}.${format}`;
+        t.answers.push({ filePath: out(name) });
+        await t.click('Save…');
+        await t.until(() => fs.existsSync(out(name)) && fs.statSync(out(name)).size > 0);
+        await t.until(`[...document.querySelectorAll('.toast')].some(x => x.textContent.includes('${name}'))`);
+        assert.match(nothing(name), /Example/);
+      }
+    }
   },
 };
 
