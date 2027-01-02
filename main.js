@@ -480,7 +480,8 @@ const withoutDate = (file) => path.basename(file, path.extname(file)).replace(/(
 ipcMain.handle('restoreBundle', async (e, given) => {
   let file = given;
   if (!file) {
-    const r = await dialog.showOpenDialog(win, { title: 'Restore from backup', defaultPath: await startIn('backup', defaultDir()), filters: [{ name: 'Backups', extensions: ['gdz', 'ged'] }], properties: ['openFile'] });
+    const own = path.join(defaultDir(), BACKUP_FOLDER); // those made with each save, beside the tree
+    const r = await dialog.showOpenDialog(win, { title: 'Restore from backup', defaultPath: isDir(own) ? own : await startIn('backup', defaultDir()), filters: [{ name: 'Backups', extensions: ['gdz', 'ged'] }], properties: ['openFile'] });
     if (r.canceled || !r.filePaths.length) return null;
     file = r.filePaths[0];
   }
@@ -738,7 +739,7 @@ function buildMenu() {
       { label: 'Places…', click: () => send('places') },
       { label: 'Find problems…', click: () => send('problems') },
     ] },
-    { label: '&Help', submenu: [{ label: 'Show log file', click: () => showLog() }, { type: 'separator' }, { label: 'About FamilyTree', click: () => send('about') }] },
+    { label: '&Help', submenu: [{ label: 'Keyboard shortcuts', accelerator: 'F1', click: () => send('shortcuts') }, { type: 'separator' }, { label: 'Show log file', click: () => showLog() }, { type: 'separator' }, { label: 'About FamilyTree', click: () => send('about') }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

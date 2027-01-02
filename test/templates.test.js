@@ -59,3 +59,20 @@ test('the parts of an entry go in and out of its one line of text', () => {
   assert.strictEqual(set('Dwelling: 3', 'Page', '9'), 'Dwelling: 3, Page: 9');
   assert.strictEqual(T.partOf('https://example.com/a?b, 12:30', 'https'), '');
 });
+
+test('a template starts with what the tree knows already', () => {
+  const birth = { type: 'BIRT', date: '12 Mar 1905', year: '1905', place: 'Elmsworth, Northshire, Fictland' }, census = { ...birth, type: 'CENS' };
+  const about = (event) => ({ name: 'Ann Example', couple: 'Tom Hartley and Ann Example', event, own: (type) => (type === 'BIRT' ? birth : null) });
+  const known = (key, event) => T.known(T.TEMPLATES.find(x => x.key === key), about(event));
+  assert.deepStrictEqual(known('birthCertificate', birth), { who: 'Ann Example', date: '12 Mar 1905', place: 'Elmsworth, Northshire, Fictland' });
+  assert.deepStrictEqual(known('birthCertificate', null), known('birthCertificate', birth), 'for the person in general, their own birth');
+  assert.deepStrictEqual(known('deathCertificate', birth), { who: 'Ann Example' }, 'the date of another event says nothing');
+  assert.deepStrictEqual(known('marriageCertificate', { ...birth, type: 'MARR' }).who, 'Tom Hartley and Ann Example');
+  assert.deepStrictEqual(known('census', census), { year: '1905', country: 'Fictland', place: 'Elmsworth, Northshire' });
+  assert.deepStrictEqual([known('book', birth), T.known(T.TEMPLATES[0], undefined)], [{}, {}]);
+});
+
+test('an entry is shown in separate boxes only if all of it fits there', () => {
+  const labels = ['Volume', 'Page'];
+  assert.deepStrictEqual(['', 'Page: 12', 'page: 12, Volume: 3', 'page 12', 'Page: 12, Line: 4', 'see note, Page: 2'].map(x => T.onlyParts(x, labels)), [true, true, true, false, false, false]);
+});

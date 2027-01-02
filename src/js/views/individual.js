@@ -115,7 +115,7 @@
 
     // ---- Parents
     const pfs = t.parentSets(pid);
-    right.appendChild(h('div.panel', h('h3', 'Parents', h('button.btn.small', { onclick: () => app.addParents(pid) }, '+ Add')),
+    right.appendChild(h('div.panel', h('h3', 'Parents', h('button.btn.small', { onclick: () => app.addParents(pid) }, pfs.some(pf => pf.father && pf.mother) ? '+ Add other parents' : '+ Add parents')),
       pfs.length ? pfs.map((pf, i) => h('div', { style: { marginBottom: '6px' } },
         pfs.length > 1 ? h('div.muted', (i === 0 ? 'Main parents' : 'Other parents'), FT.V.pediLabel(pf.pedi) ? ' (' + FT.V.pediLabel(pf.pedi) + ')' : '') : null,
         h('div.rel', h('span.lbl', pf.father ? t.parentLabel(pf.father) : 'Father'), personLink(app, pf.father, { blank: 'unknown' })),
@@ -140,13 +140,13 @@
       if (t.addedParents(c.id, pid).some(a => a.fam === fid)) return null;
       return h('div.rel', { style: { paddingLeft: '1.2em' } }, '• ', personLink(app, c), FT.V.childTags(app, c, fid, [pid]));
     };
-    right.appendChild(h('div.panel', h('h3', 'Spouses and children', h('button.btn.small', { onclick: () => app.addSpouse(pid) }, '+ Spouse')),
+    right.appendChild(h('div.panel', h('h3', 'Spouses and children', h('button.btn.small', { onclick: () => app.addSpouse(pid) }, '+ Add spouse')),
       sfs.length ? sfs.map(sf => h('div', { style: { marginBottom: '10px' } },
         h('div.rel', h('span.lbl', sf.family.notMarried ? 'Partner' : !sf.spouse && sf.family.children.length && !t.event(sf.family, 'MARR') ? 'Other parent' : 'Spouse'), personLink(app, sf.spouse, { blank: 'unknown' }),
           sf.family.notMarried ? h('span.tagpill', 'not married') : null),
         t.children(sf.fam).map(c => childRow(c, sf.fam)),
         h('div', { style: { paddingLeft: '1.2em', marginTop: '3px' } },
-          h('button.btn.small', { onclick: () => app.addChildToFamily(sf.fam) }, '+ Child'), ' ',
+          h('button.btn.small', { onclick: () => app.addChildToFamily(sf.fam, pid) }, '+ Add child'), ' ',
           h('button.btn.small', { onclick: () => app.editFamily(sf.fam) }, 'Edit family…')))) : h('div.muted', 'None recorded.')));
 
     // ---- Record details

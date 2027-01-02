@@ -69,11 +69,11 @@
         pf && FT.V.pediLabel(pf.pedi) ? h('span.tagpill', FT.V.pediLabel(pf.pedi)) : null,
         pf ? pf.added.map(a => h('span.fam-added', pick(a.parent), h('span.muted', FT.V.addedParentLabel(app, a) + ': '), nameText(t, a.parent))) : null,
         sets.length > 1 ? h('button.btn.small', { title: 'Show the other set of parents', onclick: () => { app.parentChoice[pid] = sets[(at + 1) % sets.length].fam; app.render(); } }, `Other parents (${at + 1} of ${sets.length})`) : null,
-        h('button.btn.small', { onclick: () => app.addParents(pid) }, '+ Parents')));
+        pf && pf.father && pf.mother ? h('button.btn.small', { onclick: () => app.addParents(pid) }, '+ Add other parents') : null));
 
     // ---- spouses
     const drawSpouses = () => {
-      clear(wives).appendChild(h('div.view-head', h('h2', fams.length > 1 ? 'Spouses' : 'Spouse'), h('div.tools', h('button.btn.small', { onclick: () => app.addSpouse(pid) }, '+ Spouse'))));
+      clear(wives).appendChild(h('div.view-head', h('h2', fams.length > 1 ? 'Spouses' : 'Spouse'), h('div.tools', h('button.btn.small', { onclick: () => app.addSpouse(pid) }, '+ Add spouse'))));
       if (!fams.length) { wives.appendChild(h('div.muted.fam-none', 'No spouse recorded.')); return; }
       wives.appendChild(h('table.grid', h('thead', h('tr', fams.length > 1 ? h('th', { style: { width: '1%' } }, 'Children of') : null, h('th', { style: { width: '34%' } }, 'Name'), h('th', 'Marriage'), h('th', ''))),
         h('tbody', fams.map(sf => {
@@ -85,7 +85,7 @@
           return h('tr', on,
             fams.length > 1 ? h('td', { style: { textAlign: 'center' } }, h('input', { type: 'radio', name: 'fam-choice', value: sf.fam, checked: sf.fam === fid, onchange: choose, title: 'Show the children of this marriage' })) : null,
             h('td', sf.spouse ? [nameOf(app, sf.spouse), ' ', h('span.years', t.lifespan(sf.spouse))]
-              : [h('span.muted', f.children.length && !marr.length ? 'Unknown other parent ' : 'Unknown spouse '), h('button.btn.small', { onclick: () => fillSpouse(app, f) }, '+ Add')]),
+              : [h('span.muted', f.children.length && !marr.length ? 'Unknown other parent ' : 'Unknown spouse '), h('button.btn.small', { onclick: () => fillSpouse(app, f) }, '+ Add spouse')]),
             h('td', marr.length ? marr.map(m => h('div', FT.V.eventText(m), ageAt(t, pid, m), m.private ? [' ', h('span.tagpill', 'private')] : null)) : f.notMarried ? 'Not married' : h('span.muted', 'No details'),
               others.map(e => h('div' + (e.type === 'DIV' ? '.div' : ''), h('span.muted', FT.eventLabel(e) + ' '), FT.V.eventText(e), e.private ? [' ', h('span.tagpill', 'private')] : null)),
               f.private ? h('div', h('span.tagpill', 'private family')) : null),
@@ -154,7 +154,7 @@
 
   async function fillSpouse(app, fam) {
     const t = app.tree, role = fam.husband ? 'wife' : 'husband';
-    const r = await app.getPerson('Add spouse', { sex: t.emptySlotSex(fam, role) }, [fam.husband, fam.wife].filter(Boolean), { spouses: [fam.husband, fam.wife].filter(Boolean), children: fam.children });
+    const r = await app.getPerson('Add spouse', { sex: t.emptySlotSex(fam, role) }, [fam.husband, fam.wife].filter(Boolean), { spouses: [fam.husband, fam.wife].filter(Boolean), children: fam.children }, { button: 'Add spouse' });
     if (!r || r.skip) return;
     app.tryChange('Add spouse', () => t.setSpouse(fam.id, role, r.id || t.addPerson(r.fields)));
   }
@@ -166,6 +166,14 @@
     const age = (e) => { const a = b && e && FT.V.ageText(b.date, e.date); return a ? h('span.muted', ' (' + a + ')') : null; };
     const weddings = t.spouseFamilies(p.id).flatMap(sf => t.events(sf.family, 'MARR').map(m => ({ m, sf })));
     const d = t.death(p), pf = t.parentSets(p.id)[0];
+    /** To the marriages there is no room for: they are in the list of spouses below, or on their own family's page */
+    const moreWeddings = (n) => h('a.fam-more', { href: '#', onclick: (e) => {
+      e.preventDefault();
+      if (p.id !== pid) { app.go(p.id); return; }
+      const list = app.el.main.querySelector('.fam-spouses');
+      list.scrollIntoView({ block: 'nearest' });
+      (list.querySelector('tbody tr[tabindex]') || list).focus({ preventScroll: true });
+    } }, `and ${n} more ${n === 1 ? 'marriage' : 'marriages'}` + (p.id === pid ? ' below' : ''));
     const shortLabel = (e, word) => (e ? FT.eventLabel(e) : word);
     const nSources = FT.Sources.count(t, p.id);
     return h('div.card.sex-' + p.sex,
@@ -179,7 +187,7 @@
         h('table.facts',
           h('tr', h('th', 'Father'), h('td', pf && pf.father ? nameText(t, pf.father) : h('span.muted', 'not recorded'))),
           h('tr', h('th', 'Mother'), h('td', pf && pf.mother ? nameText(t, pf.mother) : h('span.muted', 'not recorded'))),
-          h('tr', h('th', ''), h('td.muted', [p.notes.length ? p.notes.length + ' note' + (p.notes.length > 1 ? 's' : '') : '', nSources ? nSources + ' source' + (nSources > 1 ? 's' : '') : '', weddings.length > 2 ? 'married ' + weddings.length + ' times' : ''].filter(Boolean).join(' · '))))),
+          h('tr', h('th', ''), h('td.muted', [p.notes.length ? p.notes.length + ' note' + (p.notes.length > 1 ? 's' : '') : '', nSources ? nSources + ' source' + (nSources > 1 ? 's' : '') : '', weddings.length > 2 ? moreWeddings(weddings.length - 2) : ''].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x])))))),
       h('div.card-tools',
         h('button.btn.small', { onclick: () => app.editPerson(p.id) }, 'Edit…'),
         h('button.btn.small', { onclick: () => app.go(p.id, 'individual') }, 'Notes and sources'),

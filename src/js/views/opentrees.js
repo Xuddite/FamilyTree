@@ -37,7 +37,7 @@
     /** The one with this file, if it is open */
     withPath(path) { return (path && this.list.find(d => (this.of(d).path || '').toLowerCase() === path.toLowerCase())) || null; },
     anyDirty() { return this.list.some(d => { const t = this.of(d).tree; return !!t && t.dirty; }); },
-    title(doc) { const t = this.of(doc).tree; return (t && t.meta.title) || 'Family Tree'; },
+    title(doc) { return this.app.treeTitle(this.of(doc)); },
     /** Its title. If another has the same title, its file name instead (at the end of a long title it would be cut off), with the folder if that is the same too */
     name(doc) {
       const title = this.title(doc), same = this.list.filter(d => d !== doc && this.title(d) === title), file = (d) => Storage.baseName(this.of(d).path || '').replace(/\.[^.]+$/, '');

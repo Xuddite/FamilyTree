@@ -40,7 +40,7 @@ The installer lets you choose the install folder, adds a desktop shortcut, and l
 - **Private export:** share a copy that hides people who are still living, and choose who and what to include
 - **Automatic backups:** every save keeps a dated copy in a `FamilyTree backups` folder next to your tree
 - **Back up with photos:** save your tree with its photos and files in one file, and restore it on any computer
-- **Settings** for colours, names, dates, UI scale, folders, backups and how the program starts
+- **Settings** for colours, names, dates, text and button size, folders, backups and how the program starts
 - **Review your changes** before you save, with what each detail was before and what it is now
 - Undo and redo, recent files, print and save pages as PDF
 

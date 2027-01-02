@@ -11,6 +11,7 @@
   const PLAIN = { name: (t, p) => t.displayName(p), full: (n) => FT.formatName(n), surname: (s) => s, date: (d) => Dates.display(d, 'dmy') };
   const SCREEN = { name: FT.UI.nameText, full: FT.UI.otherName, surname: FT.UI.surnameText, date: (d) => Dates.display(d) };
 
+  const byNumber = new Intl.Collator(undefined, { numeric: true }).compare; // 9, 10, 100
   function ev(t, p, type) { return t.event(p, type); }
   function firstMarriage(t, p) {
     const ms = [];
@@ -173,7 +174,7 @@
 
     living: C('Record', 'Living', 'text', (t, p) => ({ living: 'Yes', unknown: 'Unknown' })[t.livingStatus(p)] || ''),
     private: C('Record', 'Private', 'text', (t, p) => yes(p.private)),
-    refn: C('Record', 'ID number', 'text', (t, p) => p.refn),
+    refn: C('Record', 'ID number', 'text', (t, p) => p.refn, { numbers: true }),
     fsid: C('Record', 'FamilySearch ID', 'text', (t, p) => p.fsid),
     hasFsid: C('Record', 'Has FamilySearch ID', 'text', (t, p) => yes(p.fsid)),
     description: C('Record', 'Physical description', 'text', (t, p) => p.description),
@@ -195,14 +196,16 @@
     email: C('Contact', 'Email', 'text', (t, p) => contact(p).email),
     url: C('Contact', 'Website', 'text', (t, p) => contact(p).url),
   };
-  // Birth, or the next best event: most people have something to show, and it all fits
-  const DEFAULT_COLS = ['id', 'name', 'sex', 'bmdLabel', 'bmdDate', 'bmdPlace', 'age'];
+  const DEFAULT_COLS = ['id', 'name', 'sex', 'birthDate', 'birthPlace', 'deathDate', 'deathPlace', 'age'];
+  // The standard columns up to 2.3.0. Whoever hasn't changed them gets the ones above, once.
+  const BMD_DEFAULT_COLS = ['id', 'name', 'sex', 'bmdLabel', 'bmdDate', 'bmdPlace', 'age'];
   // The standard columns up to 1.1.0. Whoever has these keeps them.
   const OLD_DEFAULT_COLS = ['name', 'sex', 'birthDate', 'birthPlace', 'deathDate', 'deathPlace', 'marriages', 'id'];
 
   function state(app) {
     const st = app.viewState.namelist || (app.viewState.namelist = {});
-    if (!st.cols) { st.cols = DEFAULT_COLS.slice(); st.marrCols = true; }
+    if (!st.cols) { st.cols = DEFAULT_COLS.slice(); st.marrCols = st.lifeCols = true; }
+    if (!st.lifeCols) { st.lifeCols = true; if (!st.widths && st.cols.join() === BMD_DEFAULT_COLS.join()) st.cols = DEFAULT_COLS.slice(); }
     if (!st.marrCols) { // show the new Marriages column once, even in a saved column layout
       st.marrCols = true;
       if (!st.cols.includes('marriages')) { const i = st.cols.indexOf('id'); st.cols.splice(i < 0 ? st.cols.length : i, 0, 'marriages'); }
@@ -276,7 +279,10 @@
     // ---- sort
     const cmp = (col, a, b) => { // always -1, 0 or 1, as ±2 is for blanks
       const c = COLS[col];
-      if (c.sortBy) return cmp(c.sortBy, a, b);
+      if (c.sortBy) { // those without a date, but with something to show, come before the blanks
+        const r = cmp(c.sortBy, a, b), full = (x) => (x[col] === '' || x[col] == null ? 0 : 1);
+        return r || Math.sign(full(b) - full(a)) * 2;
+      }
       if (c.kind === 'name') return a.nameKey < b.nameKey ? -1 : a.nameKey > b.nameKey ? 1 : 0;
       if (c.kind === 'id') return Math.sign(FT.idNum(a.p.id) - FT.idNum(b.p.id));
       const va = a[col], vb = b[col];
@@ -288,7 +294,7 @@
         return Math.sign(ka - kb);
       }
       if (c.kind === 'num') return Math.sign(va - vb);
-      return fold(va).localeCompare(fold(vb));
+      return c.numbers ? byNumber(fold(va), fold(vb)) : fold(va).localeCompare(fold(vb));
     };
     shown.sort((a, b) => {
       for (const s of st.sort.concat([{ col: 'name', dir: 1 }])) {
@@ -393,7 +399,7 @@
      * from the widest ones (never from IDs, numbers and ordinary dates), so the last one isn't cut off. Anyone who has
      * chosen, moved or resized columns keeps exactly what they set up, and the list scrolls sideways.
      * Measuring a long list is slow, so the answer is kept: moving from person to person uses it again (see reuseFit). */
-    const standard = !st.widths && [DEFAULT_COLS, OLD_DEFAULT_COLS].some(c => c.join() === st.cols.join());
+    const standard = !st.widths && [DEFAULT_COLS, BMD_DEFAULT_COLS, OLD_DEFAULT_COLS].some(c => c.join() === st.cols.join());
     const fitFor = [FT.Prefs.edits, root.innerWidth, st.cols.join(), JSON.stringify([st.sort, f]), rows.length, t.edits].join('|');
     function useFit({ widths, total }) {
       if (!widths) return; // everything fits as it is
@@ -533,7 +539,7 @@
     const d = FT.UI.dialog({
       title: 'Name List columns',
       buttons: [
-        { label: 'Reset to default', left: true, action: () => { st.cols = DEFAULT_COLS.slice(); st.widths = null; selected = null; apply(); } },
+        { label: 'Restore defaults', left: true, action: () => { st.cols = DEFAULT_COLS.slice(); st.widths = null; selected = null; apply(); } },
         { label: 'Done', primary: true },
       ],
     });
@@ -575,7 +581,8 @@
 
   async function exportCsv(app, st, shown) {
     const t = app.tree;
-    const esc = (v) => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    const safe = (v) => (/^[=+\-@\t\r]/.test(v) ? "'" + v : v); // or a spreadsheet would read it as a formula
+    const esc = (x, v = safe(x)) => /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
     const lines = [st.cols.map(c => esc(COLS[c].label)).join(',')];
     for (const r of shown) lines.push(st.cols.map(c => esc(c === 'name' ? t.displayName(r.p) : COLS[c].kind === 'date' ? PLAIN.date(r[c]) : String(r[c]))).join(','));
     try {

@@ -1,6 +1,7 @@
 /* sidebar.js — the list of people beside every view: everyone, those looked at recently, or bookmarks,
  * with a short summary of the highlighted person's life under it, and the births, marriages and deaths on today's date.
- * Drag its edge to make it wider or narrower; the "Names" button hides it. */
+ * Drag its edge to make it wider or narrower; the "Names" button hides it. In a small window it gives up room by itself: first
+ * "On this day" and the life summary are closed, and if the view beside it would be too narrow, the whole list is. */
 (function (root) {
   'use strict';
   const FT = root.FT;
@@ -8,12 +9,17 @@
   const Dates = FT.Dates;
 
   const MIN_W = 190, START_W = 290, KEY = 'ft.sidebar';
+  const VIEW_W = 560; // the least a view needs beside it
+  const ROWS = 17, SUMMARY = 8.5, DAY = 5; // the least height of the list (10 people) and of what is under it, as times the size of the text
   const LISTS = [['all', 'Everyone'], ['recent', 'Recent'], ['bookmarks', 'Bookmarks']];
   const EMPTY = { all: 'No matches.', recent: 'Recently viewed people appear here.', bookmarks: 'No bookmarks yet. Right-click a name to add one.' };
 
   const sb = {
     st: { w: START_W, hidden: false, list: 'all', summary: true, day: true },
     drawn: null, // what the list was last drawn from
+    anyway: false, // opened with the button in a window that is too narrow for it
+    kept: { summary: false, day: false }, // opened by hand where there is no room for them
+    up: { summary: true, day: true }, // open now
 
     build(app) {
       this.app = app;
@@ -49,13 +55,24 @@
     side() { return FT.Prefs.values.sideList === 'left' ? -1 : 1; },
     save() { localStorage.setItem(KEY, JSON.stringify(this.st)); },
     /** The width used: what was chosen, as far as the window has room for it. */
-    width() { return Math.max(MIN_W, Math.min(this.st.w, Math.round(root.innerWidth * 0.45))); },
+    width() { return Math.max(MIN_W, Math.min(this.st.w, Math.round(root.innerWidth * 0.45), this.anyway ? Infinity : root.innerWidth - VIEW_W)); },
+    /** Is the window so narrow that the view would have no room beside the list? */
+    cramped() { return root.innerWidth - MIN_W < VIEW_W; },
     setWidth(w, done) {
       this.st.w = Math.max(MIN_W, Math.round(w));
       this.fit();
       if (done) { this.st.w = this.width(); this.save(); this.app.relayout(); }
     },
     fit() { document.body.style.setProperty('--side-w', this.width() + 'px'); },
+    /** The window has another size */
+    resized() {
+      if (!this.cramped()) this.anyway = false;
+      const high = root.innerHeight;
+      if (high !== this.high) { this.high = high; this.kept = { summary: false, day: false }; }
+      this.fit();
+      if (this.shown() === document.body.classList.contains('no-side')) this.app.render(); // it closes or comes back
+      else if (this.shown()) { this.fitParts(); this.drawSummary(); this.drawDay(); }
+    },
     drag(e) {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -72,14 +89,36 @@
       document.addEventListener('mouseup', up);
     },
 
-    toggle() { this.st.hidden = !this.st.hidden; this.save(); this.app.render(); },
+    toggle() {
+      if (this.shown()) { if (this.anyway) this.anyway = false; else this.st.hidden = true; }
+      else { this.st.hidden = false; this.anyway = this.cramped(); }
+      this.save();
+      this.app.render();
+    },
     /** The Name List already shows everyone, and needs the width. */
-    shown() { return !this.st.hidden && !!this.app.tree && this.app.view !== 'namelist'; },
+    shown() { return !this.st.hidden && !!this.app.tree && this.app.view !== 'namelist' && (this.anyway || !this.cramped()); },
 
     render() {
       document.body.classList.toggle('no-side', !this.shown());
       this.fit();
-      if (this.shown()) { this.drawSummary(); this.drawDay(); this.draw(); } // the list last: it scrolls to the current person in the room that is left
+      if (this.shown()) { this.fitParts(); this.drawSummary(); this.drawDay(); this.draw(); } // the list last: it scrolls to the current person in the room that is left
+    },
+
+    /** Which of the two parts under the list are open: both, unless the list would then show fewer than 10 people */
+    fitParts() {
+      const em = parseFloat(getComputedStyle(this.list).fontSize), { st, kept } = this;
+      const room = (this.el.clientHeight - this.list.offsetTop - this.sumHead.offsetHeight - this.dayHead.offsetHeight - 2) / em - ROWS;
+      const summary = st.summary && (kept.summary || room >= SUMMARY), left = room - (summary ? SUMMARY : 0);
+      this.up = { summary, day: st.day && (kept.day || left >= DAY) };
+      this.el.classList.toggle('crowded', (summary && room < SUMMARY) || (this.up.day && left < DAY));
+    },
+    /** Open or close one of them by hand */
+    flip(part) {
+      this.st[part] = this.kept[part] = !this.up[part];
+      this.save();
+      this.fitParts();
+      this.drawSummary();
+      this.drawDay();
     },
 
     // ---------- life summary ----------
@@ -87,14 +126,14 @@
       this.sumBody = h('div.sb-sum-body', { id: 'sb-sum' });
       this.sumMark = h('span', { 'aria-hidden': 'true' });
       this.sumHead = h('button.sb-sum-head', { 'aria-controls': 'sb-sum', title: 'Show or hide the life summary',
-        onclick: () => { this.st.summary = !this.st.summary; this.save(); this.drawSummary(); } }, 'Life summary', this.sumMark);
+        onclick: () => this.flip('summary') }, 'Life summary', this.sumMark);
       return this.sum = h('div.sb-sum', this.sumHead, this.sumBody);
     },
 
     /** About whoever is highlighted. It always has the same height, so the list above doesn't move. */
     drawSummary() {
       if (!this.shown()) return;
-      const app = this.app, p = app.tree.person(app.selected), open = this.st.summary;
+      const app = this.app, p = app.tree.person(app.selected), open = this.up.summary;
       this.sum.classList.toggle('open', open);
       this.sumHead.setAttribute('aria-expanded', String(open));
       this.sumMark.textContent = open ? '▾' : '▴';
@@ -136,13 +175,13 @@
       this.dayTitle = h('span');
       this.dayMark = h('span', { 'aria-hidden': 'true' });
       this.dayHead = h('button.sb-sum-head', { 'aria-controls': 'sb-day', title: 'Show or hide births, marriages and deaths on this day',
-        onclick: () => { this.st.day = !this.st.day; this.save(); this.drawDay(); } }, this.dayTitle, this.dayMark);
+        onclick: () => this.flip('day') }, this.dayTitle, this.dayMark);
       return this.day = h('div.sb-sum.sb-day', this.dayHead, this.dayBody);
     },
 
     drawDay() {
       if (!this.shown()) return;
-      const app = this.app, t = app.tree, open = this.st.day, now = this.now(), view = app.view === 'sources' ? 'individual' : undefined;
+      const app = this.app, t = app.tree, open = this.up.day, now = this.now(), view = app.view === 'sources' ? 'individual' : undefined;
       this.day.classList.toggle('open', open);
       this.dayHead.setAttribute('aria-expanded', String(open));
       this.dayMark.textContent = open ? '▾' : '▴';
@@ -169,7 +208,7 @@
         const people = q ? FT.UI.findPeople(t, q) : mode === 'all' ? FT.UI.byName(t, t.people()) : ids.map(id => t.person(id));
         const list = q && ids ? people.filter(p => ids.includes(p.id)) : people;
         const top = this.drawn && this.drawn.tree === t && this.drawn.mode === mode && this.drawn.q === q ? this.list.scrollTop : 0;
-        clear(this.list).append(...list.map(p => this.row(p)));
+        clear(this.list).append(...list.map(p => this.row(p, q)));
         if (!list.length) this.list.appendChild(h('div.sb-empty', q ? EMPTY.all : EMPTY[mode]));
         this.list.scrollTop = top;
         this.drawn = { tree: t, key, mode, q };
@@ -186,12 +225,13 @@
       }
     },
 
-    row(p) {
+    /** q: what was typed, if they were searched for */
+    row(p, q) {
       const app = this.app, t = app.tree;
       const year = (e) => { const y = e && Dates.year(e.date); return y ? Dates.yearText(y) : ''; };
       return h('div.sb-row', { ...act(() => app.jumpTo(p.id)), role: 'option', tabindex: '-1', 'data-pid': p.id, title: [nameText(t, p), t.lifespan(p), p.id].filter(Boolean).join(' · '),
         oncontextmenu: (e) => { e.preventDefault(); FT.UI.personMenu(app, p.id, e.clientX, e.clientY); } },
-      h('span.nm', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || ' '), FT.Alerts.mark(t, p), FT.UI.listName(t, p), FT.UI.numberMark(p), t.meta.homePerson === p.id ? h('span.home-star', ' ★') : null),
+      h('span.nm', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || ' '), FT.Alerts.mark(t, p), FT.UI.listName(t, p), q ? FT.UI.foundBy(t, p, q) : null, FT.UI.numberMark(p), t.meta.homePerson === p.id ? h('span.home-star', ' ★') : null),
       h('span', year(t.birth(p))), h('span', year(t.death(p))));
     },
   };

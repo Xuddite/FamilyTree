@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const FT = root.FT;
-  const { h, clear, dialog, nameText, oneLine, given, lineBox, typed } = FT.UI;
+  const { h, clear, dialog, nameText, oneLine, given, lineBox, typed, labelled, svg } = FT.UI;
   const Dates = FT.Dates;
 
   /** A date box that tidies what you type and shows how it was understood. value: the date as it is stored.
@@ -84,36 +84,41 @@
     return [...new Set(out.filter(Boolean))];
   }
 
-  /** Editable list of events. types: list of GEDCOM tags offered. */
-  function eventTable(app, events, types, owner) {
+  const bin = (title, onclick) => h('button.iconbtn.bin.del', { type: 'button', title, onclick }, // (an ✕ is for emptying a box)
+    svg('svg', { width: 15, height: 16, viewBox: '0 0 15 16', 'aria-hidden': 'true' }, svg('path', { d: 'M1.5 3.5h12M5 3.5V1.5h5v2M3 3.5l.7 11h7.6l.7-11M6 6.5v5M9 6.5v5' })));
+
+  /** Editable list of events. types: list of GEDCOM tags offered. offered: those that start with an empty row, which doesn't count until something is typed in it. */
+  function eventTable(app, events, types, owner, offered) {
     const same = (a, b) => Dates.normalize(a || '') === Dates.normalize(b || '');
-    let rows = events.map(e => Object.assign({ was: e }, e));
+    let rows = events.map(e => Object.assign({ was: e }, e)).concat((offered || []).map(type => ({ type, offered: true })));
+    const unused = (r) => !!r.offered && !r.confirmed && !r.private && ![r.date, r.place, r.value, r.cause, r.sortDate, r.noteNow].some(x => (x || '').trim());
     const wrap = h('div');
     let changed = () => {};
     const draw = () => {
       // keep what's typed before redrawing
       clear(wrap);
-      const table = h('table.edit', h('thead', h('tr', h('th', { style: { width: '17%' } }, 'Event'), h('th', { style: { width: '20%' } }, 'Date'),
-        h('th', { style: { width: '36%' } }, 'Place'), h('th', 'Details'), h('th', { style: { width: '125px' } }, ''))));
+      const table = h('table.edit', h('thead', h('tr', h('th', { style: { width: '16%' } }, 'Event'), h('th', { style: { width: '19%' } }, 'Date'),
+        h('th', { style: { width: '32%' } }, 'Place'), h('th', 'Details'), h('th', { style: { width: '154px' } }, ''))));
       const tb = h('tbody');
       rows.forEach((r, i) => {
-        const sel = h('select.f', {}, types.concat(types.includes(r.type) ? [] : [r.type]).map(tp => h('option', { value: tp, selected: tp === r.type }, FT.EVENT_LABELS[tp] || tp)));
-        const kind = h('input.f', { type: 'text', value: oneLine(r.kind), placeholder: 'Event type', style: { marginTop: '3px', display: r.type === 'EVEN' || r.type === 'FACT' ? '' : 'none' } });
-        sel.addEventListener('change', () => { r.type = sel.value; kind.style.display = r.type === 'EVEN' || r.type === 'FACT' ? '' : 'none'; });
+        const sel = h('select.f', { 'aria-label': 'Event' }, types.concat(types.includes(r.type) ? [] : [r.type]).map(tp => h('option', { value: tp, selected: tp === r.type }, FT.EVENT_LABELS[tp] || tp)));
+        const kind = h('input.f', { type: 'text', value: oneLine(r.kind), placeholder: 'Event type', 'aria-label': 'Event type', style: { marginTop: '3px', display: r.type === 'EVEN' || r.type === 'FACT' ? '' : 'none' } });
+        sel.addEventListener('change', () => { r.type = sel.value; r.offered = false; kind.style.display = r.type === 'EVEN' || r.type === 'FACT' ? '' : 'none'; });
         kind.addEventListener('input', () => { r.kind = kind.value; });
         const d = dateInput(r.date, r.dateAsks);
+        d.inp.setAttribute('aria-label', 'Date');
         for (const ev of ['input', 'change', 'blur']) d.inp.addEventListener(ev, () => { r.date = d.get(); r.dateAsks = d.asks(); });
-        const place = h('input.f', { type: 'text', value: oneLine(r.place), placeholder: 'Town, County, Country' });
+        const place = h('input.f', { type: 'text', value: oneLine(r.place), placeholder: 'Town, County, Country', 'aria-label': 'Place' });
         place.addEventListener('input', () => { r.place = place.value; });
         FT.PlaceBox.suggest(place, app);
         const county = FT.PlaceBox.checker(place, app, () => r.date);
         d.inp.addEventListener('change', county.update);
         place.addEventListener('change', () => { r.placeTyped = true; });
         if (r.placeTyped) county.update(); // the rows were drawn again
-        const value = h('input.f', { type: 'text', value: oneLine(r.value), placeholder: { OCCU: 'Occupation', RESI: 'Address', EDUC: 'School', RELI: 'Religion', TITL: 'Title' }[r.type] || 'Details' });
+        const value = h('input.f', { type: 'text', value: oneLine(r.value), placeholder: { OCCU: 'Occupation', RESI: 'Address', EDUC: 'School', RELI: 'Religion', TITL: 'Title' }[r.type] || 'Details', 'aria-label': 'Details' });
         value.addEventListener('input', () => { r.value = value.value; });
         // Death: the details box is for the cause of death (the rarely used event value stays if it has one)
-        const cause = h('input.f', { type: 'text', value: oneLine(r.cause), placeholder: 'Cause of death' });
+        const cause = h('input.f', { type: 'text', value: oneLine(r.cause), placeholder: 'Cause of death', 'aria-label': 'Cause of death' });
         cause.addEventListener('input', () => { r.cause = cause.value; });
         const showCause = () => { const d = r.type === 'DEAT' || !!(r.cause || '').trim(); cause.style.display = d ? '' : 'none'; value.style.display = d && !(r.value || '').trim() ? 'none' : ''; if (d && value.style.display === '') cause.style.marginTop = '3px'; };
         sel.addEventListener('change', showCause);
@@ -121,13 +126,14 @@
         const note = FT.V.noteBox(app.tree, r.note, { of: owner, placeholder: 'Note about this event', rows: 2, typed: r.noteTyped, oninput: () => { r.noteTyped = note.typed(); r.noteNow = note.text(); r.noteFormats = note.formats(); } });
         const noteRow = h('tr.note-row', { style: { display: r.note || r.noteNow ? '' : 'none' } }, h('td', { colspan: '5' }, note.el));
         // Rarely needed: where it goes in the order, and whether it is private
-        const sort = dateInput(r.sortDate, r.sortAsks);
+        const sort = dateInput(r.sortDate, r.sortAsks), sortLabel = h('label.lab', { title: 'Only used to sort events. It isn\'t shown as the event\'s date.' }, 'Sort as');
+        labelled(sortLabel, sort.inp);
         for (const ev of ['input', 'change', 'blur']) sort.inp.addEventListener(ev, () => { r.sortDate = sort.get(); r.sortAsks = sort.asks(); });
         sort.el.style.width = '200px';
         const priv = h('input', { type: 'checkbox', checked: !!r.private, onchange: () => { r.private = priv.checked; } });
         const moreRow = h('tr.note-row.more-row', { style: { display: r.sortDate || r.private ? '' : 'none' } }, h('td', { colspan: '5' },
           h('div', { style: { display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' } },
-            h('label.lab', { title: 'Only used to sort events. It isn\'t shown as the event\'s date.' }, 'Sort as'), sort.el,
+            sortLabel, sort.el,
             h('label', { style: { marginLeft: '12px' }, title: 'Can be excluded when you export' }, priv, ' Private'))));
         tb.append(h('tr.ev-row',
           h('td', sel, kind),
@@ -139,19 +145,23 @@
             h('button.iconbtn', { type: 'button', title: 'More options', onclick: () => { moreRow.style.display = ''; sort.inp.focus(); } }, '⋯'),
             h('button.iconbtn', { type: 'button', title: 'Move up', disabled: i === 0, onclick: () => { rows.splice(i - 1, 0, rows.splice(i, 1)[0]); draw(); } }, '▲'),
             h('button.iconbtn', { type: 'button', title: 'Move down', disabled: i === rows.length - 1, onclick: () => { rows.splice(i + 1, 0, rows.splice(i, 1)[0]); draw(); } }, '▼'),
-            h('button.iconbtn.del', { type: 'button', title: 'Remove this event', onclick: () => { rows.splice(i, 1); draw(); } }, '✕'))), noteRow, moreRow);
+            bin('Remove this event', () => { rows.splice(i, 1); draw(); }))), noteRow, moreRow);
       });
       table.appendChild(tb);
       if (rows.length) wrap.appendChild(table);
       const quick = types.slice(0, types === FT.FAMILY_EVENT_TYPES ? 2 : 5);
       wrap.appendChild(h('div', { style: { marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' } },
         h('span.muted', 'Add:'),
-        quick.map(tp => h('button.btn.small', { type: 'button', onclick: () => { rows.push({ type: tp }); draw(); focusLastDate(wrap); } }, FT.EVENT_LABELS[tp])),
+        quick.map(tp => h('button.btn.small', { type: 'button', onclick: () => {
+          const at = rows.findIndex(r => r.type === tp && unused(r)); // there is an empty one already
+          if (at < 0) { rows.push({ type: tp }); draw(); }
+          focusDate(wrap, at < 0 ? rows.length - 1 : at);
+        } }, FT.EVENT_LABELS[tp])),
         h('button.btn.small', { type: 'button', onclick: () => { rows.push({ type: types[quick.length] || 'EVEN' }); draw(); } }, 'Other…')));
       changed();
     };
     draw();
-    const toEvents = (list) => list.map(r => {
+    const toEvents = (list) => list.filter(r => !unused(r)).map(r => {
       const e = { type: r.type };
       const date = Dates.normalize(r.date || '');
       if (date) e.date = date;
@@ -179,7 +189,7 @@
       return e;
     }).filter(e => !FT.isBlankAttribute(e));
     // A death that only says that they died
-    const bareDeath = (r) => r.type === 'DEAT' && Object.entries(toEvents([r])[0]).every(([k, v]) => k === 'type' || (Array.isArray(v) && !v.length));
+    const bareDeath = (r) => r.type === 'DEAT' && !r.offered && Object.entries(toEvents([r])[0]).every(([k, v]) => k === 'type' || (Array.isArray(v) && !v.length));
     const withDeath = () => {
       const i = rows.findIndex(r => r.type === 'DEAT'); // one there already is only "not confirmed"
       return i < 0 ? rows.concat({ type: 'DEAT' }) : rows.map((r, j) => j === i ? Object.assign({}, r, { confirmed: true }) : r);
@@ -198,11 +208,7 @@
       ifNotDied: () => toEvents(withoutDeath()),
     };
   }
-  function focusLastDate(wrap) {
-    const rows = wrap.querySelectorAll('tbody tr.ev-row');
-    const last = rows[rows.length - 1];
-    if (last) { const i = last.querySelectorAll('input')[1]; if (i) i.focus(); }
-  }
+  function focusDate(wrap, at) { wrap.querySelectorAll('tr.ev-row')[at].querySelector('[aria-label=Date]').focus(); }
 
   function notesEditor(app, notes, of) {
     let list = notes.map(text => FT.V.noteBox(app.tree, text, { of, label: 'Note' }));
@@ -211,7 +217,7 @@
       clear(wrap);
       list.forEach((box, i) => {
         wrap.appendChild(h('div', { style: { display: 'flex', gap: '6px', marginBottom: '6px' } }, box.el,
-          h('button.iconbtn.del', { type: 'button', title: 'Remove this note', onclick: () => { list.splice(i, 1); draw(); } }, '✕')));
+          bin('Remove this note', () => { list.splice(i, 1); draw(); })));
       });
       wrap.appendChild(h('button.btn.small', { type: 'button', onclick: () => { const box = FT.V.noteBox(app.tree, '', { label: 'Note' }); list.push(box); draw(); box.focus(); } }, '+ Add note'));
     };
@@ -273,7 +279,7 @@
       clear(namesWrap);
       const tb = h('tbody');
       names.forEach((n, i) => {
-        const type = h('select.f', {}, Object.entries(FT.NAME_TYPES).map(([v, l]) => h('option', { value: v, selected: n.type === v, disabled: i === 0 ? v !== 'birth' : v === 'birth' && n.type !== 'birth' }, l))); // (only the first is the main name)
+        const type = h('select.f', { 'aria-label': 'Type of name' }, Object.entries(FT.NAME_TYPES).map(([v, l]) => h('option', { value: v, selected: n.type === v, disabled: i === 0 ? v !== 'birth' : v === 'birth' && n.type !== 'birth' }, l))); // (only the first is the main name)
         type.disabled = i === 0;
         type.addEventListener('change', () => { n.type = type.value; });
         const field = (k, ph) => {
@@ -281,7 +287,7 @@
           x.addEventListener('input', () => { n[k] = x.value; });
           return x;
         };
-        const cell = (k, label) => h('td', { style: { width: '25%' } }, h('div.cap', label), field(k, label));
+        const cell = (k, label) => h('td', { style: { width: '25%' } }, labelled(h('label.cap', label), field(k, label)));
         const given = cell('given', 'Given names'), surname = cell('surname', 'Surname');
         // The ⇄ button swaps the order the name is written in, e.g. "Mei-ling Lam" <-> "Lam Mei-ling"
         const flip = h('td', { style: { width: '1%', verticalAlign: 'bottom' } }, h('button.iconbtn.flip', { type: 'button',
@@ -289,13 +295,13 @@
           onclick: () => { n.surnameFirst = !n.surnameFirst; drawNames(); } }, '⇄'));
         tb.appendChild(h('tr',
           h('td', { style: { width: '19%', verticalAlign: 'bottom' } }, type),
-          h('td', { style: { width: '9%' } }, i === 0 ? [h('div.cap', 'Prefix'), field('prefix', 'Dr, Rev…')] : null),
+          h('td', { style: { width: '9%' } }, i === 0 ? labelled(h('label.cap', 'Prefix'), field('prefix', 'Dr, Rev…')) : null),
           ...(n.surnameFirst ? [surname, flip, given] : [given, flip, surname]),
-          h('td', { style: { width: '10%' } }, h('div.cap', 'Suffix'), field('suffix', 'Jr, III…')),
+          h('td', { style: { width: '10%' } }, labelled(h('label.cap', 'Suffix'), field('suffix', 'Jr, III…'))),
           h('td', { style: { width: '1%', whiteSpace: 'nowrap', verticalAlign: 'bottom' } }, i === 0 ? null : [
             h('button.iconbtn', { type: 'button', title: 'Move this name up', disabled: i <= 1, onclick: () => { names.splice(i - 1, 0, names.splice(i, 1)[0]); drawNames(); } }, '▲'),
             h('button.iconbtn', { type: 'button', title: 'Move this name down', disabled: i >= names.length - 1, onclick: () => { names.splice(i + 1, 0, names.splice(i, 1)[0]); drawNames(); } }, '▼'),
-            h('button.iconbtn.del', { type: 'button', title: 'Remove this name', onclick: () => { names.splice(i, 1); drawNames(); } }, '✕')])));
+            bin('Remove this name', () => { names.splice(i, 1); drawNames(); })])));
       });
       namesWrap.append(h('table.edit.names', tb),
         h('button.btn.small', { type: 'button', style: { marginTop: '4px' }, onclick: () => { names.push({ type: 'aka', given: '', surname: '' }); drawNames(); } }, '+ Other name (married, also known as, phonetic, romanized…)'));
@@ -311,27 +317,27 @@
     const never = h('input', { type: 'checkbox', checked: !!src.neverMarried });
     const sexSel = h('select.f', {}, [['M', 'Male'], ['F', 'Female'], ['X', 'Intersex / other'], ['U', 'Unknown']].map(([v, l]) => h('option', { value: v, selected: (src.sex || 'U') === v }, l)));
     const priv = h('input', { type: 'checkbox', checked: !!src.private });
-    const evs = eventTable(app, src.events || [], FT.PERSON_EVENT_TYPES, src.id);
+    const evs = eventTable(app, src.events || [], FT.PERSON_EVENT_TYPES, src.id, person ? [] : ['BIRT', 'DEAT']);
     const living = livingSwitch(app, src, evs);
     const notes = notesEditor(app, src.notes || [], src.id);
 
     const el = h('div',
       h('div.form-sec', { 'data-sec': 'names' }, h('h4', 'Names'), namesWrap,
         h('div.form-row', { style: { marginTop: '8px' } },
-          h('label.lab', 'Sex'), sexSel,
-          h('label.lab', { style: { marginLeft: '12px' }, title: 'Separate nicknames with commas' }, 'Nicknames'), nick,
+          labelled(h('label.lab', 'Sex'), sexSel),
+          labelled(h('label.lab', { style: { marginLeft: '12px' }, title: 'Separate nicknames with commas' }, 'Nicknames'), nick),
           h('label', { style: { marginLeft: '12px' }, title: 'Private people can be excluded when you export' }, priv, ' Private')),
-        living.el,
-        h('div.form-row',
-          h('label.lab', { title: 'Your own reference number for this person (GEDCOM REFN)' }, 'ID #'), refn,
-          h('label.lab', { style: { marginLeft: '12px', minWidth: 0 } }, 'FamilySearch ID'), fsid,
-          h('label.lab', { style: { marginLeft: '12px', minWidth: 0 }, title: 'Separate tags with commas' }, 'Tags'), tags)),
+        living.el),
       h('div.form-sec', { 'data-sec': 'events' }, h('h4', 'Events'), evs.el),
       h('div.form-sec', { 'data-sec': 'notes' }, h('h4', 'Notes'), notes.el),
       h('div.form-sec.minor', { 'data-sec': 'more' }, h('h4', 'More details'),
-        h('div.form-row', h('label.lab', 'Physical description'), descr),
         h('div.form-row',
-          h('label.lab', { title: 'A title of nobility or office (GEDCOM TITL). Put Dr, Rev and so on in the name prefix.' }, 'Title'), title,
+          labelled(h('label.lab', { title: 'Your own reference number for this person (GEDCOM REFN)' }, 'ID #'), refn),
+          labelled(h('label.lab', { style: { marginLeft: '12px', minWidth: 0 } }, 'FamilySearch ID'), fsid),
+          labelled(h('label.lab', { style: { marginLeft: '12px', minWidth: 0 }, title: 'Separate tags with commas' }, 'Tags'), tags)),
+        h('div.form-row', labelled(h('label.lab', 'Physical description'), descr)),
+        h('div.form-row',
+          labelled(h('label.lab', { title: 'A title of nobility or office (GEDCOM TITL). Put Dr, Rev and so on in the name prefix.' }, 'Title'), title),
           h('label', { style: { marginLeft: '12px' } }, never, ' Never married'))));
 
     return {
@@ -352,7 +358,8 @@
     buildForm, okToDiscard,
     /** Edit (pid) or create (pid=null). Resolves the new field values, or null if cancelled.
      * A new person who looks like someone in the tree is asked about first: resolves { existing: id } if that one is chosen.
-     * opts.family: who the new person will be linked to (see Match.matchesForNew). opts.linked: see newPersonDialog in tidy.js. */
+     * opts.family: who the new person will be linked to (see Match.matchesForNew). opts.linked: see newPersonDialog in tidy.js.
+     * opts.button: what the main button says for a new person. opts.skipLabel: another button, which resolves { skip: true }. */
     open(app, pid, opts) {
       opts = opts || {};
       const t = app.tree;
@@ -380,10 +387,12 @@
           onEnter: finish,
           cancel,
           buttons: [
+            opts.skipLabel ? { label: opts.skipLabel, action: async (close) => { if (await okToDiscard(entry)) close({ skip: true }); } } : null,
             { label: 'Cancel', action: cancel },
-            { label: person ? 'Save' : 'Add person', primary: true, action: finish },
-          ],
+            { label: person ? 'Save' : opts.button || 'Add person', primary: true, action: finish },
+          ].filter(Boolean),
         });
+        d.el.classList.add('edit-dialog');
         d.body.appendChild(form.el);
         d.footer.prepend(h('span.muted.left', { style: { fontSize: '.85em' } }, 'Ctrl+Enter to save'));
         setTimeout(() => form.focus(), 0);
@@ -413,7 +422,7 @@
           const id = role === 'husband' ? husband : wife;
           const label = id ? t.spouseLabel(t.person(id)) : 'Spouse';
           spouseWrap.appendChild(h('div.form-row',
-            h('label.lab', label), id ? h('span', { style: { minWidth: '260px' } }, nameText(t, id), ' ', h('span.years', t.lifespan(id))) : h('span.muted', { style: { minWidth: '260px' } }, 'none'),
+            h('span.lab', label), id ? h('span', { style: { minWidth: '260px' } }, nameText(t, id), ' ', h('span.years', t.lifespan(id))) : h('span.muted', { style: { minWidth: '260px' } }, 'none'),
             h('button.btn.small', { type: 'button', onclick: async () => {
               const r = await FT.UI.pickPerson(app, { title: 'Choose the ' + label.toLowerCase(), allowNew: false, exclude: [husband, wife, ...kids.map(k => k.id)].filter(Boolean) });
               if (r && r.id) { if (role === 'husband') husband = r.id; else wife = r.id; drawSpouses(); }
@@ -425,7 +434,7 @@
         clear(kidsWrap);
         if (!kids.length) kidsWrap.appendChild(h('div.muted', 'No children.'));
         kids.forEach((k, i) => {
-          const sel = h('select.f', {}, PEDI.concat(PEDI.some(([v]) => v === k.pedi) ? [] : [[k.pedi, k.pedi.charAt(0).toUpperCase() + k.pedi.slice(1)]]).map(([v, l]) => h('option', { value: v, selected: k.pedi === v }, l)));
+          const sel = h('select.f', { 'aria-label': 'Relationship of ' + nameText(t, k.id) + ' to the parents' }, PEDI.concat(PEDI.some(([v]) => v === k.pedi) ? [] : [[k.pedi, k.pedi.charAt(0).toUpperCase() + k.pedi.slice(1)]]).map(([v, l]) => h('option', { value: v, selected: k.pedi === v }, l)));
           sel.addEventListener('change', () => { k.pedi = sel.value; });
           kidsWrap.appendChild(h('div.form-row',
             h('span', { style: { width: '2em' }, class: 'muted' }, (i + 1) + '.'),
@@ -433,7 +442,7 @@
             sel,
             h('button.iconbtn', { type: 'button', title: 'Move up', disabled: i === 0, onclick: () => { kids.splice(i - 1, 0, kids.splice(i, 1)[0]); drawKids(); } }, '▲'),
             h('button.iconbtn', { type: 'button', title: 'Move down', disabled: i === kids.length - 1, onclick: () => { kids.splice(i + 1, 0, kids.splice(i, 1)[0]); drawKids(); } }, '▼'),
-            h('button.iconbtn.del', { type: 'button', title: 'Remove from this family (the person is not deleted)', onclick: () => { kids.splice(i, 1); drawKids(); } }, '✕')));
+            bin('Remove from this family (the person is not deleted)', () => { kids.splice(i, 1); drawKids(); })));
         });
         if (kids.length > 1) kidsWrap.appendChild(h('button.btn.small', { type: 'button', onclick: () => {
           kids.sort((a, b) => Dates.compare(FT.sortDate(t.birth(t.person(a.id))), FT.sortDate(t.birth(t.person(b.id))))); drawKids();
@@ -469,6 +478,7 @@
             { label: 'Save', primary: true, action: finish },
           ],
         });
+        d.el.classList.add('edit-dialog');
         d.body.append(
           h('div.form-sec', h('h4', 'Couple'), spouseWrap,
             h('label', { title: 'They had children together but did not marry' }, notMarried, ' Not married (they had children together but did not marry)'),

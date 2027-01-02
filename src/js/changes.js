@@ -143,7 +143,7 @@
 
     function source(a, b) {
       const c = collector((a || b).id), x = a || {}, y = b || {}, repo = (t, s) => (t.repository(s.repo) || {}).name;
-      const words = [['type', 'Type'], ['quality', 'Quality'], ['title', 'Title'], ['author', 'Author'], ['other', 'Additional info'], ['publ', 'Publisher / facts'], ['callno', 'Call number'], ['text', 'Actual text']];
+      const words = [['type', 'Type'], ['quality', 'Quality'], ['title', 'Title'], ['author', 'Author'], ['other', 'Other details'], ['publ', 'Publisher'], ['callno', 'Call number'], ['text', 'Text from the source']];
       const short = (s) => (s.abbr !== s.title ? s.abbr : '');
       for (const [k, label] of words) c.add(label, x[k], y[k]);
       c.add('Short title', short(x), short(y));

@@ -45,21 +45,20 @@
     const find = h('input.f', { type: 'search', placeholder: 'Search names, places, notes, sources…', value: app.findText || '', 'aria-label': 'Search tree' });
     const out = h('div.find-out');
 
-    const about = (x) => {
-      if (x.group === 'places') return 'Used for ' + plural(x.uses, 'event');
-      if (x.group === 'people') return '';
-      if (x.source && !x.owner) return '';
-      const who = t.person(x.owner) ? [nameText(t, x.owner), t.lifespan(x.owner)].filter(Boolean).join(' ') : t.source(x.owner) ? t.sourceTitle(x.owner) : ownerText(t, x.owner);
-      return [who, x.label, x.source && t.sourceTitle(x.source)].filter(Boolean).join(' · ');
+    /** Whose it is, for the first line */
+    const owner = (x) => {
+      if (x.group === 'places' || (x.source && !x.owner)) return '';
+      return t.person(x.owner) ? [nameText(t, x.owner), t.lifespan(x.owner)].filter(Boolean).join(' ') : t.source(x.owner) ? t.sourceTitle(x.owner) : ownerText(t, x.owner);
     };
+    const about = (x) => (x.group === 'places' ? 'Used for ' + plural(x.uses, 'event') : x.source && !x.owner ? '' : [x.label, x.source && t.sourceTitle(x.source)].filter(Boolean).join(' · '));
     const row = (x, q) => {
       const go = () => { app.findText = find.value; d.close(); goTo(app, x); };
       if (x.group === 'people') {
         const p = t.person(x.person);
-        return h('div.item', act(go), h('span', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || '·'), ' ', nameText(t, p), numberMark(p, true)), h('span.sub', [t.lifespan(p), p.id].filter(Boolean).join(' · ')));
+        return h('div.item', act(go), h('span', h('span.sexmark.' + p.sex, SEX_MARK[p.sex] || '·'), ' ', nameText(t, p), numberMark(p, true), FT.UI.foundBy(t, p, q)), h('span.sub', [t.lifespan(p), p.id].filter(Boolean).join(' · ')));
       }
-      const line = about(x);
-      return h('div.item.find-item', act(go), h('div', Search.excerpt(x.text, q).map(s => (s.hit ? h('mark', s.text) : s.text))), line ? h('div.muted', line) : null);
+      const line = about(x), name = owner(x);
+      return h('div.item.find-item', act(go), name ? h('div.find-who', name) : null, h('div', Search.excerpt(x.text, q).map(s => (s.hit ? h('mark', s.text) : s.text))), line ? h('div.muted', line) : null);
     };
     const draw = () => {
       const q = find.value.trim();

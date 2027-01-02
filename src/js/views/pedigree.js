@@ -7,7 +7,7 @@
 
   const GENS = [3, 4, 5, 6, 7];
   const GAPX = 26;     // between a box and the next generation
-  const ARROW = 24;    // room after the last generation for the arrows
+  const ARROW = 28;    // room after the last generation for the arrows
   const SIDE = 170;    // room before the first generation for spouses and children
   const STEP = 60;     // the least a generation is set in from the one before
   /** The shortest a row can be and still be read. Seven generations are 64 rows, so they get smaller print. */
@@ -54,8 +54,8 @@
     const need = least(n), narrow = room.w < need.w, low = room.h < need.h;
     if (n >= 7 && (narrow || low)) {
       const ok = await FT.UI.confirm('Show ' + n + ' generations?',
-        `This window is too small to fit ${n} generations, so you will need to scroll to see everyone.\n\n` +
-        `Size needed: ${need.w} × ${need.h} pixels. Available: ${Math.round(room.w)} × ${Math.round(room.h)}. Try enlarging the window${narrow && FT.Sidebar.shown() ? ' or hiding the names sidebar' : ''}.`, 'Show ' + n + ' generations');
+        `This window is too small to fit ${n} generations, so you will need to scroll to see everyone. ` +
+        `Try enlarging the window${narrow && FT.Sidebar.shown() ? ' or hiding the names sidebar' : ''}.`, 'Show ' + n + ' generations');
       if (!ok) return;
     }
     st.gens = n;
@@ -89,12 +89,12 @@
     const lines = svg('svg', { width: W, height: H });
     box.appendChild(lines);
     // The heading goes in the empty corner above the first generation, so it takes no height from the chart
-    const HEAD = 66;
-    const under = xs.findIndex((x, k) => k > 0 && H / Math.pow(2, k + 1) - hs[k] / 2 < HEAD);
-    box.appendChild(h('div.ped-head', { style: { width: Math.min(620, (under < 0 ? W : xs[under]) - 14) + 'px' } },
-      h('h1', { title: 'Pedigree of ' + nameText(t, pid) }, 'Pedigree of ', nameText(t, pid), numberMark(t.person(pid))),
+    const HEAD = 66, TITLE = 32;
+    const title = h('h1', { title: 'Pedigree of ' + nameText(t, pid) }, 'Pedigree of ', nameText(t, pid), numberMark(t.person(pid)));
+    const head = h('div.ped-head', title,
       h('div', h('span.muted', 'Generations '),
-        GENS.map(n => h('button.btn.small' + (n === G ? '.primary' : ''), { title: 'Show ' + n + ' generations', onclick: () => setGens(app, st, n, space) }, String(n))))));
+        GENS.map(n => h('button.btn.small' + (n === G ? '.primary' : ''), { title: 'Show ' + n + ' generations', onclick: () => setGens(app, st, n, space) }, String(n)))));
+    box.appendChild(head);
 
     // Which set of parents each person shows: the main ones unless switched with the ⇄ button
     // (someone raised by a step-parent can follow that line instead).
@@ -185,6 +185,11 @@
           style: { left: (x + BW + 3) + 'px', top: (y + BH / 2 - Math.min(24, BH) / 2) + 'px', height: Math.min(24, BH) + 'px' }, onclick: () => shift(n) }, '▸'));
       }
     }
+    // How far the heading can go before it meets a box that is there
+    const reach = (low) => Math.min(Math.max(W, space.w), ...[...box.querySelectorAll('.pbox')].map(b => pos[b.dataset.slot]).filter(b => b.y < low).map(b => b.x)) - 14;
+    head.style.width = reach(HEAD) + 'px';
+    title.style.width = reach(TITLE) + 'px';
+
     /** Move the chart one generation towards the person in slot n of the last one: to the father or mother on that line. */
     function shift(n) { app.go(slots[n >> (G - 2)].id); }
 

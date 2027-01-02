@@ -98,11 +98,11 @@
     if (VERSIONS.some(x => x[0] === kept.version)) version.value = kept.version;
     const versionHint = h('p.muted.exp-hint'), livingHint = h('p.muted.exp-hint'), person = h('div.rep-who'), count = h('p.muted.exp-hint', { role: 'status' });
     const parts = Object.fromEntries(Sharing.PARTS.map(x => [x.key, tick(x.label, !(kept.without || []).includes(x.key), { 'data-part': x.key })]));
-    const priv = tick('Private people and details', true, { 'data-part': 'private' });
+    const priv = tick('Exclude everything marked private', true, { 'data-part': 'private', id: 'exp-private' }), marked = t.people().filter(p => p.private).length;
     const bundle = tick('Include copies of the files (.gdz)', !!kept.bundle, { 'data-part': 'bundle' }), bundleHint = h('p.muted.exp-hint.exp-under');
     bundle.row.classList.add('exp-under');
 
-    const chosen = () => ({ version: version.value, living: living.value, people, excludePrivate: !priv.box.checked, bundle: bundle.box.checked && !bundle.box.disabled,
+    const chosen = () => ({ version: version.value, living: living.value, people, excludePrivate: priv.box.checked, bundle: bundle.box.checked && !bundle.box.disabled,
       parts: Object.fromEntries(Object.entries(parts).map(([k, x]) => [k, x.box.checked && !x.box.disabled])) });
     const kind = () => Sharing.PEOPLE.find(x => x.key === who.value);
     const drawPerson = () => {
@@ -136,7 +136,7 @@
       }, 0);
     };
 
-    const d = dialog({ title: 'Export GEDCOM', buttons: [{ label: 'Cancel' }, { label: 'Export…', primary: true, action: (close) => {
+    const d = dialog({ title: 'Export', buttons: [{ label: 'Cancel' }, { label: 'Export…', primary: true, action: (close) => {
       const o = chosen();
       app.viewState.export = { version: o.version, without: Object.keys(parts).filter(k => !(k === 'submitter' ? submitter : parts[k].box.checked)), bundle: bundle.box.checked };
       app.saveViewState();
@@ -145,16 +145,17 @@
     } }] });
     d.el.classList.add('exp-dialog');
     const row = (label, box, ...more) => [h('label.rep-label', { for: box.id }, label), h('div', box, more)];
-    d.body.append(h('div.exp-grid', row('GEDCOM version', version, versionHint), row('People', who, person, count), row('Living people', living, livingHint),
-      h('div.rep-label', 'Include'), h('div.exp-parts', { role: 'group', 'aria-label': 'Include' },
-        parts.notes.row, parts.sources.row, parts.contact.row, parts.submitter.row, priv.row, parts.media.row, bundle.row, bundleHint)));
-    priv.row.title = 'If cleared, leaves out private people, families and events, the marriage details of private people, and sources used only for these. Check whether notes on other people mention anyone private.';
+    d.body.append(h('div.exp-grid', row('People', who, person, count), row('Living people', living, livingHint),
+      h('div.rep-label', 'Private'), h('div', priv.row, h('p.muted.exp-hint.exp-under', marked ? (marked === 1 ? '1 person is' : marked.toLocaleString() + ' people are') + ' marked private.' : 'No one is marked private.')),
+      row('GEDCOM version', version, versionHint), h('div.rep-label', 'Include'), h('div.exp-parts', { role: 'group', 'aria-label': 'Include' },
+        parts.notes.row, parts.sources.row, parts.contact.row, parts.submitter.row, parts.media.row, bundle.row, bundleHint)));
+    priv.row.title = 'Leaves out private people, families and events, the marriage details of private people, and sources used only for these. Check whether notes on other people mention anyone private.';
     parts.contact.row.title = 'Addresses, phone numbers, email addresses and websites of people. Addresses of repositories are always included with sources.';
     parts.submitter.box.addEventListener('change', () => { submitter = parts.submitter.box.checked; });
     who.addEventListener('change', drawPerson);
     for (const x of [version, living, bundle.box, priv.box, ...Object.values(parts).map(y => y.box)]) x.addEventListener('change', draw);
     drawPerson();
-    version.focus();
+    who.focus();
   }
 
   async function write(app, o) {

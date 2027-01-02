@@ -142,6 +142,24 @@
   }
   /** The label of the first field that is needed and still empty, or '' */
   const missing = (tpl, values) => (tpl.fields.find(([key, , , must]) => must && !(values[key] || '').trim()) || ['', ''])[1];
+  // What a source of a kind is about, for known()
+  const ABOUT = { birthCertificate: ['BIRT'], marriageCertificate: ['MARR'], deathCertificate: ['DEAT'], parish: ['BAPM', 'CHR', 'MARR', 'MARB', 'BURI'], burial: ['BURI', 'CREM'], census: ['CENS'], passengers: ['EMIG', 'IMMI'],
+    naturalisation: ['NATU'], will: ['WILL', 'PROB'] };
+  /** What the tree knows already for the fields of a template. about: { name, couple: both names, event: what the source is for, own(type): their event of that type },
+   * an event being { type, date: as it is shown, year, place } */
+  function known(tpl, about) {
+    const out = {}, types = ABOUT[tpl.key] || [], has = (key) => tpl.fields.some(x => x[0] === key), put = (key, text) => { if (text && has(key)) out[key] = text; };
+    if (!about) return out;
+    if (!['interview', 'knowledge'].includes(tpl.key)) put('who', tpl.key === 'marriageCertificate' ? about.couple : about.name);
+    const e = about.event ? (types.includes(about.event.type) ? about.event : null) : /Certificate$/.test(tpl.key) ? about.own(types[0]) : null;
+    if (!e) return out;
+    const places = (e.place || '').split(/,\s*/);
+    put('year', e.year);
+    put(e.type === 'WILL' ? 'written' : e.type === 'PROB' ? 'proved' : 'date', e.date);
+    if (has('country') && places.length > 1) put('country', places.pop());
+    put('place', places.join(', '));
+    return out;
+  }
   /** Is anything typed in the fields of this template? What was typed for another one doesn't count. */
   const started = (tpl, values) => tpl.fields.some(([key]) => (values[key] || '').trim());
   /** Templates with every word typed, in their name, use or other words. fold: see model.js */
@@ -176,6 +194,8 @@
     }
     return { rest: rest.join(', '), pairs };
   }
+  /** Can all of this entry be shown in boxes for these parts? */
+  const onlyParts = (text, labels) => { const e = readEntry(text); return !e.rest && e.pairs.every(([k]) => labels.some(x => x.toLowerCase() === k.toLowerCase())); };
   const writeEntry = ({ rest, pairs }) => [rest, ...pairs.filter(([, v]) => v.trim()).map(([k, v]) => k + ': ' + v.trim())].filter(Boolean).join(', ');
   const partOf = (text, label) => (readEntry(text).pairs.find(([k]) => k.toLowerCase() === label.toLowerCase()) || ['', ''])[1];
   /** The same entry with one of its parts changed. labels: the order they go in */
@@ -186,7 +206,7 @@
     return writeEntry(entry);
   }
 
-  const api = { TEMPLATES, fill, apply, missing, started, search, PARTS, partsFor, partOf, setPart };
+  const api = { TEMPLATES, fill, apply, known, missing, started, search, PARTS, partsFor, partOf, onlyParts, setPart };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.FT = root.FT || {}; root.FT.Templates = api; }
 })(typeof window !== 'undefined' ? window : globalThis);

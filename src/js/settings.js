@@ -10,7 +10,7 @@
   const COLOR = /^#[0-9a-f]{6}$/i;
   const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
   const LIST = {
-    // Program
+    // (the order here is not that of the window)
     openLast: { std: true, values: YES_NO },
     keepBackups: { std: 100, values: [10, 25, 50, 100, 250, 500] }, // for each tree file
     namesAtStart: { std: 'last', values: ['last', 'open', 'closed'] },
@@ -19,7 +19,6 @@
     countyCheck: { std: false, values: YES_NO }, // when a place is typed, and in Tools > Places (see placebox.js)
     checkDuplicates: { std: true, values: YES_NO }, // when a person is added (see newPersonDialog in tidy.js)
     units: { std: 'cm', values: ['cm', 'in'] }, // for the size of printed charts
-    // General
     startWith: { std: 'home', values: ['home', 'last'] },
     startView: { std: 'last', values: ['last', 'pedigree', 'family', 'tree', 'namelist', 'descendants', 'individual', 'timeline', 'relationship', 'sources', 'map'] },
     sideStart: { std: 'last', values: ['last', 'all', 'recent', 'bookmarks'] },
@@ -54,7 +53,6 @@
     checkSurname: { std: true, values: YES_NO },
     checkOtherGiven: { std: false, values: YES_NO },
     checkOtherSurname: { std: false, values: YES_NO },
-    // Display
     theme: { std: 'burgundy', values: ['burgundy', 'blue', 'green', 'red', 'purple', 'silver', 'olive', 'indigo', 'slate'] }, // see app.css
     contrast: { std: 'standard', values: ['standard', 'high', 'maximum'] },
     chartColor: { std: '', values: [''], color: true }, // '#rrggbb', or '' for the theme's own
