@@ -82,7 +82,7 @@ test('a damaged backup is refused, and nothing is left behind', async (t) => {
     assert.ok(!fs.existsSync(to));
   }
   await writeZip(file, [{ name: 'other.txt', time: new Date(), data: Buffer.from('x') }]);
-  await assert.rejects(unpack(file, to, 'x'), /no family tree/);
+  await assert.rejects(unpack(file, to, 'x'), /No family tree/);
 });
 
 test('stopping part way leaves the file that was there', async (t) => {

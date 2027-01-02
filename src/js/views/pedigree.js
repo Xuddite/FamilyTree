@@ -54,8 +54,8 @@
     const need = least(n), narrow = room.w < need.w, low = room.h < need.h;
     if (n >= 7 && (narrow || low)) {
       const ok = await FT.UI.confirm('Show ' + n + ' generations?',
-        `This window is too small to fit ${n} generations, so you will need to scroll to see everyone. ` +
-        `Try enlarging the window${narrow && FT.Sidebar.shown() ? ' or hiding the names sidebar' : ''}.`, 'Show ' + n + ' generations');
+        `The window is too small to fit ${n} generations. You will need to scroll to see everyone. ` +
+        `To make more room, enlarge the window${narrow && FT.Sidebar.shown() ? ' or hide the names sidebar' : ''}.`, 'Show ' + n + ' generations');
       if (!ok) return;
     }
     st.gens = n;
@@ -154,7 +154,7 @@
       if (!p) {
         const role = n % 2 === 0 ? 'husband' : 'wife';
         const cpf = shownParents(child);
-        box.appendChild(h('div.pbox.blank' + (BH < 18 ? '.tiny' : ''), { ...act(() => app.addParent(child.id, role, cpf && cpf.fam)), 'data-slot': n, style, title: 'Add this parent of ' + nameText(t, child) },
+        box.appendChild(h('div.pbox.blank' + (BH < 18 ? '.tiny' : ''), { ...act(() => app.addParent(child.id, role, cpf && cpf.fam)), 'data-slot': n, style, title: 'Add parent of ' + nameText(t, child) },
           '+ Add ' + t.parentLabel({ sex: t.emptySlotSex(cpf && cpf.family, role) }).toLowerCase()));
         continue;
       }
@@ -181,7 +181,7 @@
       }, '⇄ ' + (t.parentFamilies(p.id).findIndex(pf => pf.fam === shownParents(p).fam) + 1) + '/' + npf) : null);
       box.appendChild(b);
       if (hasMore) {
-        box.appendChild(h('button.ped-more', { tabindex: '-1', 'data-more': n, title: 'More ancestors. Click to move the chart back one generation on this line.',
+        box.appendChild(h('button.ped-more', { tabindex: '-1', 'data-more': n, title: 'More ancestors. Click to move the chart back one generation.',
           style: { left: (x + BW + 3) + 'px', top: (y + BH / 2 - Math.min(24, BH) / 2) + 'px', height: Math.min(24, BH) + 'px' }, onclick: () => shift(n) }, '▸'));
       }
     }
@@ -198,11 +198,11 @@
     const side = h('div.ped-side', { style: { left: 0, top: Math.max(HEAD, rootPos.y - 70) + 'px', width: (left - 20) + 'px' } });
     const fams = t.spouseFamilies(pid);
     side.appendChild(h('h5', 'Spouses'));
-    if (!fams.length) side.appendChild(h('div.muted', 'none recorded'));
+    if (!fams.length) side.appendChild(h('div.muted', 'None recorded'));
     for (const sf of fams) side.appendChild(h('div', personLink(app, sf.spouse, { years: false, blank: 'unknown' })));
     const kids = t.allChildren(pid);
     side.appendChild(h('h5', { style: { marginTop: '10px' } }, 'Children'));
-    if (!kids.length) side.appendChild(h('div.muted', 'none recorded'));
+    if (!kids.length) side.appendChild(h('div.muted', 'None recorded'));
     for (const c of kids.slice(0, 14)) side.appendChild(h('div', '◂ ', personLink(app, c, { years: false })));
     if (kids.length > 14) side.appendChild(h('div.muted', '+ ' + (kids.length - 14) + ' more'));
     const sibs = t.siblingList(pid);

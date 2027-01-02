@@ -12,7 +12,7 @@
   const VIEW_W = 560; // the least a view needs beside it
   const ROWS = 17, SUMMARY = 8.5, DAY = 5; // the least height of the list (10 people) and of what is under it, as times the size of the text
   const LISTS = [['all', 'Everyone'], ['recent', 'Recent'], ['bookmarks', 'Bookmarks']];
-  const EMPTY = { all: 'No matches.', recent: 'Recently viewed people appear here.', bookmarks: 'No bookmarks yet. Right-click a name to add one.' };
+  const EMPTY = { all: 'No matches', recent: 'No recent people', bookmarks: 'No bookmarks. Right-click a name to add one.' };
 
   const sb = {
     st: { w: START_W, hidden: false, list: 'all', summary: true, day: true },
@@ -44,7 +44,7 @@
         if (to) { e.preventDefault(); to.focus(); }
       });
       const grip = h('div.sb-grip', { role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': 'Names sidebar width',
-        title: 'Drag to resize · double-click to reset',
+        title: 'Drag to resize. Double-click to reset.',
         onmousedown: (e) => this.drag(e), ondblclick: () => this.setWidth(START_W, true),
         onkeydown: (e) => { const by = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (by) { e.preventDefault(); this.setWidth(this.width() + by * this.side(), true); } } });
       this.el.append(grip, h('div.sb-lists', this.tabs), this.search, h('div.sb-head', h('span', 'Name'), h('span', 'Born'), h('span', 'Died')), this.list, this.buildSummary(), this.buildDay());
@@ -163,9 +163,9 @@
       ].filter(Boolean);
       const more = [count(p.notes.length, 'note'), count(FT.Sources.count(t, p.id), 'source'), FT.MediaFiles.count(t.photos(p)).replace(', ', ' · ')].filter(Boolean).join(' · ');
       return [h('div.sb-sum-name', link(p, { view: 'individual', years: true })),
-        h('div.muted', more || 'No notes or sources.'),
-        events.length ? h('table.facts', events) : h('div.muted', 'No events recorded.'),
-        family.length ? h('table.facts', family) : h('div.muted', 'No family recorded.')];
+        h('div.muted', more || 'No notes or sources'),
+        events.length ? h('table.facts', events) : h('div.muted', 'No events recorded'),
+        family.length ? h('table.facts', family) : h('div.muted', 'No family recorded')];
     },
 
     // ---------- on this day ----------
@@ -194,7 +194,7 @@
       clear(this.dayBody).append(list.length ? h('table.facts', list.map(x => h('tr', h('th', x.year === null ? '' : Dates.yearText(x.year)),
         h('td', x.people.map((p, i) => [i ? ' & ' : '', FT.UI.personLink(app, p, { view, sex: false, star: false, years: false })]),
           h('span.muted', ' · ' + DID[x.type] + (x.year === null ? '' : ago(x.year)))))))
-        : h('div.muted', 'No births, marriages or deaths on this day.'));
+        : h('div.muted', 'No births, marriages or deaths on this day'));
       this.dayBody.scrollTop = 0;
     },
 

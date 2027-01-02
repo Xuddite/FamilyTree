@@ -61,7 +61,7 @@
       Trees.note();
       if (!this.tree) this.render();
       FT.PlaceMap.prepare();
-      if (problem) FT.UI.notice('Your settings', problem);
+      if (problem) FT.UI.notice('Settings', problem);
     },
 
     /** The room for the view has changed: draw again the ones that are made to fit it. */
@@ -93,7 +93,7 @@
           const failed = (why) => { // tried again in a minute
             if (doc.recovered === seq) doc.recovered = null;
             doc.failures = (doc.failures || 0) + 1;
-            if (doc.failures === 2) toast(`Your unsaved changes to "${this.treeTitle(Trees.of(doc))}" can't be autosaved: ${why}. Save your tree to keep them.`, true);
+            if (doc.failures === 2) toast(`Could not autosave "${this.treeTitle(Trees.of(doc))}": ${why}. Save the tree to keep your changes.`, true);
           };
           let text;
           try { text = FT.Gedcom7.exportGedcom7(t); } catch (e) { console.error('Could not keep a recovery copy:', e); failed(reason(e)); continue; }
@@ -120,12 +120,12 @@
       const when = new Date(info.time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
       let r = null;
       while (!r) r = await choose('Restore unsaved changes?', // Escape isn't an answer: ask until one is chosen
-        `FamilyTree closed before your latest changes to "${info.title || 'your tree'}" were saved. Do you want to restore them?\n\nLast autosaved: ${when}`,
+        `FamilyTree closed before the changes to "${info.title || 'Family Tree'}" were saved. Do you want to restore them?\n\nLast autosaved: ${when}`,
         [{ key: 'discard', label: 'Discard', danger: true }, { key: 'restore', label: 'Restore', primary: true }]);
       if (r === 'discard') { Storage.clearRecovery(slot); Trees.badSlots.delete(slot); return null; }
       const rec = await Storage.restoreRecovery(slot);
       if (!rec || rec.error || !rec.text || !this.load(rec.text, rec.path)) {
-        toast((rec && rec.error) || 'The unsaved changes could not be restored. A copy is still in the recovery folder.', true);
+        toast((rec && rec.error) || 'Could not restore the unsaved changes. A copy is in the recovery folder.', true);
         return null;
       }
       this.newName = rec.path ? null : (rec.newName || null);
@@ -161,15 +161,15 @@
     /** Ask what to do with a form's typing, if there is any. Resolves true once the form is closed. */
     async finishForm(form) {
       if (!form.changed()) { form.discard(); return true; }
-      const r = await choose('Save changes?', `You have unsaved changes to ${form.what}.`, [
-        { key: 'back', label: 'Keep editing' }, { key: 'discard', label: 'Discard', danger: true }, { key: 'save', label: 'Save changes', primary: true }]);
+      const r = await choose('Save changes?', `Do you want to save changes to ${form.what}?`, [
+        { key: 'back', label: 'Cancel' }, { key: 'discard', label: 'Discard', danger: true }, { key: 'save', label: 'Save', primary: true }]);
       if (r === 'discard') { form.discard(); return true; }
       if (r !== 'save') return false;
       const before = new Set(document.querySelectorAll('.overlay'));
       form.save();
       await new Promise(done => setTimeout(done, 0)); // the tree is changed just after the form closes
       if (this.forms.includes(form)) return false; // it couldn't be saved, and says why
-      if ([...document.querySelectorAll('.overlay')].some(o => !before.has(o))) { toast('Finish the open window first', true); return false; }
+      if ([...document.querySelectorAll('.overlay')].some(o => !before.has(o))) { toast('Close the open window first.', true); return false; }
       return true;
     },
     async finishForms() {
@@ -195,17 +195,17 @@
       const tb = (ico, label, title, cmd, id) => h('button.tb', { id, title, onclick: () => this.command(cmd) }, h('span.ico', ico), label);
       this.el = {};
       this.el.title = h('span.title', 'FamilyTree');
-      this.el.back = tb('◀', '', 'Back (Alt+Left or mouse back button)', 'back');
-      this.el.fwd = tb('▶', '', 'Forward (Alt+Right or mouse forward button)', 'forward');
+      this.el.back = tb('◀', '', 'Back (Alt+Left)', 'back');
+      this.el.fwd = tb('▶', '', 'Forward (Alt+Right)', 'forward');
       this.el.home = tb('⌂', 'Primary individual', 'Go to the primary individual (Ctrl+H)', 'home');
       this.el.find = h('input#quickfind', { type: 'search', placeholder: 'Find a person…  (Ctrl+F)', autocomplete: 'off' });
       this.el.findWrap = h('div#quickfind-wrap', this.el.find);
       this.el.undo = tb('↶', 'Undo', 'Undo (Ctrl+Z)', 'undo');
       this.el.redo = tb('↷', 'Redo', 'Redo (Ctrl+Y)', 'redo');
-      this.el.add = tb('＋', 'Add person', 'Add person with no family links yet', 'addPerson');
+      this.el.add = tb('＋', 'Add person', 'Add a person without family links', 'addPerson');
       this.el.save = tb('💾', 'Save', 'Save (Ctrl+S)', 'save');
       const fileBtn = h('button.tb', { title: 'File', onclick: (e) => this.fileMenu(e.currentTarget) }, h('span.ico', '☰'), 'File');
-      this.el.search = tb('⌕', 'Search', 'Search names, places, notes, sources and more (Ctrl+Shift+F)', 'findEverywhere');
+      this.el.search = tb('⌕', 'Search', 'Search tree (Ctrl+Shift+F)', 'findEverywhere');
       top.append(this.el.title, this.el.back, this.el.fwd, this.el.home, this.el.findWrap, this.el.search, h('span.spacer'),
         this.el.add, this.el.undo, this.el.redo, this.el.save);
       if (!Storage.isNative) top.append(fileBtn);
@@ -248,7 +248,7 @@
         { label: 'Search tree…', sub: 'Ctrl+Shift+F', action: () => this.command('findEverywhere') },
         { label: 'Advanced search…', action: () => this.command('advancedSearch') },
         '-',
-        { label: 'Find duplicate people…', action: () => this.command('duplicates') },
+        { label: 'Find duplicates…', action: () => this.command('duplicates') },
         { label: 'Places…', action: () => this.command('places') },
         { label: 'Find problems…', action: () => this.command('problems') },
         '-',
@@ -325,7 +325,7 @@
         e.preventDefault();
         const f = e.dataTransfer.files[0];
         if (!f) return;
-        if (document.querySelector('.overlay')) { toast('Close the open window first, then drop the file again', true); return; }
+        if (document.querySelector('.overlay')) { toast('Close the open window first.', true); return; }
         if (!(await this.finishForms())) return;
         // In the Windows program, open it from disk so Save writes back to that file
         const full = Storage.pathForFile(f);
@@ -343,7 +343,7 @@
     loadFile(f) {
       if (!f) return false;
       if (f.bundle) { if (Trees.room()) FT.Backup.restore(this, f.bundle); return false; } // a .gdz file is unpacked first
-      if (f.error || f.text == null) { toast(f.error || 'That file could not be opened.', true); return false; }
+      if (f.error || f.text == null) { toast(f.error || 'Could not open the file.', true); return false; }
       return this.load(f.text, f.path, f.note);
     },
 
@@ -386,7 +386,7 @@
         (skipped ? `\nNot imported: ${skipped}.` : '') +
         FT.Gedcom.linksText(rep).map(x => '\n' + x).join('') +
         (damaged ? '\n' + damaged : '') + (rep.lost && rep.lost.length ? '\n' + rep.lost.join('\n') : '') + (note ? '\n' + note : '') +
-        `\n\nSaving will create a new file, "${this.newName}". The original file won't be changed.`);
+        `\n\nSaving will create a new file, "${this.newName}". The original file will not be changed.`);
       return true;
     },
 
@@ -482,7 +482,7 @@
         this.syncDirty();
         this.writeRecovery(); // nothing unsaved now: the recovery copy is no longer needed
         if (r.backupWarning) toast(r.backupWarning, true);
-        else toast('Saved' + (r.backup ? ' (previous version backed up)' : ''));
+        else toast('Saved' + (r.backup ? '. Backup created.' : ''));
         this.render();
         return true;
       } catch (e) {
@@ -499,7 +499,7 @@
       let r;
       do {
         if (r) await FT.ChangeList.open(this, true); // then asks again
-        r = await choose('Unsaved changes', 'Do you want to save changes to "' + (Trees.active ? Trees.name(Trees.active) : this.treeTitle()) + '"?', [
+        r = await choose('Save changes?', 'Do you want to save changes to "' + (Trees.active ? Trees.name(Trees.active) : this.treeTitle()) + '"?', [
           { key: 'review', label: 'Review changes…', left: true }, { key: 'cancel', label: 'Cancel' }, { key: 'discard', label: "Don't save", danger: true }, { key: 'save', label: 'Save', primary: true },
         ]);
       } while (r === 'review');
@@ -524,7 +524,7 @@
      * Returns [{ file, form, title }], or null if none were chosen. */
     async pickPictures() {
       if (Storage.isNative && !this.path) {
-        const ok = await confirm('Save the tree first', 'Photos and files are stored in a "media" folder next to your tree file, so you need to save the tree before adding any.\n\nSave it now?', 'Save…');
+        const ok = await confirm('Save the tree first', 'Photos and files are stored in a "media" folder next to the tree file. Save the tree before adding them.\n\nDo you want to save it now?', 'Save…');
         if (!ok || !(await this.save(false))) return null;
       }
       const r = await FT.Backup.working('Copying files…', () => Storage.addPhotos(this.path), 400);
@@ -537,7 +537,7 @@
       if (!files || !t.owner(pid)) return; // (another tree may be shown by now, or whoever it was for deleted)
       const hadMain = !!t.mainPhoto(pid), photos = files.filter(f => FT.MediaFiles.kind(f) === 'photo').length;
       t.addPhotos(pid, files);
-      if (files.length === 1) toast(!photos ? 'File added' : 'Photo added' + (hadMain || !t.person(pid) ? '' : ' as the main photo'));
+      if (files.length === 1) toast(!photos ? 'File added' : 'Photo added' + (hadMain || !t.person(pid) ? '' : ' as main photo'));
       else toast(files.length + (photos === files.length ? ' photos added' : ' files added'));
     },
 
@@ -551,7 +551,7 @@
       const users = Object.values(t.data.people).filter(p => (p.media || []).some(l => l.id === mid) && p.id !== pid);
       const caption = h('input.f', { type: 'text', value: rec.title || '', 'aria-label': 'Caption', placeholder: isPhoto ? 'Caption, e.g. "Wedding day, 1985"' : 'Caption, e.g. "Interview, 1985"', style: { width: '100%' } });
       const shown = caption.value, changed = () => caption.value !== shown && caption.value.trim() !== (rec.title || ''); // (the box shows a line break or a space at the end differently)
-      const form = this.addForm({ what: `this ${word}'s caption`, changed, save: () => d.close(), discard: () => { caption.value = shown; d.close(); } });
+      const form = this.addForm({ what: 'the caption', changed, save: () => d.close(), discard: () => { caption.value = shown; d.close(); } });
       const d = FT.UI.dialog({
         title: rec.title || FT.MediaFiles.name(rec.file) || (isPhoto ? 'Photo' : 'File'),
         onClose: () => { this.removeForm(form); if (changed()) t.updatePhoto(mid, { title: caption.value.trim() }); },
@@ -563,13 +563,13 @@
           Storage.isNative ? { label: 'Open in default app', action: async () => { const err = await Storage.openPhoto(this.path || this.origin, rec.file); if (err) toast(err, true); } } : null,
           Storage.isNative ? { label: 'Replace file…', action: async (close) => {
             // e.g. a photo whose file was on another computer: point it at a copy (it's copied into the media folder)
-            if (!this.path) { toast('Save the tree first', true); return; }
+            if (!this.path) { toast('Save the tree first.', true); return; }
             const r = await FT.Backup.working('Copying files…', () => Storage.addPhotos(this.path, false), 400);
             if (!r) return;
-            if (r.error) { toast('Could not use that file: ' + r.error, true); return; }
+            if (r.error) { toast('Could not replace the file: ' + r.error, true); return; }
             close(); t.updatePhoto(mid, { file: r.files[0].file, form: r.files[0].form }); toast('File replaced');
           } } : null,
-          { label: 'Done', primary: true, action: (close) => close() },
+          { label: 'Close', primary: true, action: (close) => close() },
         ].filter(Boolean),
       });
       d.body.append(
@@ -577,7 +577,7 @@
         h('div', { style: { marginTop: '10px' } }, caption),
         h('div.muted', { style: { marginTop: '6px', fontSize: '.85em', wordBreak: 'break-all' } },
           isMain ? 'Main photo · ' : '', /^data:/.test(rec.file) ? 'Stored in the tree file' : FT.MediaFiles.toPath(rec.file, (this.path || this.origin || '').replace(/[\\/]?[^\\/]*$/, '')),
-          users.length ? h('div', 'Also on: ', users.map((u, i) => [i ? ', ' : '', personLink(this, u, { years: false })])) : null));
+          users.length ? h('div', 'Also used by: ', users.map((u, i) => [i ? ', ' : '', personLink(this, u, { years: false })])) : null));
     },
 
     // ---------- navigation ----------
@@ -681,8 +681,8 @@
       const report = FT.ReportsWindow.showing; // with the Reports window open, printing is about the report
       if (report && (cmd === 'print' || cmd === 'printPage')) return cmd === 'print' ? report.save('pdf') : report.print();
       if (document.querySelector('.overlay') && !['about', 'print', 'printPage'].includes(cmd)) {
-        if (cmd === 'save' || cmd === 'saveAs') toast('The tree wasn\'t saved. Close the open window first, then save.', true);
-        if (cmd === 'openPath') toast('Close the open window first, then open the file again', true); // e.g. double-clicked in Windows
+        if (cmd === 'save' || cmd === 'saveAs') toast('The tree was not saved. Close the open window first.', true);
+        if (cmd === 'openPath') toast('Close the open window first.', true); // e.g. double-clicked in Windows
         return;
       }
       switch (cmd) {
@@ -735,8 +735,8 @@
         }
         case 'undo': case 'redo':
           if (this.leavingForm(() => this.command(cmd))) return;
-          if (cmd === 'redo') { if (t && t.canRedo()) { const l = t.redoLabel(); t.redo(); toast('Redone: ' + l); } break; }
-          if (t && t.canUndo()) { const l = t.undoLabel(); t.undo(); toast('Undone: ' + l); } break;
+          if (cmd === 'redo') { if (t && t.canRedo()) { const l = t.redoLabel(); t.redo(); toast('Redo: ' + l); } break; }
+          if (t && t.canUndo()) { const l = t.undoLabel(); t.undo(); toast('Undo: ' + l); } break;
         case 'settings': FT.SettingsWindow.open(this); break;
         case 'names': FT.Sidebar.toggle(); break;
         case 'home': if (t && t.meta.homePerson) this.jumpTo(t.meta.homePerson); break;
@@ -765,7 +765,7 @@
           break;
         case 'printPage': Storage.printPage(); break;
         case 'shortcuts': shortcutsWindow(); break;
-        case 'about': FT.UI.notice('About FamilyTree', 'FamilyTree ' + (await Storage.version()) + '\nA family tree editor that keeps your tree in a standard GEDCOM 7 (.ged) file, readable by other family tree programs.\nEverything stays on this computer.\n\nPlace names: GeoNames (geonames.org), CC BY 4.0. Map: Natural Earth, and © OpenStreetMap contributors (openstreetmap.org/copyright), Open Database Licence.'); break;
+        case 'about': FT.UI.notice('About FamilyTree', 'FamilyTree ' + (await Storage.version()) + '\nFamily tree editor for GEDCOM 7 (.ged) files.\nAll data is stored on this computer.\n\nPlace names: GeoNames (geonames.org), CC BY 4.0. Map: Natural Earth, and © OpenStreetMap contributors (openstreetmap.org/copyright), Open Database License.'); break;
       }
     },
 
@@ -779,7 +779,7 @@
 
     async addPerson(first) {
       if (!this.tree) return;
-      const fields = await FT.PersonEditor.open(this, null, { title: first ? 'Add the first person' : 'Add person' });
+      const fields = await FT.PersonEditor.open(this, null, { title: first ? 'Add first person' : 'Add person' });
       if (!fields) return;
       this.go(fields.existing || this.tree.addPerson(fields));
     },
@@ -840,13 +840,13 @@
           d.body.appendChild(h('div', { style: { margin: '6px 0' } }, h('button.btn', { style: { width: '100%', textAlign: 'left' }, onclick: () => d.close(sf.fam) },
             'With ', sf.spouse ? nameText(t, sf.spouse) : 'unknown spouse', ' ', h('span.years', t.lifespan(sf.spouse) || ''))));
         }
-        d.body.appendChild(h('div', { style: { margin: '6px 0' } }, h('button.btn', { style: { width: '100%', textAlign: 'left' }, onclick: () => d.close('new') }, 'With another (unknown) parent')));
+        d.body.appendChild(h('div', { style: { margin: '6px 0' } }, h('button.btn', { style: { width: '100%', textAlign: 'left' }, onclick: () => d.close('new') }, 'Other or unknown parent')));
       });
     },
 
     async addChildTo(pid) {
       const t = this.tree, p = t.person(pid);
-      const fam = await this.chooseFamilyFor(pid, 'Whose child is this?');
+      const fam = await this.chooseFamilyFor(pid, 'Choose the other parent');
       if (!fam) return;
       return this.addChildToFamily(fam === 'new' ? null : fam, pid);
     },
@@ -905,13 +905,13 @@
       const t = this.tree;
       const pf = t.primaryParents(pid);
       if (pf && pf.family.husband && pf.family.wife) {
-        const ok = await confirm('Add parents', nameText(t, pid) + ' already has both parents. Add another set (for example adoptive parents)?', 'Add another set');
+        const ok = await confirm('Add parents', nameText(t, pid) + ' already has two parents. Do you want to add other parents, such as adoptive parents?', 'Add parents');
         if (!ok) return;
       }
       const p = t.person(pid), there = pf ? [pf.family.husband, pf.family.wife].filter(Boolean) : []; // those are a parent already
-      const fr = await this.getPerson('Father (or first parent) of ' + nameText(t, p), { sex: 'M', names: [{ type: 'birth', given: '', surname: t.primaryName(p).surname, suffix: '' }] }, [pid, ...there], { children: [pid] }, { skipLabel: 'Skip (unknown)', button: 'Add father' });
+      const fr = await this.getPerson('Father (or first parent) of ' + nameText(t, p), { sex: 'M', names: [{ type: 'birth', given: '', surname: t.primaryName(p).surname, suffix: '' }] }, [pid, ...there], { children: [pid] }, { skipLabel: 'Skip', button: 'Add father' });
       if (!fr) return;
-      const mr = await this.getPerson('Mother (or second parent) of ' + nameText(t, p), { sex: 'F' }, [pid, fr.id, ...there].filter(Boolean), { children: [pid], spouses: fr.id ? [fr.id] : [] }, { skipLabel: 'Skip (unknown)', button: 'Add mother' });
+      const mr = await this.getPerson('Mother (or second parent) of ' + nameText(t, p), { sex: 'F' }, [pid, fr.id, ...there].filter(Boolean), { children: [pid], spouses: fr.id ? [fr.id] : [] }, { skipLabel: 'Skip', button: 'Add mother' });
       if (!mr) return;
       if (fr.skip && mr.skip) return;
       this.tryChange('Add parents', () => {
@@ -938,11 +938,11 @@
       const t = this.tree, p = t.person(pid);
       const links = t.spouseFamilies(pid).length + t.parentFamilies(pid).length;
       const ok = await confirm('Delete person', `Delete ${nameText(t, p)} ${t.lifespan(p) ? '(' + t.lifespan(p) + ')' : ''} from the tree?` +
-        (links ? `\n\nThey will be removed from ${links} ${links === 1 ? 'family' : 'families'}. Their relatives won't be deleted.` : '') +
+        (links ? `\n\nThis person will be removed from ${links} ${links === 1 ? 'family' : 'families'}. Relatives will not be deleted.` : '') +
         '\n\nYou can undo this with Ctrl+Z.', 'Delete', true);
       if (!ok) return;
       t.deletePerson(pid);
-      toast('Deleted ' + nameText(t, p) + ' — Ctrl+Z to undo');
+      toast('Deleted ' + nameText(t, p) + '. Press Ctrl+Z to undo.');
     },
 
     /** Choose someone who is the same person as this one, compare the two, and make them one. */
@@ -988,7 +988,7 @@
       const t = this.tree;
       const title = t ? (Trees.active ? Trees.name(Trees.active) : this.treeTitle()) : 'FamilyTree';
       clear(this.el.title).append(t && t.dirty ? h('span.dirty', { title: 'Unsaved changes' }, '● ') : '', title);
-      Storage.setTitle((t && t.dirty ? '• ' : '') + title + ' — FamilyTree');
+      Storage.setTitle((t && t.dirty ? '• ' : '') + title + ' - FamilyTree');
       if (this._hasPeople !== !!(t && t.count)) Storage.setHasPeople(this._hasPeople = !!(t && t.count));
       this.el.back.disabled = this.stepTo(-1) < 0;
       this.el.fwd.disabled = this.stepTo(1) < 0;
@@ -1018,11 +1018,11 @@
       main.classList.toggle('charted', showing('pedigree', 'family', 'tree') && !!FT.Prefs.values.chartColor);
       if (!t) return this.renderWelcome(main);
       if (!this.current) {
-        main.appendChild(h('div.empty-state', h('div.big', 'This tree is empty'), h('button.btn.primary', { onclick: () => this.addPerson(true) }, 'Add the first person')));
+        main.appendChild(h('div.empty-state', h('div.big', 'This tree is empty'), h('button.btn.primary', { onclick: () => this.addPerson(true) }, 'Add first person')));
         return;
       }
       try { FT.Views[this.view].render(this, main); }
-      catch (e) { console.error(e); main.appendChild(h('div.warnlist', 'This view could not be displayed: ' + e.message)); }
+      catch (e) { console.error(e); main.appendChild(h('div.warnlist', 'Could not display this view: ' + e.message)); }
       if (form && form.el.isConnected) { main.scrollTop = scroll; if (focused) focused.focus({ preventScroll: true }); }
       const at = document.activeElement === document.body && keyboard();
       if (at) at.focus({ preventScroll: true });
@@ -1037,8 +1037,8 @@
         h('span', `${t.count} ${t.count === 1 ? 'person' : 'people'} · ${fams} ${fams === 1 ? 'family' : 'families'}`),
         h('span', sel ? 'Selected: ' + nameText(t, sel) + ' (' + sel + ')' : ''),
         h('span.grow'),
-        h('span', this.path ? Storage.baseName(this.path) : 'Not saved yet'),
-        h('span', t.dirty ? h('a', { href: '#', title: 'Review changes before saving', onclick: (e) => { e.preventDefault(); this.command('changes'); } }, 'Unsaved changes') : this.path ? 'All changes saved' : ''));
+        h('span', this.path ? Storage.baseName(this.path) : 'Not saved'),
+        h('span', t.dirty ? h('a', { href: '#', title: 'Review changes', onclick: (e) => { e.preventDefault(); this.command('changes'); } }, 'Unsaved changes') : this.path ? 'All changes saved' : ''));
     },
 
     async renderWelcome(main) {
@@ -1046,20 +1046,20 @@
       if (this.tree || main.firstChild) return; // a tree was opened, or this was drawn again, while waiting
       main.appendChild(h('div.empty-state',
         h('div.big', 'Welcome to FamilyTree'),
-        h('p', 'Open your family tree: a GEDCOM file (.ged) from FamilyTree or another program.'),
-        h('p', h('button.btn.primary', { onclick: () => this.command('open') }, 'Open a tree…'), ' ',
-          h('button.btn', { onclick: () => this.command('new') }, 'Start a new tree')),
+        h('p', 'Open a GEDCOM file (.ged) or create a new tree.'),
+        h('p', h('button.btn.primary', { onclick: () => this.command('open') }, 'Open…'), ' ',
+          h('button.btn', { onclick: () => this.command('new') }, 'New tree…')),
         Storage.isNative ? h('p', h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.command('restore'); } }, 'Restore from backup…')) : null,
         recent && recent.length ? h('div', { style: { marginTop: '24px' } }, h('div.muted', 'Recent files'),
           recent.map(p => h('div', h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.command('openPath', p); } }, p)))) : null,
-        Storage.isNative ? null : h('p.muted', { style: { marginTop: '30px' } }, 'Tip: you can also drag a .ged file onto this window.')));
+        Storage.isNative ? null : h('p.muted', { style: { marginTop: '30px' } }, 'You can also drag a .ged file onto this window.')));
     },
   };
 
   const SHORTCUTS = [
-    ['File', [['Ctrl+O', 'Open a tree'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save as'], ['Ctrl+W', 'Close the tree'], ['Ctrl+P', 'Print the page'], ['Ctrl+,', 'Settings']]],
-    ['Edit', [['F2', 'Edit the selected person'], ['Ctrl+Enter', 'Save the form you are filling in'], ['Esc', 'Close a window or menu'], ['Ctrl+Z', 'Undo'], ['Ctrl+Y', 'Redo']]],
-    ['Find', [['Ctrl+F', 'Find a person'], ['Ctrl+Shift+F', 'Search tree'], ['Ctrl+H', 'Go to the primary individual'], ['Alt+Left', 'Back'], ['Alt+Right', 'Forward'], ['Up / Down', 'Move through a list'], ['Enter', 'Go to the person in the list']]],
+    ['File', [['Ctrl+O', 'Open'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save as'], ['Ctrl+W', 'Close tree'], ['Ctrl+P', 'Print'], ['Ctrl+,', 'Settings']]],
+    ['Edit', [['F2', 'Edit person'], ['Ctrl+Enter', 'Save the current form'], ['Esc', 'Close the current window or menu'], ['Ctrl+Z', 'Undo'], ['Ctrl+Y', 'Redo']]],
+    ['Find', [['Ctrl+F', 'Find a person'], ['Ctrl+Shift+F', 'Search tree'], ['Ctrl+H', 'Go to the primary individual'], ['Alt+Left', 'Back'], ['Alt+Right', 'Forward'], ['Up / Down', 'Move up or down in a list'], ['Enter', 'Go to the selected person']]],
     ['View', [...VIEW_ORDER.slice(0, 9).map((v, i) => ['Ctrl+' + (i + 1), () => FT.Views[v].label]), ['Ctrl+B', 'Show or hide the names sidebar'], ['Ctrl+Tab', 'Next tree'], ['Ctrl+Shift+Tab', 'Previous tree'],
       ['Ctrl++ / Ctrl+-', 'Zoom in or out'], ['Ctrl+0', 'Actual size'], ['F1', 'Keyboard shortcuts']]],
   ];

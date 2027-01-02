@@ -42,14 +42,14 @@
     name(doc) {
       const title = this.title(doc), same = this.list.filter(d => d !== doc && this.title(d) === title), file = (d) => Storage.baseName(this.of(d).path || '').replace(/\.[^.]+$/, '');
       if (!same.length) return title;
-      if (!file(doc)) return title + ' (not saved yet)';
+      if (!file(doc)) return title + ' (not saved)';
       const folder = this.of(doc).path.split(/[\\/]/).slice(-2, -1)[0];
       return file(doc) + (folder && same.some(d => file(d).toLowerCase() === file(doc).toLowerCase()) ? ` (${folder})` : '');
     },
     /** Can another be opened? If not, says so */
     room() {
       if (this.list.length < MOST) return true;
-      toast(`You can have up to ${MOST} trees open at once. Close one first.`, true);
+      toast(`Up to ${MOST} trees can be open at once. Close a tree first.`, true);
       return false;
     },
 
@@ -157,7 +157,7 @@
       el.append(h('div.tree-tabs', { role: 'tablist', 'aria-label': 'Open trees' }, this.list.map((doc) => {
         const x = this.of(doc), on = doc === this.active, name = this.name(doc), dirty = !!x.tree && x.tree.dirty;
         const tab = h('div.tree-tab' + (on ? '.active' : ''), { onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); this.close(doc); } } },
-          h('button.tree-name', { role: 'tab', 'aria-selected': String(on), tabindex: on ? '0' : '-1', title: (x.path || 'Not saved yet') + (dirty ? '\nUnsaved changes' : ''), onclick: () => this.go(doc),
+          h('button.tree-name', { role: 'tab', 'aria-selected': String(on), tabindex: on ? '0' : '-1', title: (x.path || 'Not saved') + (dirty ? '\nUnsaved changes' : ''), onclick: () => this.go(doc),
             onkeydown: (e) => {
               const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key], all = [...el.querySelectorAll('.tree-name')], to = by && all[(all.indexOf(e.currentTarget) + by + all.length) % all.length];
               if (to && !e.altKey) { e.preventDefault(); to.focus(); }
@@ -216,7 +216,7 @@
     /** doc: the tree to copy to, if it was chosen already */
     async copyWindow(pid, doc) {
       const app = this.app, t = app.tree;
-      if (this.list.length < 2) { toast('Open another tree first (File > Open)', true); return; }
+      if (this.list.length < 2) { toast('Open another tree first. Use File > Open.', true); return; }
       if (!(await app.finishForms()) || app.tree !== t || !t.person(pid)) return;
       const others = this.list.filter(d => d !== this.active), p = t.person(pid), without = (app.viewState.copy || {}).without || [];
       const to = h('select.f', { id: 'copy-to' }, others.map((d, i) => h('option', { value: String(i) }, this.name(d))));
@@ -238,14 +238,14 @@
         for (const [id, x] of same) if (!pairs.some(q => q.id === id && q.there === x)) same.delete(id);
         const n = ids.size - old - same.size;
         count.textContent = !n ? (ids.size === 1 ? 'This person is' : 'All of these people are') + ` already in "${name}".`
-          : `${people(n)} will be copied.` + (old + same.size ? ` ${(old + same.size).toLocaleString()} already in "${name}" won't be copied again, but new relatives will be linked to them.` : '');
+          : `${people(n)} will be copied.` + (old + same.size ? ` ${(old + same.size).toLocaleString()} already in "${name}" will not be copied again, but new relatives will be linked to them.` : '');
         d.footer.querySelector('.primary').disabled = !n;
         // Those who look like someone there: copied as well, unless they are said to be the same person
         const about = (tree, id) => { const q = tree.person(id), years = tree.lifespan(q); return nameText(tree, q) + (years ? ` (${years})` : ''); };
         const set = (x, on) => { if (on) same.set(x.id, x.there); else same.delete(x.id); };
         const shown = pairs.slice(0, 200), top = alike.scrollTop, focus = alike.contains(document.activeElement) && document.activeElement.dataset.same;
         alike.hidden = !pairs.length;
-        clear(alike).append(...!pairs.length ? [] : [h('p', h('b', pairs.length === 1 ? 'Possible duplicate' : `${pairs.length.toLocaleString()} possible duplicates`), `. Tick anyone who is the same person as in "${name}", so they aren't copied again.`),
+        clear(alike).append(...!pairs.length ? [] : [h('p', h('b', pairs.length === 1 ? 'Possible duplicate' : `${pairs.length.toLocaleString()} possible duplicates`), `. Select the people who are already in "${name}". They will not be copied again.`),
           ...[shown.length > 1 ? h('label.rep-tick', h('input', { type: 'checkbox', 'data-same': 'all', checked: shown.every(x => same.has(x.id)), onchange: (e) => { for (const x of shown) set(x, e.target.checked); draw(); } }), ' Select all') : null].filter(Boolean),
           ...shown.map(x => h('label.rep-tick', h('input', { type: 'checkbox', 'data-same': x.id, checked: same.has(x.id), onchange: (e) => { set(x, e.target.checked); draw(); } }), ' ',
             h('span', about(t, x.id), ' = ', about(there.tree, x.there), h('span.muted', ` ${x.level}: ${x.reasons.join(', ')}`)))),

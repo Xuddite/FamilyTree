@@ -48,10 +48,10 @@ function decodeText(buf) {
   const raw = buf.toString('latin1');
   const m = /[\r\n]1 CHAR +([^\r\n]+)/.exec(raw.slice(0, 20000));
   const says = m ? m[1].trim().toUpperCase() : '';
-  if (says === 'ANSEL') return { text: anselText(raw), note: 'This file uses an older text encoding (ANSEL). Please check that accented names are correct.' };
+  if (says === 'ANSEL') return { text: anselText(raw), note: 'This file uses an older text encoding (ANSEL). Check that accented names are correct.' };
   if (says && !/^(UTF-?8|UNICODE|ASCII)$/.test(says)) {
     const [, table] = LETTERS.find(([name]) => name.test(says)) || [];
-    return { text: table ? raw.replace(/[\x80-\xFF]/g, c => table[c.charCodeAt(0) - 0x80]) : raw.replace(/[\x80-\x9F]/g, ansiChar), note: `This file uses an older text encoding (${says.slice(0, 20)}). Please check that accented names are correct.` };
+    return { text: table ? raw.replace(/[\x80-\xFF]/g, c => table[c.charCodeAt(0) - 0x80]) : raw.replace(/[\x80-\x9F]/g, ansiChar), note: `This file uses an older text encoding (${says.slice(0, 20)}). Check that accented names are correct.` };
   }
   // Mostly UTF-8 with a few stray letters, or it doesn't say: keep what is good UTF-8 and read the rest as Windows letters
   const text = raw.replace(/[\xC2-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF4][\x80-\xBF]{3}|[\x80-\xFF]/g, (s) => {
@@ -59,7 +59,7 @@ function decodeText(buf) {
     const b = Buffer.from(s, 'latin1');
     return isUtf8(b) ? b.toString('utf8') : s.replace(/[\x80-\x9F]/g, ansiChar);
   });
-  return { text, note: 'Some characters in this file were not encoded correctly. Please check that accented names are correct.' };
+  return { text, note: 'Some characters in this file were not encoded correctly. Check that accented names are correct.' };
 }
 
 // ---------- writing ----------
@@ -81,7 +81,7 @@ function writeDurably(file, data) {
 function withChosen(file, fn) {
   try { return fn(); } catch (e) {
     if (!['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e;
-    throw new Error(path.basename(file) + ' is open in another program or can\'t be changed. Close it and try again, or choose another name.', { cause: e });
+    throw new Error(path.basename(file) + ' is open in another program or cannot be changed. Close it and try again, or choose another name.', { cause: e });
   }
 }
 const writeChosen = (file, data) => withChosen(file, () => writeDurably(file, data));
@@ -138,7 +138,7 @@ function readSettings(file, tries = 10) {
   for (let n = 1; text === undefined; n++) {
     try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
       if (e.code === 'ENOENT') return { settings: fresh, problem: '' };
-      if (n >= tries) return { settings: fresh, problem: 'Couldn\'t read your settings. Defaults will be used for now. ' + e.message, unread: true };
+      if (n >= tries) return { settings: fresh, problem: 'Could not read the settings. Default settings will be used. ' + e.message, unread: true };
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     }
   }
@@ -156,7 +156,7 @@ function readSettings(file, tries = 10) {
     const aside = path.join(path.dirname(file), `settings (damaged ${stamp()}).json`);
     let kept = true;
     try { fs.renameSync(file, aside); } catch (err) { kept = false; }
-    return { settings: fresh, problem: 'Your settings file was damaged and has been reset to defaults. Your trees are not affected.\n\nCheck File > Settings, especially your second backup folder.' + (kept ? '\n\nThe damaged file was saved as:\n' + aside : '') };
+    return { settings: fresh, problem: 'The settings file was damaged and has been reset to defaults. Trees are not affected.\n\nCheck File > Settings, especially the second backup folder.' + (kept ? '\n\nThe damaged file was saved as:\n' + aside : '') };
   }
 }
 
@@ -204,7 +204,7 @@ async function copyInPieces(src, to, how) {
 }
 
 /** The folder a tree is in was renamed or moved while the tree is open: making it again would leave the tree in two places */
-const folderGone = (base) => new Error(`The folder of this tree can't be found:\n${path.dirname(base)}\n\nIt may have been renamed or moved. To choose where the tree is now, use File > Save as.`);
+const folderGone = (base) => new Error(`The folder for this tree was not found:\n${path.dirname(base)}\n\nThe folder may have been renamed or moved. Use File > Save as to choose a new location.`);
 
 /** Copy files into the media folder beside the tree file `base`; returns [{ file (its GEDCOM file path), form, title }]. Reuses an identical copy.
  * how: see copyInPieces */
@@ -214,7 +214,7 @@ async function copyMedia(files, base, how) {
   fs.mkdirSync(dir, { recursive: true });
   for (const src of files) {
     const ext = path.extname(src).toLowerCase(), form = MediaFiles.formFor(src);
-    if (!form) throw new Error(path.basename(src) + ' is not a type of file that can be added.');
+    if (!form) throw new Error(path.basename(src) + ' is not a supported file type.');
     const stem = path.basename(src, path.extname(src)).replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'photo';
     let name = stem + ext, n = 1;
     while (fs.existsSync(path.join(dir, name)) && !(await sameFile(src, path.join(dir, name)))) name = `${stem}-${++n}${ext}`;

@@ -223,7 +223,7 @@ test('two records with the same number, or none, are all kept', () => {
     assert.deepStrictEqual([t.displayName('I1'), t.displayName('I2'), t.family('F1').wife], ['Ann One', 'Eve Five', 'I1']); // the first keeps its number and its links
     assert.deepStrictEqual(Object.values(t.data.sources).map(s => s.title), ['First', 'Second']);
     assert.ok(t.data.meta.gedcomExtra.includes('1 FILE b.jpg'));
-    assert.match(r.report.lost.join(), /^5 records had no number, or the same number/);
+    assert.match(r.report.lost.join(), /^5 records had a missing or duplicate ID/);
     const text = exportGedcom7(t), again = readTreeFile(text);
     assert.strictEqual(new Tree(again.data).count, 5);
     assert.deepStrictEqual(again.report.lost, []); // said once, not each time the saved file is opened

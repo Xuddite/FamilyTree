@@ -67,7 +67,7 @@
           return [[String(i + 1)], [c.sex === 'U' ? '' : c.sex], { runs: [bold(rep.name(c)), link ? ' (' + link + ')' : ''] }, two(t.birth(c)), two(t.death(c)),
             { paras: t.spouseFamilies(c.id).flatMap(sf => [[rep.spouseName(sf), ...rep.cite((rep.marriage(sf.family) || {}).citations || [])], ...(rep.marriage(sf.family) ? [[rep.datePlace(rep.marriage(sf.family))]] : [])]) }];
         }) });
-    } else blocks.push({ k: 'p', cls: 'muted', runs: ['No children recorded.'] });
+    } else blocks.push({ k: 'p', cls: 'muted', runs: ['No children recorded'] });
 
     if (o.notes && f.notes.length) blocks.push({ k: 'h', level: 3, runs: ['Notes about this family'] }, ...rep.noteBlocks(f.notes, f.id));
     blocks.push(...extra, ...rep.sourceList());
@@ -128,7 +128,7 @@
     add('', t.person(pid));
     if (pf) { add('Parents', pf.father); add('Parents', pf.mother); }
     for (const sf of t.spouseFamilies(pid)) add('Spouses', sf.spouse);
-    for (const s of t.siblingList(pid)) add('Brothers and sisters', s.person);
+    for (const s of t.siblingList(pid)) add('Siblings', s.person);
     for (const c of t.allChildren(pid)) add('Children', c);
     for (const r of rows) {
       r.from = year(t.birth(r.p));
@@ -187,7 +187,7 @@
     if (rows.length) {
       blocks.push({ k: 'table', cls: 'grid', cols: [5, 2, 8, 8], head: ['Date', 'Age', 'Event', 'Place'].map(x => ({ runs: [x], th: true })),
         rows: rows.map(x => [[rep.date(x.e)], [ageAt(x)], { paras: [[x.own ? bold(x.what) : x.what, ...rep.cite(x.own ? x.e.citations || [] : [])], ...(x.more ? [[x.more]] : []), ...(o.notes && x.own && x.e.note ? [rep.noteRuns(x.e.note, '\n', pid).map(r => ({ t: r.t || r, i: true, b: r.b }))] : [])] }, [x.e.place || '']]) });
-    } else blocks.push({ k: 'p', cls: 'muted', runs: ['No events recorded.'] });
+    } else blocks.push({ k: 'p', cls: 'muted', runs: ['No events recorded'] });
     blocks.push(...rep.sourceList());
     const notes = o.notes, cited = rep.notes.length > 0;
     return { title: 'Timeline of ' + rep.name(p), subtitle: t.lifespan(p), blocks, info: plural(rows.length, 'event'),

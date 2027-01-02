@@ -91,7 +91,7 @@
     const make = () => { clearTimeout(waiting); d.el.setAttribute('aria-busy', 'true'); waiting = setTimeout(draw, 60); };
     const drawInfo = () => {
       const f = Writers.FORMATS.find(x => x.key === format.value), charts = st.doc && !f.charts ? st.doc.blocks.filter(b => b.k === 'chart') : [];
-      const without = !charts.length ? '' : charts.some(b => b.alt) ? `. Saved as a table in ${f.label}` : `. The chart isn't included in ${f.label}`;
+      const without = !charts.length ? '' : charts.some(b => b.alt) ? `. Saved as a table in ${f.label}` : `. The chart is not included in ${f.label}`;
       info.textContent = st.doc ? (st.doc.info || '') + without : '';
       info.classList.toggle('rep-warn', !!(st.doc && st.doc.warn));
     };
@@ -103,7 +103,7 @@
         st.html = Writers.toHtml(st.doc, st.doc.footer);
       } catch (e) {
         st.doc = null;
-        wrong = e.forUser ? e.message : 'This report could not be created: ' + e.message;
+        wrong = e.forUser ? e.message : 'Could not create the report: ' + e.message;
         if (!e.forUser) console.error('Could not make the report:', e);
       }
       const at = frame.contentWindow, same = st.kind.key + ' ' + st.pid;
@@ -115,7 +115,7 @@
       drawInfo();
       saveBtn.disabled = !st.doc;
       printBtn.disabled = !st.doc || !Storage.isNative || Array.isArray(st.doc.page.paper); // no printer takes a page of any size
-      printBtn.title = st.doc && Array.isArray(st.doc.page.paper) ? 'Save as PDF to have it printed, or choose Multiple sheets' : '';
+      printBtn.title = st.doc && Array.isArray(st.doc.page.paper) ? 'To print this size, save it as PDF or choose Multiple sheets' : '';
       d.el.removeAttribute('aria-busy');
     };
     const fit = () => {

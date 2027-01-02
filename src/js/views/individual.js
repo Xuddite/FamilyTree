@@ -54,7 +54,7 @@
     const initials = (n.surnameFirst ? first(n.surname) + first(n.given) : first(n.given) + first(n.surname) || '?').toUpperCase() || '?';
     const main = t.mainPhoto(p);
     el.appendChild(h('div.ind-head',
-      main ? h('button.avatar-photo', { title: 'Click to view the main photo', onclick: () => app.viewPhoto(pid, main.id) }, FT.V.photoImg(app, main.rec, 'avatar-img'))
+      main ? h('button.avatar-photo', { title: 'View main photo', onclick: () => app.viewPhoto(pid, main.id) }, FT.V.photoImg(app, main.rec, 'avatar-img'))
         : h('div.avatar.' + p.sex, initials),
       h('div', h('h1', nameText(t, p), numberMark(p, true), t.meta.homePerson === pid ? h('span.home-star', { title: 'Primary individual' }, ' ★') : null,
         p.private ? h('span.tagpill', 'private') : null),
@@ -82,12 +82,12 @@
         h('td', { style: { fontWeight: 500 } }, FT.eventLabel(e), e.private || (fam && fam.family.private) ? [' ', h('span.tagpill', 'private')] : null),
         h('td', h('span' + (Dates.display(e.date).length > 12 ? '' : '.short-date'), Dates.display(e.date) || h('span.muted', '—')), e.datePhrase ? h('div.muted', { title: 'Original date text' }, '“' + e.datePhrase + '”') : null),
         h('td', e.value && e.value !== 'Y' ? h('div', e.value) : null, e.place ? h('div', e.place) : null,
-          FT.happened(e) ? null : h('div.muted', { title: 'The imported file doesn\'t confirm that this event happened. Add a date or place to confirm it.' }, 'Not confirmed'),
+          FT.happened(e) ? null : h('div.muted', { title: 'The imported file does not confirm this event. Add a date or place to confirm it.' }, 'Not confirmed'),
           e.cause ? h('div', h('span.muted', 'Cause: '), e.cause) : null,
           fam ? h('div.muted', 'with ', personLink(app, fam.spouse, { years: false, blank: 'unknown spouse' })) : null,
           e.note ? FT.V.note(t, e.note, ref.owner, '.muted', ' ', noteToSource({ ref })) : null),
         h('td.muted', { style: { whiteSpace: 'nowrap' } }, b && e !== b && e.type !== 'BIRT' ? FT.V.ageText(b.date, e.date) : ''),
-        h('td', { style: { whiteSpace: 'nowrap', textAlign: 'right' } }, FT.Sources.mark(app, pid, ref)))))) : h('div.muted', 'No events recorded.')));
+        h('td', { style: { whiteSpace: 'nowrap', textAlign: 'right' } }, FT.Sources.mark(app, pid, ref)))))) : h('div.muted', 'No events recorded')));
 
     // ---- Other names
     const others = p.names.filter(x => x !== n);
@@ -110,11 +110,11 @@
     left.appendChild(h('div.panel', h('h3', 'Photos and files' + (photos.length ? ' (' + photos.length + ')' : ''), h('button.btn.small', { onclick: () => app.addPhotos(pid) }, '+ Add')),
       photos.length ? h('div.photo-grid', photos.map((ph) => h('button.photo-tile', { title: (ph.rec.title || FT.MediaFiles.name(ph.rec.file)) + (ph.id === (main || {}).id ? ' (main photo)' : ''), onclick: () => app.viewPhoto(pid, ph.id) },
         FT.V.photoImg(app, ph.rec, 'thumb'),
-        h('div.photo-cap', ph.id === (main || {}).id ? h('span.tagpill', { style: { marginLeft: 0 } }, 'main') : null, ' ', ph.rec.title || '')))) : h('div.muted', 'No photos or files yet.')));
+        h('div.photo-cap', ph.id === (main || {}).id ? h('span.tagpill', { style: { marginLeft: 0 } }, 'main') : null, ' ', ph.rec.title || '')))) : h('div.muted', 'No photos or files')));
 
     // ---- Notes
     left.appendChild(h('div.panel', h('h3', 'Notes', editBtn('notes', p.notes.length ? 'Edit' : 'Add')),
-      p.notes.length ? p.notes.map((x, i) => FT.V.note(t, x, pid, '.one-note', ' ', noteToSource({ note: i }))) : h('div.muted', 'No notes.')));
+      p.notes.length ? p.notes.map((x, i) => FT.V.note(t, x, pid, '.one-note', ' ', noteToSource({ note: i }))) : h('div.muted', 'No notes')));
 
     // ---- Sources
     left.appendChild(FT.Sources.panel(app, pid));
@@ -127,16 +127,16 @@
         h('div.rel', h('span.lbl', pf.father ? t.parentLabel(pf.father) : 'Father'), personLink(app, pf.father, { blank: 'unknown' })),
         h('div.rel', h('span.lbl', pf.mother ? t.parentLabel(pf.mother) : 'Mother'), personLink(app, pf.mother, { blank: 'unknown' })),
         pf.added.map(a => h('div.rel', h('span.lbl', FT.V.addedParentLabel(app, a)), personLink(app, a.parent))),
-        pfs.length === 1 && FT.V.pediLabel(pf.pedi) ? h('div.muted', 'Relationship: ' + FT.V.pediLabel(pf.pedi)) : null)) : h('div.muted', 'Not recorded.')));
+        pfs.length === 1 && FT.V.pediLabel(pf.pedi) ? h('div.muted', 'Relationship: ' + FT.V.pediLabel(pf.pedi)) : null)) : h('div.muted', 'None recorded')));
 
     // ---- Siblings
     const sibs = t.siblingList(pid);
     const sibTip = (x) => x.kind === 'half' ? 'Shares one parent: ' + nameText(t, x.via)
       : (x.kind === 'step' ? 'Step-sibling' : 'Foster sibling') + (x.via ? ': no parent in common, linked through ' + nameText(t, x.via) : ': no parent in common');
-    right.appendChild(h('div.panel', h('h3', 'Brothers and sisters (' + sibs.length + ')'),
+    right.appendChild(h('div.panel', h('h3', 'Siblings (' + sibs.length + ')'),
       sibs.length ? sibs.map(x => h('div.rel', personLink(app, x.person),
         x.kind !== 'full' ? h('span.tagpill', { title: sibTip(x) }, x.kind) : null))
-        : h('div.muted', 'None recorded.')));
+        : h('div.muted', 'None recorded')));
 
     // ---- Spouses and children
     const sfs = t.spouseFamilies(pid);
@@ -153,7 +153,7 @@
         t.children(sf.fam).map(c => childRow(c, sf.fam)),
         h('div', { style: { paddingLeft: '1.2em', marginTop: '3px' } },
           h('button.btn.small', { onclick: () => app.addChildToFamily(sf.fam, pid) }, '+ Add child'), ' ',
-          h('button.btn.small', { onclick: () => app.editFamily(sf.fam) }, 'Edit family…')))) : h('div.muted', 'None recorded.')));
+          h('button.btn.small', { onclick: () => app.editFamily(sf.fam) }, 'Edit family…')))) : h('div.muted', 'None recorded')));
 
     // ---- Record details
     right.appendChild(h('div.panel', h('h3', 'Record'),
@@ -173,8 +173,8 @@
     if (!home || home === pid || !t.person(home)) return null;
     const r = t.relationship(home, pid);
     const go = (e) => { e.preventDefault(); const st = app.viewState.relationship || (app.viewState.relationship = {}); delete st.other; app.saveViewState(); app.go(pid, 'relationship'); };
-    if (r.kind === 'none') return h('div.rel-line.muted', h('a', { href: '#', onclick: go, title: 'How are they related?' }, 'No relationship found to ★ ' + nameText(t, home)));
-    return h('div.rel-line', h('a', { href: '#', onclick: go, title: 'How are they related? Click for the details' },
+    if (r.kind === 'none') return h('div.rel-line.muted', h('a', { href: '#', onclick: go, title: 'View relationship' }, 'No relationship found to ★ ' + nameText(t, home)));
+    return h('div.rel-line', h('a', { href: '#', onclick: go, title: 'View relationship' },
       'Relationship to ★ ', nameText(t, home), ': ', h('b', r.term)),
       r.blood ? null : h('span.tagpill.warn', 'not related by blood'));
   }

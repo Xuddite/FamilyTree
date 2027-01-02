@@ -296,10 +296,10 @@
     const near = [...a.fams, ...b.fams].some(id => { const f = t.family(id); return f && [keep, drop].every(x => f.husband === x || f.wife === x || f.children.includes(x)); });
     if (near) for (const f of Object.values(t.data.families)) {
       const both = [f.husband, f.wife];
-      if (both.includes(keep) && both.includes(drop)) return `${A} and ${B} are a couple, so they can't be the same person.`;
-      for (const [x, y] of [[keep, drop], [drop, keep]]) if (both.includes(x) && f.children.includes(y)) return `${t.displayName(x)} is a parent of ${t.displayName(y)}, so they can't be the same person.`;
+      if (both.includes(keep) && both.includes(drop)) return `${A} and ${B} are a couple, so they cannot be the same person.`;
+      for (const [x, y] of [[keep, drop], [drop, keep]]) if (both.includes(x) && f.children.includes(y)) return `${t.displayName(x)} is a parent of ${t.displayName(y)}, so they cannot be the same person.`;
     }
-    for (const [x, y] of [[keep, drop], [drop, keep]]) if (t.isAbove(x, y)) return `${t.displayName(x)} is an ancestor of ${t.displayName(y)}, so they can't be the same person.`;
+    for (const [x, y] of [[keep, drop], [drop, keep]]) if (t.isAbove(x, y)) return `${t.displayName(x)} is an ancestor of ${t.displayName(y)}, so they cannot be the same person.`;
     return '';
   }
 

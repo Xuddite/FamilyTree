@@ -25,23 +25,23 @@
     };
     const swap = () => { if (!aId) return; st.other = bId; app.saveViewState(); app.go(aId); };
 
-    el.appendChild(h('div.view-head', h('h1', 'How are they related?')));
+    el.appendChild(h('div.view-head', h('h1', 'Relationship')));
 
     const who = (id, label, change) => h('div.rel-who',
       h('div.muted', label),
-      h('div.rel-who-name', id ? personLink(app, id) : h('span.muted', 'no one selected')),
+      h('div.rel-who-name', id ? personLink(app, id) : h('span.muted', 'None selected')),
       h('button.btn.small', { onclick: change }, 'Change…'));
     el.appendChild(h('div.rel-pick',
-      who(bId, 'How is', changeB),
-      h('button.btn.small.rel-swap', { title: 'Swap the two people', onclick: swap, disabled: !aId }, '⇄'),
-      who(aId, 'related to', changeA),
+      who(bId, 'Relationship of', changeB),
+      h('button.btn.small.rel-swap', { title: 'Swap', onclick: swap, disabled: !aId }, '⇄'),
+      who(aId, 'to', changeA),
       aId && aId !== t.meta.homePerson && bId !== t.meta.homePerson && t.person(t.meta.homePerson)
         ? h('button.btn.small', { onclick: () => { delete st.other; app.saveViewState(); app.render(); } }, 'Back to ★ ' + nameText(t, t.meta.homePerson)) : null));
 
     if (!aId) {
       const recent = (app.recentPeople || []).filter(id => id !== bId && t.person(id)).slice(0, 6);
       el.appendChild(h('div.panel',
-        h('p', { style: { marginTop: 0 } }, 'Choose someone to see how ', h('b', nameText(t, bId)), ' is related to them.'),
+        h('p', { style: { marginTop: 0 } }, 'Choose a person to compare with ', h('b', nameText(t, bId)), '.'),
         h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' } },
           h('button.btn.primary', { onclick: changeA }, 'Choose a person…'),
           recent.length ? h('span.muted', { style: { marginLeft: '8px' } }, 'or') : null,
@@ -56,8 +56,8 @@
 
     if (r.kind === 'none') {
       panel.append(h('div.rel-sentence', 'No relationship found between ', B, ' and ', A, '.'),
-        h('p.muted', 'They aren\'t related by blood, through a step or foster link, or through a single marriage. ' +
-          'They may be more distantly connected, or some relatives may be missing from the tree.'));
+        h('p.muted', 'No blood, step, foster or marriage link was found. ' +
+          'They may be connected through more than one marriage, or relatives may be missing from the tree.'));
       return;
     }
 
@@ -66,7 +66,7 @@
       h('div', r.blood
         ? h('span.rel-badge.blood', 'Blood relative')
         : h('span.rel-badge.notblood', 'Not a blood relative'),
-        r.kind === 'blood' && r.half ? h('span.muted', '  · related through one shared ancestor, not a couple') : null));
+        r.kind === 'blood' && r.half ? h('span.muted', '  · one common ancestor, not a couple') : null));
     panel.append(...explain(app, r, aId, bId));
 
     if (r.up) el.appendChild(chart(app, r, aId, null));
@@ -84,9 +84,9 @@
       out.push(h('p', 'Closest common ancestor' + (r.ancestors.length > 1 ? 's' : '') + ': ', h('b', names(r.ancestors)), '.'));
     }
     if (r.kind === 'step' || r.kind === 'foster') {
-      out.push(h('p', 'This relationship goes through a ' + r.kind + ' link rather than a birth parent:'));
+      out.push(h('p', 'This relationship includes a ' + r.kind + ' link:'));
       out.push(h('ul.rel-steps', r.steps.map(s => h('li', stepText(t, s)))));
-      if (r.ancestors && r.gA > 0 && r.gB > 0) out.push(h('p.muted', 'Counted from ' + names(r.ancestors) + ', treating that link as a birth parent.'));
+      if (r.ancestors && r.gA > 0 && r.gB > 0) out.push(h('p.muted', 'Calculated from ' + names(r.ancestors) + ', counting this link as a birth parent.'));
     }
     if (r.kind === 'spouse') out.push(h('p.muted', 'Related by marriage only.'));
     if (r.kind === 'in-law') {
@@ -139,7 +139,7 @@
     // A couple at the top is drawn as one family unit: a marriage line between the two, from whose
     // middle a single line drops and then forks to both lines of descent.
     const topRow = topBoxes.length === 2
-      ? h('div.rel-top.couple', topBoxes[0], h('div.rel-wed', { title: 'Couple: the shared ancestors of both lines' }, h('span', '⚭')), topBoxes[1])
+      ? h('div.rel-top.couple', topBoxes[0], h('div.rel-wed', { title: 'Couple: common ancestors of both lines' }, h('span', '⚭')), topBoxes[1])
       : h('div.rel-top', topBoxes);
     const leftCol = col(left, (i) => i === 0 ? r.up[r.up.length - 1] : left[i - 1]);
     const rightCol = col(right, (i) => i === 0 ? r.down[0] : right[i - 1]);

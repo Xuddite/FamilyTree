@@ -30,8 +30,8 @@
         x.lines.length ? h('table.grid', h('thead', h('tr', h('th', 'Detail'), h('th', 'Before'), h('th', 'After'))),
           h('tbody', x.lines.map(l => h('tr', h('th', l.label), cell(l.was), cell(l.now))))) : null);
 
-      d.body.append(h('div.muted', !app.path ? 'This tree hasn\'t been saved to a file yet.' : 'These changes haven\'t been saved to ' + FT.Storage.baseName(app.path) + ' yet.'));
-      if (!list.length) { d.body.firstChild.textContent = 'No changes to review.'; return; }
+      d.body.append(h('div.muted', !app.path ? 'This tree has not been saved.' : 'Unsaved changes to ' + FT.Storage.baseName(app.path) + ':'));
+      if (!list.length) { d.body.firstChild.textContent = 'No changes'; return; }
       const shown = list.slice(0, MOST);
       for (const how of Object.keys(HOW)) {
         const some = shown.filter(x => x.how === how);

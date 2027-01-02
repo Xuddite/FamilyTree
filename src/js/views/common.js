@@ -82,7 +82,7 @@
     const kind = FT.MediaFiles.kind(rec), url = FT.Storage.photoUrl(rec.file), box = fileBox(rec, 'photo-large');
     if (kind === 'document' || !url) return box;
     const el = h(kind === 'video' ? 'video.photo-large' : 'audio.sound', { src: url, controls: true, preload: 'metadata', 'aria-label': rec.title || FT.MediaFiles.name(rec.file) });
-    el.addEventListener('error', () => { box.append(h('span', 'This file wasn\'t found, or can\'t be played here. Try "Open in default app".')); el.replaceWith(box); });
+    el.addEventListener('error', () => { box.append(h('span', 'File not found or cannot be played. Try "Open in default app".')); el.replaceWith(box); });
     return el;
   }
 

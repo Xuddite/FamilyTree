@@ -50,7 +50,7 @@
       if (x.group === 'places' || (x.source && !x.owner)) return '';
       return t.person(x.owner) ? [nameText(t, x.owner), t.lifespan(x.owner)].filter(Boolean).join(' ') : t.source(x.owner) ? t.sourceTitle(x.owner) : ownerText(t, x.owner);
     };
-    const about = (x) => (x.group === 'places' ? 'Used for ' + plural(x.uses, 'event') : x.source && !x.owner ? '' : [x.label, x.source && t.sourceTitle(x.source)].filter(Boolean).join(' · '));
+    const about = (x) => (x.group === 'places' ? 'Used by ' + plural(x.uses, 'event') : x.source && !x.owner ? '' : [x.label, x.source && t.sourceTitle(x.source)].filter(Boolean).join(' · '));
     const row = (x, q) => {
       const go = () => { app.findText = find.value; d.close(); goTo(app, x); };
       if (x.group === 'people') {
@@ -64,9 +64,9 @@
       const q = find.value.trim();
       app.findText = q;
       clear(out);
-      if (!q) { out.append(h('p.muted', 'Enter one or more words. Results contain all of them in the same name, note, source or other detail. Capitals and accents are ignored.')); return; }
+      if (!q) { out.append(h('p.muted', 'Enter one or more words. Each result contains all of the words. Capitals and accents are ignored.')); return; }
       const found = FT.UI.findPeople(t, q).map(p => ({ group: 'people', person: p.id })).concat(Search.everywhere(list, q));
-      if (!found.length) { out.append(h('p.muted', 'No results.' + (/\s/.test(q) ? ' Try fewer words.' : ''))); return; }
+      if (!found.length) { out.append(h('p.muted', 'No matches' + (/\s/.test(q) ? '. Try fewer words.' : ''))); return; }
       for (const [group, label] of GROUPS) {
         const some = found.filter(x => x.group === group), n = open.has(group) ? MOST : FEW;
         if (!some.length) continue;
@@ -76,7 +76,7 @@
             open.add(group); draw();
             const next = out.querySelectorAll('[data-group="' + group + '"] .item')[FEW]; // go on from the first new one
             if (next) next.focus({ preventScroll: true });
-          } }, 'Show all ' + some.length) : h('p.muted', `Showing the first ${MOST}. Add another word to narrow the results.`)) : null));
+          } }, 'Show all ' + some.length) : h('p.muted', `Showing the first ${MOST}. Enter more words to narrow the results.`)) : null));
       }
     };
     const d = dialog({ title: 'Search tree', buttons: [

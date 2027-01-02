@@ -15,8 +15,8 @@
   };
   const FOLDER_ROWS = [
     ['trees', 'Trees', 'Default (last tree\'s folder)', 'Default location for Open and Save as.'],
-    ['backup', 'Second backup folder', 'Not set', 'Saves an extra backup here each time you save. Use another drive, a USB stick or a cloud folder such as OneDrive to protect your tree if this computer\'s disk fails.'],
-    ['pictures', 'Pictures', 'Default (Pictures)', 'Default location when adding photos and files. They are still copied to the tree\'s media folder.'],
+    ['backup', 'Second backup folder', 'Not set', 'Saves an extra backup here each time you save. Use another drive or a cloud folder such as OneDrive in case this computer\'s disk fails.'],
+    ['pictures', 'Pictures', 'Default (Pictures)', 'Default location when adding photos and files. Added files are copied to the tree\'s media folder.'],
     ['exports', 'Exports', 'Default (last tree\'s folder)', 'Default location for exported files.'],
     ['reports', 'Reports and PDFs', 'Default (last tree\'s folder)', 'Default location for saved reports and PDFs.'],
   ];
@@ -91,7 +91,7 @@
           if (b) b.focus();
         } }, 'Change…');
         return [
-          tick('openLast', 'Open last trees on startup', 'Opens every tree that was open last time. When off, FamilyTree opens to the list of recent files.'),
+          tick('openLast', 'Open last trees on startup', 'Opens all trees that were open when FamilyTree was closed. When off, the list of recent files is shown.'),
           row('Primary individual', h('div.set-home', home ? h('b', nameText(t, home)) : h('span.muted', t ? 'Not set' : 'Open a tree to change this'), ' ', change), 'Saved in the tree file.'),
           choice('startWith', 'Open trees to', { home: 'Primary individual', last: 'Last viewed person' }),
           choice('startView', 'Startup view', (v) => (v === 'last' ? 'Last used' : FT.Views[v].label)),
@@ -122,34 +122,34 @@
         const as = { dmy: Dates.display('5 OCT 1959') + ' (day first)', mdy: Dates.display('10 MAY 1959') + ' (month first)' };
         return [
           tick('capitals', 'Show surnames in capitals', 'For example, HARTLEY or McDONALD. The Name List always uses capitals.'),
-          choice('nicknames', 'Nicknames', { none: 'Don\'t show', brackets: 'John (Jack) Example', quotes: 'John “Jack” Example' }),
+          choice('nicknames', 'Nicknames', { none: 'None', brackets: 'John (Jack) Example', quotes: 'John “Jack” Example' }),
           choice('number', 'Show ID after names', { none: 'None', id: 'Person ID (e.g. I12)', refn: 'ID #', fsid: 'FamilySearch ID' }),
           choice('dateFormat', 'Date format', (v) => Dates.display('10 JAN 1959', v)),
-          h('p.set-note', 'These settings affect how names and dates are displayed and in reports, not what is saved in your tree or exported to GEDCOM.'),
+          h('p.set-note', 'These settings only affect the display and reports. Saved trees and GEDCOM exports are not affected.'),
           choice('typedDates', 'Interpret 5/10/1959 as', { ask: 'Ask each time', dmy: as.dmy, mdy: as.mdy, windows: 'Windows default: ' + as[Prefs.windowsDates] },
-            'Applies to dates you type. Existing dates in your tree aren\'t changed.'),
-          choice('spellCheck', 'Spell check notes in', (v) => ({ windows: 'Windows languages', off: 'Off' })[v] || languageName(v), 'Uses the languages installed in Windows. Right-click an underlined word for suggestions.', null, spellLanguages),
-          tick('checkDuplicates', 'Check for duplicates when adding a person', 'Shows people already in your tree who may be the same person, before the new one is added.'),
-          tick('countyCheck', 'Check counties', 'Shows a message when a place doesn\'t match the county, province or country typed after it. Your tree isn\'t changed.'),
-          tick('problemAlerts', 'Show problem alerts', 'Shows ⚠\uFE0E next to people with a possible problem, such as a death before a birth.'),
-          row('Problem checks', h('button.btn.small', { type: 'button', onclick: () => FT.ProblemList.options(app) }, 'Problem options…'), 'Choose what is checked by problem alerts and Tools > Find problems.'),
+            'Applies to dates you enter. Existing dates are not changed.'),
+          choice('spellCheck', 'Spell check language', (v) => ({ windows: 'Windows languages', off: 'Off' })[v] || languageName(v), 'Uses the languages installed in Windows. Right-click an underlined word for suggestions.', null, spellLanguages),
+          tick('checkDuplicates', 'Check for duplicates when adding a person', 'Shows possible duplicates before a new person is added.'),
+          tick('countyCheck', 'Check counties', 'Shows a message when a place does not match the county, province or country entered after it. Places are not changed automatically.'),
+          tick('problemAlerts', 'Show problem alerts', 'Shows ⚠\uFE0E next to people with possible problems, such as a death before a birth.'),
+          row('Problem checks', h('button.btn.small', { type: 'button', onclick: () => FT.ProblemList.options(app) }, 'Problem options…'), 'Sets what is checked by problem alerts and Tools > Find problems.'),
         ];
       },
       display: () => {
         const t = app.tree;
         return [
-          choice('textSize', 'Text and button size', (v) => v + '%', 'Also available as Zoom in the View menu.'),
+          choice('textSize', 'UI scale', (v) => v + '%', 'Same as Zoom in and Zoom out in the View menu.'),
           choice('theme', 'Theme', (v) => THEMES[v] + (v === Settings.LIST.theme.std ? ' (default)' : '')),
-          choice('contrast', 'Contrast', { standard: 'Standard', high: 'High', maximum: 'Maximum' }, 'High and Maximum make text darker, and the edges of boxes and buttons easier to see.'),
-          choice('namesAtStart', 'Names sidebar on startup', { last: 'Same as last time', open: 'Open', closed: 'Closed' }),
+          choice('contrast', 'Contrast', { standard: 'Standard', high: 'High', maximum: 'Maximum' }, 'High and Maximum use darker text and clearer borders.'),
+          choice('namesAtStart', 'Names sidebar on startup', { last: 'Last used', open: 'Open', closed: 'Closed' }),
           choice('sideStart', 'Names sidebar tab on startup', { last: 'Last used', all: 'Everyone', recent: 'Recent', bookmarks: 'Bookmarks' }),
           choice('sideList', 'Names sidebar position', { right: 'Right', left: 'Left' }),
           color('treeColor', 'Tree colour', { now: (t && app.path && app.treeColor) || '', none: !t ? 'Open a tree to change this' : !app.path ? 'Save the tree to change this' : 'None', start: '#ffffff', save: saveTreeColor, disabled: !t || !app.path },
-            'Shows a coloured strip at the top of the window to help you tell your trees apart. Saved on this computer for each tree file.'),
-          color('chartColor', 'Chart background', { now: Prefs.values.chartColor, none: 'Theme default', start: pageColor(), save: (v) => Prefs.set('chartColor', v) }, 'Background colour for Pedigree, Family and Tree. It isn\'t printed.'),
-          tick('photosPedigree', 'Show photos in Pedigree', 'Shows each person\'s main photo where the boxes are large enough. Showing fewer generations makes the boxes larger.'),
+            'Shows a coloured bar at the top of the window when this tree is open. Saved on this computer, not in the tree file.'),
+          color('chartColor', 'Chart background', { now: Prefs.values.chartColor, none: 'Theme default', start: pageColor(), save: (v) => Prefs.set('chartColor', v) }, 'Background colour for Pedigree, Family and Tree. Not printed.'),
+          tick('photosPedigree', 'Show photos in Pedigree', 'Shows each person\'s main photo if the boxes are large enough. Show fewer generations for larger boxes.'),
           tick('photosFamily', 'Show photos in Family', 'Shows the selected person\'s main photo.'),
-          choice('units', 'Measurement units', { cm: 'Centimetres', in: 'Inches' }, 'Used for the size of wall charts.'),
+          choice('units', 'Measurement units', { cm: 'Centimetres', in: 'Inches' }, 'Used for wall chart sizes.'),
         ];
       },
     };
@@ -168,10 +168,10 @@
 
     const standard = async () => {
       const name = TABS.find(([k]) => k === tab)[1];
-      const extra = tab === 'folders' ? '\n\nThis also turns off your second backup folder, if you have one. No files will be deleted.'
-        : tab === 'display' ? '\n\nThis includes the colour of the open tree.'
-        : tab === 'general' ? '\n\nYour problem options won\'t change.'
-        : tab === 'program' ? '\n\nThe primary individual won\'t change.' + (Prefs.values.keepBackups > Settings.LIST.keepBackups.std ? ` The next time you save a tree, all but its ${Settings.LIST.keepBackups.std} most recent backups will be permanently deleted.` : '') : '';
+      const extra = tab === 'folders' ? '\n\nThe second backup folder will also be turned off. No files will be deleted.'
+        : tab === 'display' ? '\n\nThe colour of the open tree will also be reset.'
+        : tab === 'general' ? '\n\nProblem options will not be changed.'
+        : tab === 'program' ? '\n\nThe primary individual will not be changed.' + (Prefs.values.keepBackups > Settings.LIST.keepBackups.std ? ` The next time you save a tree, all but its ${Settings.LIST.keepBackups.std} most recent backups will be permanently deleted.` : '') : '';
       if (!(await confirm('Restore defaults?', `All settings on the ${name} tab will be reset to their defaults.${extra}`, 'Restore defaults'))) return;
       const problems = [];
       if (tab === 'display' && app.path && app.treeColor) problems.push(await saveTreeColor(''));
@@ -185,7 +185,7 @@
     };
 
     const d = dialog({ title: 'Settings', onClose: () => { redraw = null; app.relayout(); },
-      buttons: [{ label: 'Restore defaults…', left: true, action: standard }, { label: 'Done', primary: true }] });
+      buttons: [{ label: 'Restore defaults…', left: true, action: standard }, { label: 'Close', primary: true }] });
     d.el.classList.add('set-dialog');
     d.body.append(tabs, panel);
     redraw = drawPanel;

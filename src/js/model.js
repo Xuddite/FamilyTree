@@ -1234,7 +1234,7 @@
       const f = this.family(fid);
       if (f && loop([f.husband, f.wife], f.children.map(id => ({ id, pedi: this.childPedi(id, fid) })))) return '';
       const [child, parent] = bad.map(id => this.displayName(id));
-      return bad[0] === bad[1] ? `${child} can't be their own parent.` : `${child} is an ancestor of ${parent}, so they can't also be their child.`;
+      return bad[0] === bad[1] ? `${child} cannot be their own parent.` : `${child} is an ancestor of ${parent}, so they cannot also be their child.`;
     }
     _checkFamily(fid, parents, children) {
       const problem = this.familyProblem(fid, parents, children);

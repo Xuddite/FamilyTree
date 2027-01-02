@@ -60,14 +60,14 @@
       const typed = find.value.trim(), like = new Map(matches.map(m => [m.id, m]));
       const ids = typed ? FT.UI.findPeople(t, typed, 100).map(p => p.id).filter(id => id !== keep) : matches.slice(0, 20).map(m => m.id);
       clear(list).append(...ids.map(id => h('div.item', act(() => choose(id)), h('span', who(t, id)), h('span.sub', like.has(id) ? like.get(id).reasons.join(', ') : ''))));
-      if (!ids.length) list.appendChild(h('div.item.muted', typed ? 'No matches.' : 'No likely duplicates found. Search for a person instead.'));
+      if (!ids.length) list.appendChild(h('div.item.muted', typed ? 'No matches' : 'No likely duplicates found. Search for a person.'));
     };
     find.addEventListener('input', drawList);
 
     // ---- comparing
     const draw = () => {
       if (!drop) {
-        clear(area).append(h('div.src-row', h('span.lab', 'Keep'), h('div.src-chosen', h('span', who(t, keep)))), h('div.src-row', h('span.lab', 'Choose the duplicate person. The closest matches are listed first.'), find, list));
+        clear(area).append(h('div.src-row', h('span.lab', 'Keep'), h('div.src-chosen', h('span', who(t, keep)))), h('div.src-row', h('span.lab', 'Choose the duplicate person. Closest matches are listed first.'), find, list));
         drawList();
         return;
       }
@@ -86,10 +86,10 @@
       const rows = result.problem && !result.questions.length ? [] : sideBySide(t, [keep, drop], result.questions), n = result.questions.length;
       clear(area).append(
         result.problem ? h('div.warnlist', { style: { margin: '0 0 10px' } }, result.problem)
-          : h('p.merge-say', n ? [h('b', plural(n, 'difference') + ' found.'), ' Choose which to keep in the highlighted rows. All other details from both people are kept.'] : 'There are no conflicting details. Everything from both people will be kept.'),
+          : h('p.merge-say', n ? [h('b', plural(n, 'difference') + ' found.'), ' Choose which details to keep in the highlighted rows. All other details from both people will be kept.'] : 'No conflicting details found. All details from both people will be kept.'),
         h('table.grid.merge', h('thead', h('tr', h('th', ''), h('th', h('div.muted', 'Keep'), who(t, keep)), h('th', h('div.muted', 'Merge and remove'), who(t, drop)),
-          h('th', h('button.btn.small', { type: 'button', title: 'Keep the other person and their ID instead', 'data-at': 'swap', onclick: () => { [keep, drop] = [drop, keep]; choices = {}; matches = null; draw(); } }, '⇄ Swap'), ' ',
-            h('button.btn.small', { type: 'button', onclick: () => { drop = null; choices = {}; draw(); find.focus(); } }, 'Someone else…')))),
+          h('th', h('button.btn.small', { type: 'button', title: 'Swap which person is kept', 'data-at': 'swap', onclick: () => { [keep, drop] = [drop, keep]; choices = {}; matches = null; draw(); } }, '⇄ Swap'), ' ',
+            h('button.btn.small', { type: 'button', onclick: () => { drop = null; choices = {}; draw(); find.focus(); } }, 'Change…')))),
         h('tbody', rows.map(row))));
       const again = at && [...area.querySelectorAll('[data-at]')].find(x => x.dataset.at === at);
       if (again) again.focus({ preventScroll: true });
@@ -97,13 +97,13 @@
     const choose = (id) => { drop = id; choices = {}; draw(); d.el.focus(); };
     draw();
     const d = FT.Sources.formDialog(app, {
-      title: 'Merge two people', what: 'this merge', okLabel: 'Merge', focus: drop ? null : find, body: [area],
+      title: 'Merge people', what: 'this merge', okLabel: 'Merge', focus: drop ? null : find, body: [area],
       read: () => Object.assign({}, choices),
       save: () => {
-        if (!drop) { toast('Choose the duplicate person', true); find.focus(); return false; }
+        if (!drop) { toast('Choose the duplicate person.', true); find.focus(); return false; }
         if (result.problem) { toast(result.problem, true); return false; }
         app.mergePeople(keep, drop, choices);
-        if (done) done(keep); else toast('People merged — Ctrl+Z to undo');
+        if (done) done(keep); else toast('People merged. Press Ctrl+Z to undo.');
       },
     });
     d.el.classList.add('merge-dialog');
@@ -117,7 +117,7 @@
   function setDifferent(key, on) {
     const set = different();
     if (on) set.add(key); else set.delete(key);
-    try { localStorage.setItem(DIFFERENT, JSON.stringify([...set].slice(-5000))); } catch (e) { toast('This could not be saved on your computer', true); }
+    try { localStorage.setItem(DIFFERENT, JSON.stringify([...set].slice(-5000))); } catch (e) { toast('Could not save this change.', true); }
   }
 
   /** A line saying what was just done, with a way to undo it while the window is open (Ctrl+Z only works on the tree itself). */
@@ -134,17 +134,17 @@
       const marked = different(), open = all.filter(d => !marked.has(d.key)), shown = showAll ? all : open, hidden = all.length - open.length;
       const top = d.body.scrollTop;
       clear(area).append(...[last(),
-        h('p.muted', { style: { marginTop: 0 } }, open.length ? `${plural(open.length, 'possible duplicate')} found, most likely first. Nothing is merged until you review and confirm it.` : 'No duplicates found.'),
+        h('p.muted', { style: { marginTop: 0 } }, open.length ? `${plural(open.length, 'possible duplicate')} found. Most likely matches are listed first.` : 'No duplicates found'),
         ...shown.slice(0, 200).map(x => h('div.dup' + (marked.has(x.key) ? '.off' : ''), { 'data-pair': x.a + ' ' + x.b },
           h('div.dup-who', h('div', who(t, x.a)), h('div', who(t, x.b)), h('div.muted', h('b', x.level), ': ' + x.reasons.join(', '))),
           h('div.dup-do', h('button.btn.primary.small', { type: 'button', onclick: () => mergeForm(app, x.a, x.b, (id) => { last = doneLine(t, 'Merged: ' + nameText(t, id) + '.', draw); draw(); }) }, 'Compare…'),
             marked.has(x.key) ? h('button.btn.small', { type: 'button', onclick: () => { setDifferent(x.key, false); draw(); } }, 'Restore')
-              : h('button.btn.small', { type: 'button', title: 'Don\'t suggest this pair again', onclick: () => { setDifferent(x.key, true); draw(); } }, 'Not a duplicate')))),
+              : h('button.btn.small', { type: 'button', title: 'Do not suggest this pair again', onclick: () => { setDifferent(x.key, true); draw(); } }, 'Not a duplicate')))),
         shown.length > 200 ? h('p.muted', `Showing the first 200 of ${shown.length}.`) : null,
         hidden || showAll ? h('label', h('input', { type: 'checkbox', checked: showAll, onchange: (e) => { showAll = e.target.checked; draw(); } }), ` Show ${hidden} marked as not a duplicate`) : null].filter(Boolean));
       d.body.scrollTop = top;
     };
-    const d = dialog({ title: 'Possible duplicates', buttons: [{ label: 'Close', primary: true }] });
+    const d = dialog({ title: 'Find duplicates', buttons: [{ label: 'Close', primary: true }] });
     d.el.classList.add('dup-dialog');
     d.body.append(area);
     draw();
@@ -157,9 +157,9 @@
     const t = app.tree, shown = matches.slice(0, 5);
     const d = dialog({ title: matches.length > 1 ? 'Possible duplicates' : 'Possible duplicate', onClose: (r) => answer(r || null),
       // (no main button: it would have the focus, and holding Ctrl+Enter in the form would press it)
-      buttons: [{ label: 'Keep editing' }, { label: 'Add anyway', action: (close) => close({ add: true }) }] });
+      buttons: [{ label: 'Cancel' }, { label: 'Add anyway', action: (close) => close({ add: true }) }] });
     d.el.classList.add('dup-dialog');
-    d.body.append(h('p.muted', { style: { marginTop: 0 } }, 'This person may already be in your tree. If you choose someone below, the details you typed won\'t be saved.'),
+    d.body.append(h('p.muted', { style: { marginTop: 0 } }, 'This person may already be in the tree. If you choose a person below, the details you entered will be lost.'),
       ...shown.map(x => h('div.dup', { 'data-id': x.id },
         h('div.dup-who', h('div', who(t, x.id)), h('div.muted', h('b', x.level), ': ' + x.reasons.join(', '))),
         h('div.dup-do', linked.includes(x.id) ? h('span.muted', 'Already in this family')
@@ -186,7 +186,7 @@
     const { status, found, lookUp } = FT.PlaceMap, groupOf = (p) => GROUP[status(p, saved.get(p)).key] || '', isSaved = (p) => groupOf(p) === 'saved', fits = (p) => listing.show === 'all' || (listing.show === 'unsaved' ? !isSaved(p) : groupOf(p) === listing.show);
     const savePositions = (list) => {
       const n = t.setPlacePositions(list), p = list[0][1];
-      last = doneLine(t, list.length > 1 ? `Saved the position of ${plural(list.length, 'place')} (${plural(n, 'event')}).` : `${p ? 'Saved' : 'Removed'} the position of "${list[0][0]}" (${plural(n, 'event')}).`, refresh);
+      last = doneLine(t, list.length > 1 ? `Positions saved for ${plural(list.length, 'place')} (${plural(n, 'event')}).` : `Position ${p ? 'saved' : 'removed'} for "${list[0][0]}" (${plural(n, 'event')}).`, refresh);
       refresh();
     };
     /** The next place in the list that isn't saved yet, after the one shown and then from the top */
@@ -198,7 +198,7 @@
         const ended = place === p;
         savePositions([[p, at]]);
         toRow();
-        if (ended) toast('Every place in this list has a saved position'); else panel.focus();
+        if (ended) toast('All places in this list have a saved position.'); else panel.focus();
       },
     });
     const step = (by) => { const p = shown[shown.indexOf(place) + by]; if (!p) return; choose(p); toRow(); };
@@ -206,7 +206,7 @@
     const toRow = () => { const row = body.querySelector('tr.sel'); if (row) row.scrollIntoView({ block: 'nearest' }); };
     // Those the list is certain about can be saved together
     const exact = () => [...usage.keys()].filter(p => !saved.get(p).at.length && found(p) && found(p).sure === 'exact').map(p => [p, { lat: found(p).at.lat, lon: found(p).at.lon }]);
-    const allButton = h('button.btn', { type: 'button', title: 'Saves them without checking each one. You can undo it.', onclick: () => { const list = exact(); if (list.length) savePositions(list); } }), progress = h('span.muted'), bar = h('progress', { 'aria-hidden': 'true' }), count = h('span');
+    const allButton = h('button.btn', { type: 'button', title: 'Save all exact matches without checking each one. Can be undone.', onclick: () => { const list = exact(); if (list.length) savePositions(list); } }), progress = h('span.muted'), bar = h('progress', { 'aria-hidden': 'true' }), count = h('span');
     /** What is known about where each place is, in the list */
     const mark = () => {
       for (const r of body.children) if (r.dataset.place) { const s = status(r.dataset.place, saved.get(r.dataset.place)); r.children[1].textContent = s.text; r.children[1].classList.toggle('saved', !!s.done); }
@@ -239,7 +239,7 @@
     };
     let sayCounty = null;
     const markCounty = (r) => { const on = county.has(r.dataset.place), pill = r.querySelector('.county'); if (on && !pill) r.children[0].append(h('span.tagpill.county', 'check county')); else if (!on && pill) pill.remove(); };
-    const lookUpAll = () => lookUp([...usage.keys()], () => { if (open) { if (listing.show === 'all' && listing.sort !== 'position') mark(); else drawList(true); } return open; }).catch(e => { console.error(e); progress.textContent = 'The place list could not be opened.'; });
+    const lookUpAll = () => lookUp([...usage.keys()], () => { if (open) { if (listing.show === 'all' && listing.sort !== 'position') mark(); else drawList(true); } return open; }).catch(e => { console.error(e); progress.textContent = 'Could not open the place list.'; });
 
     const refresh = () => { usage = t.placeUsage(); saved = t.placePositions(); alike = Match.alikePlaces([...usage.keys()]); if (!usage.has(place)) place = null; drawList(); lookUpAll(); checkCounties().catch(e => console.error(e)); };
     const parts = (p) => p.split(',').map(x => x.trim()).reverse().join(', '); // the country first, then the county
@@ -254,7 +254,7 @@
       shown = list;
       clear(body).append(...list.map(p => h('tr' + (p === place ? '.sel' : ''), { ...act(() => choose(p)), role: 'row', 'data-place': p },
         h('td', p, alike.has(p) ? h('span.tagpill', 'similar') : null), h('td.muted'), h('td', { style: { textAlign: 'right' } }, String(usage.get(p))))));
-      if (!list.length) body.appendChild(h('tr', h('td.muted', { colspan: '3' }, !usage.size ? 'No places in this tree yet.' : listing.show === 'unsaved' && !only.checked && !wrong.checked && !words.length ? 'All places have a saved position.' : only.checked && listing.show === 'all' && !words.length ? 'No similar places found.' : 'No matches.')));
+      if (!list.length) body.appendChild(h('tr', h('td.muted', { colspan: '3' }, !usage.size ? 'No places in this tree' : listing.show === 'unsaved' && !only.checked && !wrong.checked && !words.length ? 'All places have a saved position.' : only.checked && listing.show === 'all' && !words.length ? 'No similar places found' : 'No matches')));
       for (const r of body.children) if (r.dataset.place) markCounty(r);
       show.value = listing.show; sort.value = listing.sort;
       mark();
@@ -268,11 +268,11 @@
       const box = h('input.f', { type: 'text', value: place, 'aria-label': 'Rename to' }), hint = h('div.muted.tidy-hint');
       const also = (alike.get(place) || []).map(p => ({ p, box: h('input', { type: 'checkbox', onchange: () => update() }) }));
       const from = () => [place, ...also.filter(x => x.box.checked).map(x => x.p)].filter(p => p !== box.value.trim());
-      const btn = h('button.btn.primary', { type: 'button', onclick: () => change() }, 'Rename everywhere');
+      const btn = h('button.btn.primary', { type: 'button', onclick: () => change() }, 'Rename');
       const update = () => {
         const to = box.value.trim(), list = from(), n = list.reduce((sum, p) => sum + usage.get(p), 0);
         btn.disabled = !to || !list.length;
-        hint.textContent = btn.disabled ? 'Edit the name above, or select similar places below to rename them to match.'
+        hint.textContent = btn.disabled ? 'Edit the name, or select similar places below to rename them.'
           : `This will update ${plural(n, 'event')}.` + (usage.has(to) && to !== place ? ` ${plural(usage.get(to), 'event')} already ${usage.get(to) === 1 ? 'uses' : 'use'} this name, so the places will be merged.` : '');
       };
       const change = () => {
@@ -294,20 +294,20 @@
       sayCounty = () => {
         const x = county.get(place);
         clear(says);
-        if (x) says.append(FT.PlaceBox.words(x), ...x.use.map(p => h('div.tidy-alike', h('span', p), h('button.btn.small', { type: 'button', title: 'Copy this name to the box above', onclick: () => { box.value = p; update(); box.focus(); } }, 'Use this name'))));
+        if (x) says.append(FT.PlaceBox.words(x), ...x.use.map(p => h('div.tidy-alike', h('span', p), h('button.btn.small', { type: 'button', title: 'Copy this name to the field above', onclick: () => { box.value = p; update(); box.focus(); } }, 'Use this name'))));
       };
       sayCounty();
       box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.ctrlKey) { e.preventDefault(); change(); } });
       const at = t.placeEvents(place), link = (id) => { const a = FT.UI.personLink(app, id, { view: 'individual', years: false }); a.addEventListener('click', () => d.close(), true); return a; };
       const i = shown.indexOf(place), arrow = (by, text, title) => h('button.btn.small', { type: 'button', title, 'aria-label': title, disabled: !shown[i + by], onclick: () => { step(by); const b = side.querySelector('.place-nav')?.children[by < 0 ? 0 : 2]; if (b) (b.disabled ? side.querySelector('.place-nav .btn:not(:disabled)') : b)?.focus(); } }, text);
       const rename = [h('h4.tidy-head', 'Name'), h('div.src-row', h('span.lab', 'Rename to'), h('div.place-rename', box, btn)), hint, says,
-        also.length ? h('div.src-row', h('span.lab', 'Similar places. Select any that are the same place to rename them too.'), also.map(x => h('div.tidy-alike', h('label', x.box, ' ', x.p, h('span.muted', ' · ' + plural(usage.get(x.p), 'event'))),
-          h('button.btn.small', { type: 'button', title: 'Copy this name to the box above', onclick: () => { box.value = x.p; x.box.checked = false; update(); box.focus(); } }, 'Use this name')))) : null];
+        also.length ? h('div.src-row', h('span.lab', 'Similar places. Selected places will also be renamed.'), also.map(x => h('div.tidy-alike', h('label', x.box, ' ', x.p, h('span.muted', ' · ' + plural(usage.get(x.p), 'event'))),
+          h('button.btn.small', { type: 'button', title: 'Copy this name to the field above', onclick: () => { box.value = x.p; x.box.checked = false; update(); box.focus(); } }, 'Use this name')))) : null];
       const naming = only.checked || wrong.checked; // when looking for names to correct, that comes first
       side.append(...[h('div.place-top', h('h3', place), h('div.place-nav', arrow(-1, '‹', 'Previous place'), h('span.muted', `${i + 1} of ${shown.length}`), arrow(1, '›', 'Next place'))),
         ...(naming ? rename : []),
         panel.el,
-        h('h4.tidy-head', 'Used for (' + at.length + ')'),
+        h('h4.tidy-head', 'Used by (' + at.length + ')'),
         ...at.slice(0, 100).map(({ owner, event }) => {
           const f = t.family(owner), ids = f ? [f.husband, f.wife].filter(Boolean) : [owner], date = FT.V.dateText(event);
           return h('div.rel', ids.length ? ids.map((id, i) => [i ? ' & ' : '', link(id)]) : 'A family', h('span.muted', ' · ' + FT.eventLabel(event) + (date ? ', ' + date : '')));

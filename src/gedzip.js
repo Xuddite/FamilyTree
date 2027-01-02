@@ -121,7 +121,7 @@ async function writeZip(file, entries, how = {}) {
         await feed;
       } else for await (const piece of read()) await put(piece);
       const packed = at - from;
-      if (!large && (size >= BIG || packed >= BIG)) throw sorry(path.basename(e.from) + ' changed while it was being read. Please try again.');
+      if (!large && (size >= BIG || packed >= BIG)) throw sorry(path.basename(e.from) + ' changed while it was being read. Try again.');
       await put(head(crc, packed, size), start);
       const full = [size >= BIG && size, packed >= BIG && packed, start >= BIG && start].filter(x => x !== false), extra = full.length ? inFull(full) : Buffer.alloc(0), cap = (n) => Math.min(n, BIG);
       index.push(numbers([[4, 0x02014B50], [2, 45], [2, large || full.length ? 45 : 20], [2, 0x0800], [2, method], [2, time], [2, date], [4, crc], [4, cap(packed)], [4, cap(size)],
@@ -147,9 +147,9 @@ async function writeZip(file, entries, how = {}) {
 
 /** What went wrong, in words that help. The disk can be full, or be one that can't hold a file this large */
 function plainWords(e, file) {
-  if (e.code === 'ENOSPC') return sorry('There isn\'t enough free space on that drive.');
-  if (e.code === 'EFBIG' || e.code === 'EINVAL') return sorry('The file is too large for that drive. USB drives formatted as FAT32 can\'t hold files over 4 GB.');
-  if (['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) return Object.assign(sorry(path.basename(e.path && e.path !== file + '.saving' ? e.path : file) + ' is open in another program or can\'t be changed. Close it and try again.'), { cause: e });
+  if (e.code === 'ENOSPC') return sorry('There is not enough free space on the drive.');
+  if (e.code === 'EFBIG' || e.code === 'EINVAL') return sorry('The file is too large for the drive. Drives formatted as FAT32 cannot hold files over 4 GB.');
+  if (['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) return Object.assign(sorry(path.basename(e.path && e.path !== file + '.saving' ? e.path : file) + ' is open in another program or cannot be changed. Close it and try again.'), { cause: e });
   return e;
 }
 
@@ -159,7 +159,7 @@ async function pack(file, planned, how) {
 }
 
 // ---------- reading ----------
-const DAMAGED = 'This backup is damaged or incomplete, so it can\'t be read.';
+const DAMAGED = 'This backup is damaged or incomplete and cannot be read.';
 
 /** Open a zip file: { entries: Map name -> entry, close() } */
 async function openZip(file) {
@@ -204,8 +204,8 @@ async function openZip(file) {
     }
     /** What is in an entry, a piece at a time. It never gives more than the entry says it holds. */
     const pieces = async function* (entry) {
-      if (entry.flags & 1) throw sorry('This backup is protected with a password, so FamilyTree can\'t open it.');
-      if (entry.method !== 0 && entry.method !== 8) throw sorry('This backup is compressed in a way FamilyTree can\'t read.');
+      if (entry.flags & 1) throw sorry('This backup is password-protected and cannot be opened.');
+      if (entry.method !== 0 && entry.method !== 8) throw sorry('This backup uses an unsupported compression method.');
       const head = await read(entry.at, 30);
       if (head.readUInt32LE(0) !== 0x04034B50) throw sorry(DAMAGED);
       const from = entry.at + 30 + head.readUInt16LE(26) + head.readUInt16LE(28);
@@ -241,7 +241,7 @@ async function unpack(file, folder, name, how = {}) {
   const zip = await openZip(file);
   try {
     const tree = zip.entries.get(TREE) || [...zip.entries.values()].find(e => e.name.toLowerCase() === TREE);
-    if (!tree) throw sorry('There is no family tree in this file.');
+    if (!tree) throw sorry('No family tree found in this file.');
     if (tree.size > 5e8) throw sorry(DAMAGED);
     const bytes = [];
     for await (const piece of zip.pieces(tree)) bytes.push(piece);
@@ -254,7 +254,7 @@ async function unpack(file, folder, name, how = {}) {
       if (!wanted.has(entry)) wanted.set(entry, freeName(safeName(entry.name), taken));
       return encode(wanted.get(entry));
     });
-    if (!/^\uFEFF?0 HEAD\b/.test(text)) throw sorry('There is no family tree in this file.');
+    if (!/^\uFEFF?0 HEAD\b/.test(text)) throw sorry('No family tree found in this file.');
 
     fs.mkdirSync(folder); // fails if it is there already, so nothing of the person's own can be replaced or taken away
     try {

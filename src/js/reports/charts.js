@@ -272,7 +272,7 @@
       const most = Math.min(LONGEST / (chart.w + 28), LONGEST / (chart.h + 28)), cut = scale > most;
       if (cut) scale = most;
       const w = Math.max(100, Math.ceil(chart.w * scale + 2 * D.MARGIN)), h = Math.max(100, Math.ceil(chart.h * scale + 2 * D.MARGIN));
-      return { page: { paper: [w, h], landscape: false }, blocks: [Object.assign({}, chart, { scale, exact: true })], pages: 1, info: `One page, ${both(w, h)}${cut ? ' (the largest a PDF can be)' : ''}` };
+      return { page: { paper: [w, h], landscape: false }, blocks: [Object.assign({}, chart, { scale, exact: true })], pages: 1, info: `One page, ${both(w, h)}${cut ? ' (maximum PDF size)' : ''}` };
     }
     // Over several sheets: each repeats a strip of the one before, to be glued over it
     const count = (land) => { const p = size(land), across = (len, room) => Math.max(1, Math.ceil((len - LAP) / (room - LAP))); return [across(chart.w * scale, p.pw), across(chart.h * scale, p.ph - 6)]; };
@@ -285,7 +285,7 @@
       if (used++) blocks.push({ k: 'break' });
       blocks.push(Object.assign({}, chart, { part, scale, exact: true, frame: true, caption: cols * rows > 1 ? `Row ${r + 1} of ${rows}, column ${c + 1} of ${cols}` : '' }));
     }
-    return { page: { paper, landscape }, blocks, pages: used, info: `${plural(used, 'sheet')} (${rows} × ${cols}), ${both(chart.w * scale, chart.h * scale)} in all` };
+    return { page: { paper, landscape }, blocks, pages: used, info: `${plural(used, 'sheet')} (${rows} × ${cols}), ${both(chart.w * scale, chart.h * scale)} total` };
   }
 
   /** o: { type: 'ancestors' | 'descendants' | 'hourglass' | 'bowtie' | 'fan', up, gens, across, detail, colors, spouses, angle, fit, scale, turn, units } */

@@ -42,7 +42,7 @@
     /** Attributes for anything that stands for a person */
     const pick = (x) => ({
       'data-pid': x.id, 'data-focus-key': 'fam-' + x.id, tabindex: '0', role: 'option',
-      title: x.id === pid ? 'Click for details · double-click to edit' : 'Click for details · double-click to show their family',
+      title: x.id === pid ? 'Click for details. Double-click to edit.' : 'Click for details. Double-click to show their family.',
       onclick: (e) => { if (!e.target.closest('button')) select(x.id); },
       ondblclick: (e) => { if (!e.target.closest('button')) show(x.id); },
       onkeydown: (e) => {
@@ -74,7 +74,7 @@
     // ---- spouses
     const drawSpouses = () => {
       clear(wives).appendChild(h('div.view-head', h('h2', fams.length > 1 ? 'Spouses' : 'Spouse'), h('div.tools', h('button.btn.small', { onclick: () => app.addSpouse(pid) }, '+ Add spouse'))));
-      if (!fams.length) { wives.appendChild(h('div.muted.fam-none', 'No spouse recorded.')); return; }
+      if (!fams.length) { wives.appendChild(h('div.muted.fam-none', 'No spouse recorded')); return; }
       wives.appendChild(h('table.grid', h('thead', h('tr', fams.length > 1 ? h('th', { style: { width: '1%' } }, 'Children of') : null, h('th', { style: { width: '34%' } }, 'Name'), h('th', 'Marriage'), h('th', ''))),
         h('tbody', fams.map(sf => {
           const f = sf.family, marr = t.events(f, 'MARR'), others = f.events.filter(e => e.type !== 'MARR');
@@ -108,7 +108,7 @@
         h('div.tools',
           list.length > 1 ? h('button.btn.small', { onclick: () => t.sortChildrenByBirth(fid), title: 'Sort children by birth date' }, 'Sort by birth') : null,
           h('button.btn.small', { onclick: () => fam ? app.addChildToFamily(fid) : app.addChildTo(pid) }, '+ Add child'))));
-      if (!list.length) kids.appendChild(h('div.muted.fam-none', 'No children recorded.'));
+      if (!list.length) kids.appendChild(h('div.muted.fam-none', 'No children recorded'));
       else kids.appendChild(h('table.grid', h('thead', h('tr', h('th', ''), h('th', '#'), h('th', 'Name'), h('th', 'Birth'), h('th', 'Death'), h('th', 'Family'), h('th', ''))), h('tbody', list.map((c, i) => {
         const b = t.birth(c), d = t.death(c);
         const sp = t.spouseFamilies(c.id);
@@ -177,7 +177,7 @@
     const shortLabel = (e, word) => (e ? FT.eventLabel(e) : word);
     const nSources = FT.Sources.count(t, p.id);
     return h('div.card.sex-' + p.sex,
-      photo ? h('button.card-photo', { title: 'Click to view the main photo', onclick: () => app.viewPhoto(p.id, photo.id) }, FT.V.photoImg(app, photo.rec, 'avatar-img')) : null,
+      photo ? h('button.card-photo', { title: 'View main photo', onclick: () => app.viewPhoto(p.id, photo.id) }, FT.V.photoImg(app, photo.rec, 'avatar-img')) : null,
       h('div.name', nameText(t, p), numberMark(p, true), h('span.years', '  ' + [t.lifespan(p), p.id].filter(Boolean).join(' · ')),
         p.private ? h('span.tagpill', 'private') : null),
       h('div.fam-facts',

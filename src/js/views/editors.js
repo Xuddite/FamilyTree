@@ -39,7 +39,7 @@
             : h('button.btn.small', { type: 'button', title: 'Keep as plain text instead of a date', onclick: () => put(v, v) }, 'Keep as text')));
       } else if (!v) say('');
       else if (p.kind === 'text') say('Not a recognised date. It will be saved as text.');
-      else if (!p.valid) say('This date doesn\'t exist');
+      else if (!p.valid) say('Invalid date.');
       else say(shown === v ? '' : '= ' + shown);
     };
     inp.addEventListener('input', (e) => {
@@ -63,7 +63,7 @@
   function unansweredDate(el) {
     const at = [...el.querySelectorAll('.hint.ask')].find(x => x.offsetParent);
     if (!at) return false;
-    FT.UI.toast('Choose the correct date before saving', true);
+    FT.UI.toast('Choose the correct date before saving.', true);
     at.querySelector('button').focus();
     return true;
   }
@@ -126,7 +126,7 @@
         const note = FT.V.noteBox(app.tree, r.note, { of: owner, placeholder: 'Note about this event', rows: 2, typed: r.noteTyped, oninput: () => { r.noteTyped = note.typed(); r.noteNow = note.text(); r.noteFormats = note.formats(); } });
         const noteRow = h('tr.note-row', { style: { display: r.note || r.noteNow ? '' : 'none' } }, h('td', { colspan: '5' }, note.el));
         // Rarely needed: where it goes in the order, and whether it is private
-        const sort = dateInput(r.sortDate, r.sortAsks), sortLabel = h('label.lab', { title: 'Only used to sort events. It isn\'t shown as the event\'s date.' }, 'Sort as');
+        const sort = dateInput(r.sortDate, r.sortAsks), sortLabel = h('label.lab', { title: 'Only used to sort events. Not displayed.' }, 'Sort as');
         labelled(sortLabel, sort.inp);
         for (const ev of ['input', 'change', 'blur']) sort.inp.addEventListener(ev, () => { r.sortDate = sort.get(); r.sortAsks = sort.asks(); });
         sort.el.style.width = '200px';
@@ -134,10 +134,10 @@
         const moreRow = h('tr.note-row.more-row', { style: { display: r.sortDate || r.private ? '' : 'none' } }, h('td', { colspan: '5' },
           h('div', { style: { display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' } },
             sortLabel, sort.el,
-            h('label', { style: { marginLeft: '12px' }, title: 'Can be excluded when you export' }, priv, ' Private'))));
+            h('label', { style: { marginLeft: '12px' }, title: 'Can be excluded from exports' }, priv, ' Private'))));
         tb.append(h('tr.ev-row',
           h('td', sel, kind),
-          h('td', d.el, r.datePhrase ? h('div.hint', { title: 'Original date text. It is kept unless you change the date.' }, '“' + r.datePhrase + '”') : null),
+          h('td', d.el, r.datePhrase ? h('div.hint', { title: 'Original date text. Kept unless the date is changed.' }, '“' + r.datePhrase + '”') : null),
           h('td', place, county.el),
           h('td', cause, value),
           h('td', { style: { whiteSpace: 'nowrap' } },
@@ -326,7 +326,7 @@
         h('div.form-row', { style: { marginTop: '8px' } },
           labelled(h('label.lab', 'Sex'), sexSel),
           labelled(h('label.lab', { style: { marginLeft: '12px' }, title: 'Separate nicknames with commas' }, 'Nicknames'), nick),
-          h('label', { style: { marginLeft: '12px' }, title: 'Private people can be excluded when you export' }, priv, ' Private')),
+          h('label', { style: { marginLeft: '12px' }, title: 'Can be excluded from exports' }, priv, ' Private')),
         living.el),
       h('div.form-sec', { 'data-sec': 'events' }, h('h4', 'Events'), evs.el),
       h('div.form-sec', { 'data-sec': 'notes' }, h('h4', 'Notes'), notes.el),
@@ -337,7 +337,7 @@
           labelled(h('label.lab', { style: { marginLeft: '12px', minWidth: 0 }, title: 'Separate tags with commas' }, 'Tags'), tags)),
         h('div.form-row', labelled(h('label.lab', 'Physical description'), descr)),
         h('div.form-row',
-          labelled(h('label.lab', { title: 'A title of nobility or office (GEDCOM TITL). Put Dr, Rev and so on in the name prefix.' }, 'Title'), title),
+          labelled(h('label.lab', { title: 'A title of nobility or office (GEDCOM TITL). Enter Dr, Rev, etc. as the name prefix.' }, 'Title'), title),
           h('label', { style: { marginLeft: '12px' } }, never, ' Never married'))));
 
     return {
@@ -432,7 +432,7 @@
       };
       const drawKids = () => {
         clear(kidsWrap);
-        if (!kids.length) kidsWrap.appendChild(h('div.muted', 'No children.'));
+        if (!kids.length) kidsWrap.appendChild(h('div.muted', 'No children'));
         kids.forEach((k, i) => {
           const sel = h('select.f', { 'aria-label': 'Relationship of ' + nameText(t, k.id) + ' to the parents' }, PEDI.concat(PEDI.some(([v]) => v === k.pedi) ? [] : [[k.pedi, k.pedi.charAt(0).toUpperCase() + k.pedi.slice(1)]]).map(([v, l]) => h('option', { value: v, selected: k.pedi === v }, l)));
           sel.addEventListener('change', () => { k.pedi = sel.value; });
@@ -455,7 +455,7 @@
         const finish = (close) => {
           if (FT.unansweredDate(evs.el)) return;
           if (!husband && !wife && !kids.length) {
-            FT.UI.toast('A family needs at least one person. Use "Delete family" instead.', true);
+            FT.UI.toast('A family must have at least one person. To remove the family, use "Delete family…".', true);
             return;
           }
           const problem = t.familyProblem(fid, [husband, wife], kids);
@@ -470,7 +470,7 @@
           onClose: (r) => { app.removeForm(entry); resolve(r || null); }, onEnter: finish, cancel,
           buttons: [
             { label: 'Delete family…', danger: true, left: true, action: async (close) => {
-              if (await FT.UI.confirm('Delete family', 'Delete this family? The people will stay in the tree. Only the marriage and the links between parents and children will be removed.\n\nYou can undo this with Ctrl+Z.', 'Delete family', true)) {
+              if (await FT.UI.confirm('Delete family', 'Delete this family? The marriage and the links between parents and children will be deleted. The people will not be deleted.\n\nYou can undo this with Ctrl+Z.', 'Delete family', true)) {
                 close(null); t.deleteFamily(fid);
               }
             } },
@@ -481,8 +481,8 @@
         d.el.classList.add('edit-dialog');
         d.body.append(
           h('div.form-sec', h('h4', 'Couple'), spouseWrap,
-            h('label', { title: 'They had children together but did not marry' }, notMarried, ' Not married (they had children together but did not marry)'),
-            h('div', h('label', { title: 'The people are still exported, but not their family links' }, priv, ' Private (can be excluded from exports)'))),
+            h('label', { title: 'The couple had children but did not marry' }, notMarried, ' Not married (had children together)'),
+            h('div', h('label', { title: 'The family links are excluded. The people are still exported.' }, priv, ' Private (can be excluded from exports)'))),
           h('div.form-sec', h('h4', 'Marriage and other events'), evs.el),
           h('div.form-sec', h('h4', 'Children'), kidsWrap),
           h('div.form-sec', h('h4', 'Notes'), notes.el));

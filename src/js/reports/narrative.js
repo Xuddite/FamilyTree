@@ -44,7 +44,7 @@
       return [...start, ' died' + when + place + (age ? ', ' + age : '') + (value ? ' (' + value + ')' : '')];
     }
     if (HAD[e.type] && value) return [...whose, HAD[e.type] + when + place + ' was ' + value];
-    if (e.type === 'RESI') return value || place ? [...start, ' lived' + (value ? ' at ' + value : '') + place + when] : when ? [...start, ' had a home recorded' + when] : null;
+    if (e.type === 'RESI') return value || place ? [...start, ' lived' + (value ? ' at ' + value : '') + place + when] : when ? [...start, ' had a residence recorded' + when] : null;
     if (WAS[e.type] && !e.kind) return when || place || value || !['BIRT', 'CHR', 'BAPM'].includes(e.type) ? [...start, was + WAS[e.type] + when + place + (value ? ' (' + value + ')' : '')] : null;
     if (DID[e.type] && !e.kind) return [...start, ' ' + DID[e.type] + when + place + (value ? ' (' + value + ')' : '')];
     return [eventLabel(e) + (value ? ': ' + value : '') + (when || place ? (value ? ',' : '') + when + place : '')];
@@ -67,7 +67,7 @@
       if (!says) continue;
       if (name && says[0] === name[0]) name = null; // they have been named: "He" from now on
       out.push(...stop(says), ...rep.cite(e.citations || []), ' ');
-      if (e.cause) out.push(...stop(['The cause was recorded as ' + e.cause]), ' ');
+      if (e.cause) out.push(...stop(['The cause of death was ' + e.cause]), ' ');
       if (o.notes && e.note) out.push(...stop(rep.noteRuns(e.note, ' ', p.events.includes(e) ? p.id : '')), ' ');
     }
     return out;
@@ -123,7 +123,7 @@
     if (p.description) said.push(...stop(['Description: ' + p.description.replace(/\s*\n\s*/g, ' ')]), ' ');
     const cites = rep.cite(name.citations || [], p.citations || []);
     const all = markLast([...own, ...said], cites);
-    blocks.push({ k: 'p', runs: own.length ? all : [...stop([bold(rep.name(p))]), ' ', ...(said.length || cites.length ? all : ['Nothing else is recorded.'])] });
+    blocks.push({ k: 'p', runs: own.length ? all : [...stop([bold(rep.name(p))]), ' ', ...(said.length || cites.length ? all : ['No further details recorded.'])] });
 
     t.spouseFamilies(p.id).forEach((sf, i) => {
       const kids = rep.kids(p.id, sf.fam);

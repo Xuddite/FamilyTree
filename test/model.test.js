@@ -407,9 +407,9 @@ test('nobody can be made their own ancestor', () => {
   const man = P('Max', 'M'), fam2 = t.addFamily(man, kid), grandkid = P('Gil', 'M');
   t.addChild(fam2, grandkid);
   const above = t.addFamily(grandkid, null), before = JSON.stringify(t.data);
-  const why = /John Smith is an ancestor of Gil X, so they can't also be their child\./;
+  const why = /John Smith is an ancestor of Gil X, so they cannot also be their child\./;
   assert.throws(() => t.addChild(above, dad), why);
-  assert.throws(() => t.setSpouse(fam, 'wife', kid), /can't be their own parent/);
+  assert.throws(() => t.setSpouse(fam, 'wife', kid), /cannot be their own parent/);
   assert.throws(() => t.saveFamily(above, { husband: grandkid, wife: null, children: [{ id: dad, pedi: 'birth' }] }), why);
   assert.strictEqual(JSON.stringify(t.data), before, 'nothing changed');
 

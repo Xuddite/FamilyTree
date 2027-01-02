@@ -180,7 +180,7 @@
 
     living: C('Record', 'Living', 'text', (t, p) => ({ living: 'Yes', unknown: 'Unknown' })[t.livingStatus(p)] || ''),
     private: C('Record', 'Private', 'text', (t, p) => yes(p.private)),
-    refn: C('Record', 'ID number', 'text', (t, p) => p.refn, { numbers: true }),
+    refn: C('Record', 'ID #', 'text', (t, p) => p.refn, { numbers: true }),
     fsid: C('Record', 'FamilySearch ID', 'text', (t, p) => p.fsid),
     hasFsid: C('Record', 'Has FamilySearch ID', 'text', (t, p) => yes(p.fsid)),
     description: C('Record', 'Physical description', 'text', (t, p) => p.description),
@@ -334,7 +334,7 @@
     el.appendChild(h('div.letters',
       h('button' + (f.letter ? '' : '.on'), { onclick: () => { f.letter = ''; save(); } }, 'All'),
       'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('').map(L => h('button' + (f.letter === L ? '.on' : ''), {
-        title: L === '#' ? 'No surname, or one that doesn\'t start with A–Z' : null,
+        title: L === '#' ? 'No surname, or a surname that does not start with A–Z' : null,
         disabled: !letters.has(L), onclick: () => { f.letter = f.letter === L ? '' : L; save(); },
       }, L))));
 
@@ -349,7 +349,7 @@
       placeIn,
       h('select', { onchange: (e) => { f.sex = e.target.value; save(); } },
         [['', 'Any sex'], ['M', 'Male'], ['F', 'Female'], ['X', 'Intersex / other'], ['U', 'Unknown']].map(([v, l]) => h('option', { value: v, selected: f.sex === v }, l))),
-      h('button.btn.small', { title: 'Search using several conditions', onclick: () => FT.Find.advancedDialog(app, f.adv) }, 'Advanced search…'),
+      h('button.btn.small', { title: 'Search with multiple conditions', onclick: () => FT.Find.advancedDialog(app, f.adv) }, 'Advanced search…'),
       (f.text || f.from || f.to || f.place || f.sex || f.letter || f.adv) ? h('button.btn.small', { onclick: () => { st.f = null; state(app); save(); } }, 'Clear filters') : null));
 
     if (f.adv) el.appendChild(h('div.nl-adv', h('span', h('b', 'Advanced search: '), FT.Search.describe(f.adv) + (f.adv.maybe ? ' (including possible date matches)' : '')),
@@ -375,10 +375,10 @@
           if (e.type === 'keydown') restoreFocus(el, 'th-' + col);
         }),
         role: 'columnheader', 'aria-sort': i < 0 ? null : st.sort[i].dir > 0 ? 'ascending' : 'descending', 'data-focus-key': 'th-' + col,
-        title: 'Click to sort by ' + COLS[col].label.toLowerCase() + '. Shift-click to add as a second sort.',
+        title: 'Click to sort by ' + COLS[col].label.toLowerCase() + '. Shift+click to add a second sort column.',
       }, COLS[col].label, i >= 0 ? h('span.arrow', st.sort[i].dir > 0 ? '▲' : '▼', st.sort.length > 1 ? h('sub', String(i + 1)) : null) : null,
         h('span.col-resize', {
-          title: 'Drag to resize · double-click to fit contents',
+          title: 'Drag to resize. Double-click to fit contents.',
           onmousedown: (e) => startResize(e, col),
           ondblclick: (e) => { e.stopPropagation(); fitColumn(col); },
           onclick: (e) => e.stopPropagation(),
@@ -491,7 +491,7 @@
         onclick: () => { app.go(r.p.id); if (app.current === r.p.id) focusSelected(); }, // so the arrow keys go on from here
         ondblclick: () => app.go(r.p.id, 'family'),
         oncontextmenu: (e) => { e.preventDefault(); FT.UI.personMenu(app, r.p.id, e.clientX, e.clientY); },
-        title: 'Click to select · double-click to open their family · right-click for more',
+        title: 'Click to select. Double-click to open in Family. Right-click for more options.',
       });
       for (const col of st.cols) {
         let v;
@@ -527,7 +527,7 @@
     const { _nlScroll: down, _nlScrollX: across } = app; // read both first: setting one reports a scroll
     if (down) wrap.scrollTop = down;
     if (across) wrap.scrollLeft = across;
-    if (!shown.length) el.appendChild(h('div.empty-state', 'No matches. Try changing the filters.'));
+    if (!shown.length) el.appendChild(h('div.empty-state', 'No matches'));
   }
 
   /* The Columns… window: every available column on the left (tick to show it), and the shown
@@ -547,7 +547,7 @@
       title: 'Name List columns',
       buttons: [
         { label: 'Restore defaults', left: true, action: () => { st.cols = DEFAULT_COLS.slice(); st.widths = null; selected = null; apply(); } },
-        { label: 'Done', primary: true },
+        { label: 'Close', primary: true },
       ],
     });
     d.el.classList.add('colpick-dialog');
@@ -576,8 +576,8 @@
         h('button.mini.x', { title: k === 'name' ? 'The name column is always shown' : 'Remove this column', disabled: k === 'name',
           onclick: (e) => { e.stopPropagation(); hide(k); if (selected === k) selected = null; apply(); } }, '✕'))));
       d.body.appendChild(h('div.colpick2',
-        h('div.colpick-pane', h('div.colpick-title', 'Available columns ', h('span.muted', '— select to show')), avail),
-        h('div.colpick-pane', h('div.colpick-title', 'Shown columns ', h('span.muted', '— left to right')), shown)));
+        h('div.colpick-pane', h('div.colpick-title', 'Available columns ', h('span.muted', '(select to show)')), avail),
+        h('div.colpick-pane', h('div.colpick-title', 'Shown columns ', h('span.muted', '(left to right)')), shown)));
       avail.scrollTop = availScroll;
       shown.scrollTop = shownScroll;
       const sel = shown.querySelector('.colrow.sel');

@@ -100,7 +100,7 @@ module.exports = {
       if (leave.includes('undo')) await t.js(`document.activeElement.blur()`);
       await t.js(leave + '; 0');
       assert.deepStrictEqual(await t.dialogs(), [KEEP], leave);
-      await t.click('Keep editing');
+      await t.click('Cancel');
       assert.deepStrictEqual(await t.js(`[FT.app.current, FT.app.view, document.querySelector('${GIVEN}').value]`), ['I1', 'individual', 'Typed'], leave);
     }
 
@@ -115,7 +115,7 @@ module.exports = {
     await editInline(t);
     await t.type(GIVEN, before);
     await t.js(`FT.app.setView('family'); 0`);
-    await t.click('Save changes');
+    await t.click('Save');
     await t.until(`FT.app.view === 'family'`);
     assert.strictEqual(await t.js(given), before);
     await editInline(t);
@@ -173,11 +173,11 @@ module.exports = {
     await t.type('.overlay ' + GIVEN, 'Typed');
     assert.strictEqual(await t.close(), false);
     assert.strictEqual((await t.dialogs()).pop(), KEEP);
-    await t.click('Keep editing');
+    await t.click('Cancel');
     assert.strictEqual(await t.js(`document.querySelector('.overlay ${GIVEN}').value`), 'Typed');
     assert.strictEqual(await t.close(), false);
-    await t.click('Save changes');
-    await t.until(`[...document.querySelectorAll('.overlay header span')].some(x => x.textContent === 'Unsaved changes')`);
+    await t.click('Save');
+    await t.until(`[...document.querySelectorAll('.overlay .body')].some(x => /Do you want to save changes to ".*"\?/.test(x.textContent))`);
     assert.strictEqual(fs.readFileSync(t.tree, 'utf8'), before);
     let gone = false;
     t.win.once('closed', () => { gone = true; });
@@ -271,7 +271,7 @@ module.exports = {
     await t.until(() => fs.existsSync(file));
     await t.until(`document.querySelector('.toast')`);
     assert.match((await toasts(t)).join(), /^Backed up to Mine 2026-01-02 101112\.gdz \(2 files, /);
-    assert.match(t.asked[0].options.message, /files can't be found/); // the test tree has links to files that aren't there
+    assert.match(t.asked[0].options.message, /files were not found/); // the test tree has links to files that aren't there
     assert.match(path.basename(t.asked[1].options.defaultPath), /^test-tree backup \d{4}-\d\d-\d\d \d{6}\.gdz$/);
     assert.strictEqual(await t.js(`FT.app.tree.dirty`), true, 'backing up is not saving');
 
@@ -289,7 +289,7 @@ module.exports = {
     assert.deepStrictEqual(fs.readFileSync(path.join(out, 'Mine (2)', 'media', 'Aunt Ann.png')), fs.readFileSync(other));
     assert.deepStrictEqual(await t.js(`FT.app.tree.photos('I1').map(x => x.rec.file).filter(f => /^media/.test(f) && /ann|sub/i.test(f)).sort()`), ['media/Aunt%20Ann.png', 'media/sub/a%20b.png']);
     assert.ok(await t.js(`new Promise(r => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = FT.Storage.photoUrl('media/Aunt%20Ann.png'); })`), 'the photo can be shown');
-    assert.deepStrictEqual(await t.dialogs(), ['Some files are missing']);
+    assert.deepStrictEqual(await t.dialogs(), ['Files not found']);
     await t.click('OK');
 
     // A backup of the tree alone is restored beside the tree, and never over another file
@@ -311,7 +311,7 @@ module.exports = {
     await toasts(t);
     menu(t, 'restore');
     await t.until(`document.querySelector('.toast.err')`);
-    assert.deepStrictEqual(await toasts(t), ['Could not restore: This backup is damaged or incomplete, so it can\'t be read.']);
+    assert.deepStrictEqual(await toasts(t), ['Could not restore: This backup is damaged or incomplete and cannot be read.']);
     assert.ok(!fs.existsSync(path.join(out, 'Bad')));
   },
 
@@ -347,7 +347,7 @@ module.exports = {
     t.answers.push({ filePaths: [file] });
     await t.js(`FT.app.command('open'); 0`);
     await t.until(`document.querySelector('.overlay')`);
-    assert.match(await t.js(`document.querySelector('.overlay').textContent`), /copied to each place/);
+    assert.match(await t.js(`document.querySelector('.overlay').textContent`), /copied to each record that uses them/);
     await t.click('OK');
     await t.until(`!document.querySelector('.overlay')`);
     await t.js(`FT.app.go('I1', 'individual'); 0`);
@@ -584,7 +584,7 @@ module.exports = {
     await tick('photosFamily');
     await t.until(`!document.querySelector('.card-photo')`);
     await tick('photosPedigree');
-    await t.click('Done');
+    await t.click('Close');
     await t.js(`FT.app.tree.change('Test', () => { const x = FT.app.tree, pf = x.primaryParents('I1'); pf.father.media = [{ id: 'M1' }]; pf.mother.media = [{ id: 'M3' }]; }); 0`);
     const father = await t.js(`FT.app.tree.primaryParents('I1').father.id`);
 
@@ -802,7 +802,7 @@ module.exports = {
     const few = await look('I1');
     assert.ok(few.people < start.people);
     await t.js(`FT.app.jumpTo('${aunt}'); 0`);
-    assert.match(await t.js(`document.querySelector('.tree-who').textContent`), /Not shown/);
+    assert.match(await t.js(`document.querySelector('.tree-who').textContent`), /Not in this view/);
     await t.click('Show everyone');
     assert.strictEqual((await look(aunt)).people, start.people);
     assert.strictEqual(await t.js(`JSON.parse(localStorage.getItem('ft.viewState')).tree.show`), 'all');
@@ -907,7 +907,7 @@ module.exports = {
     await t.js(`FT.app.setView('sources'); 0`);
     await t.type('#main input[type=search]', 'vicar');
     assert.strictEqual(await t.js(`document.querySelector('.src-title').textContent`), 'Parish register of Elmsworth');
-    assert.match(await t.js(`document.querySelector('.src-detail').textContent`), /Used for \(5\)/);
+    assert.match(await t.js(`document.querySelector('.src-detail').textContent`), /Used by \(5\)/);
     await t.click('Delete…');
     await t.click('Delete');
     await t.until(`!FT.app.tree.source('S1')`);
@@ -918,10 +918,10 @@ module.exports = {
     const top = `[...document.querySelectorAll('.overlay')].pop()`, field = (key, text) => t.type(`.tpl-side [data-field="${key}"]`, text), box = (key) => t.js(`document.querySelector('.src-dialog [data-help=${key}]').querySelector('.f').value`);
     await t.js(`FT.app.go('I1', 'individual'); document.querySelector('.src-mark.none').click(); 0`);
     await t.click('New source…');
-    await t.click('Use a template…');
+    await t.click('Use template…');
     assert.strictEqual((await t.dialogs()).pop(), 'Source templates');
     await t.click('Use template');
-    assert.match(await t.js(`document.querySelector('.toast.err').textContent`), /Choose a template first/);
+    assert.match(await t.js(`document.querySelector('.toast.err').textContent`), /Choose a template\./);
     // Found by another word for it, and chosen with Enter
     await t.type('.tpl-pick input', 'household');
     assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.tpl-list .item')].map(x => x.textContent)`), ['Census']);
@@ -936,13 +936,13 @@ module.exports = {
     await t.until(`document.querySelectorAll('.overlay').length === 2`);
     assert.deepStrictEqual([await box('type'), await box('title'), await box('author'), await box('repoName')], ['Census', '1881 census of Fictland', '', 'Fictland Records Online']);
     // Opened again, it has what was typed; and it asks before replacing something typed in the form itself
-    await t.click('Use a template…');
+    await t.click('Use template…');
     assert.strictEqual(await t.js(`document.querySelector('.tpl-side [data-field=year]').value`), '1881');
     await field('place', 'Elmsworth');
     await t.click('Use template');
     await t.until(`document.querySelector('.src-dialog [data-help=title] .f').value === '1881 census of Fictland, Elmsworth'`);
     await t.type('.src-dialog [data-help=title] .f', 'My own title');
-    await t.click('Use a template…');
+    await t.click('Use template…');
     await t.click('Use template');
     await t.until(`/^Replace/.test([...document.querySelectorAll('.overlay header span')].pop().textContent)`);
     await t.click('Cancel');
@@ -958,11 +958,11 @@ module.exports = {
     await part('Line', '4');
     await part('Folio', '12');
     assert.strictEqual(await t.js(`document.querySelector('${page}').value`), 'Folio: 12, Line: 4');
-    await t.click('Use one box');
+    await t.click('Use one field');
     assert.deepStrictEqual(await t.js(shown), [true, false]);
     await t.type(page, 'Folio: 13, Line: 4, Page: 2');
     assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.src-parts input')].map(x => x.value)`), ['', '13', '2', '', '4']);
-    await t.click('Use separate boxes');
+    await t.click('Use separate fields');
     assert.deepStrictEqual(await t.js(shown), [false, true]);
     await t.click('Add source');
     await t.until(`!document.querySelector('.overlay')`);
@@ -1024,11 +1024,11 @@ module.exports = {
     await tile('Interview');
     await t.until(`${top}.querySelector('audio').duration > 0`);
     assert.ok(!(await buttons()).includes('Set as main photo'));
-    await t.click('Done');
+    await t.click('Close');
     // One that isn't there says so
     await tile('Film that is missing');
-    await t.until(`!${top}.querySelector('video') && /wasn't found/.test(${top}.textContent)`);
-    await t.click('Done');
+    await t.until(`!${top}.querySelector('video') && /File not found/.test(${top}.textContent)`);
+    await t.click('Close');
 
     // Add a sound and a document from the disk
     fs.mkdirSync(dir);
@@ -1046,7 +1046,7 @@ module.exports = {
     await t.until(`${top}.querySelector('audio').duration > 40`);
     await t.js(`${top}.querySelector('audio').currentTime = 30; 0`); // near the end, without reading it all
     await t.until(`${top}.querySelector('audio').currentTime === 30 && !${top}.querySelector('audio').seeking`);
-    await t.click('Done');
+    await t.click('Close');
     await tile('Will');
     await t.click('Open in default app');
     await t.until(() => opened.length === 1);
@@ -1070,7 +1070,7 @@ module.exports = {
     await t.until(`!document.querySelector('.overlay')`);
     assert.deepStrictEqual(await t.js(`[FT.app.tree.sources().length, FT.app.tree.source('S1').publ, FT.app.tree.source('S1').title, document.querySelector('.src-title').textContent]`),
       [1, 'Microfilm, 1971', 'Parish register of Elmsworth', 'Parish register of Elmsworth']);
-    assert.match(await t.js(`document.querySelector('.src-detail').textContent`), /Used for \(6\).*with a file/);
+    assert.match(await t.js(`document.querySelector('.src-detail').textContent`), /Used by \(6\).*has files/);
     assert.strictEqual(await t.js(`[...document.querySelectorAll('.src-detail button')].some(b => b.textContent === 'Merge…')`), false, 'there is no other one left');
   },
 
@@ -1119,7 +1119,7 @@ module.exports = {
     await t.click('Merge');
     assert.match(await t.js(`document.querySelector('.merge-dialog .warnlist').textContent`), /are a couple/);
     assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
-    await t.click('Someone else…');
+    await t.click('Change…');
     await choose('I405');
     await t.click('⇄ Swap');
     await t.click('Merge');
@@ -1145,7 +1145,7 @@ module.exports = {
     assert.ok((await t.js(shown)).includes('I401'));
     await press(t, 'Enter');
     assert.ok(await asks(), 'Enter does not add them by itself');
-    await t.click('Keep editing');
+    await t.click('Cancel');
     assert.deepStrictEqual([await t.dialogs(), await t.js(`document.querySelector('${GIVEN}').value`), await t.js(data) === before], [[FORM], I401.given, true]);
     await t.click('Add person');
     await t.key('Escape');
@@ -1170,7 +1170,7 @@ module.exports = {
     const addChild = async (id) => { await t.js(`FT.app.addChildTo('${dad}'); 0`); await t.click('+ New person'); await fill(await t.js(`FT.app.tree.person('${id}').names[0]`)); await t.click('Add child'); };
     await addChild(kid);
     assert.strictEqual(await t.js(`document.querySelector('.dup[data-id="${kid}"] .dup-do').textContent`), 'Already in this family');
-    await t.click('Keep editing');
+    await t.click('Cancel');
     await t.key('Escape');
     await t.click('Discard');
     await t.until(`!document.querySelector('.overlay')`);
@@ -1206,7 +1206,7 @@ module.exports = {
     // Two misspelled ones take the right spelling together, and one undo brings them back
     await t.js(`document.querySelector('.places-dialog tr[data-place="${right}"]').click(); document.querySelectorAll('.tidy-alike input').forEach(x => x.click()); 0`);
     assert.strictEqual(await t.js(`document.querySelector('.tidy-hint').textContent`), 'This will update 2 events.');
-    await t.click('Rename everywhere');
+    await t.click('Rename');
     assert.deepStrictEqual([await t.js(uses), await t.js(rows)], [was + 2, [undefined]]);
     await t.click('Undo');
     assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
@@ -1214,7 +1214,7 @@ module.exports = {
     // Typing another spelling changes every use of it
     await t.js(`document.querySelector('.places-dialog tr[data-place="${right}"]').click(); 0`);
     await t.type('.places-dialog input[aria-label="Rename to"]', 'Elmsworth, Northshire, Kingdom of Fictland');
-    await t.click('Rename everywhere');
+    await t.click('Rename');
     assert.deepStrictEqual(await t.js(`[${uses}, FT.app.tree.placeUsage().get('Elmsworth, Northshire, Kingdom of Fictland')]`), [undefined, was]);
   },
 
@@ -1345,10 +1345,10 @@ module.exports = {
     const item = `[...document.querySelectorAll('.map-side .item')].find(x => x.dataset.key === 'place:Hallstatt, Austria')`;
     await t.until(item);
     await t.js(`${item}.click(); 0`);
-    assert.ok((await t.js(`document.querySelector('.map-side').textContent`)).includes('not saved yet'));
+    assert.ok((await t.js(`document.querySelector('.map-side').textContent`)).includes('not saved'));
     await t.click('Save position');
     assert.strictEqual(await t.js(`FT.app.tree.placePositions().get('Hallstatt, Austria').at.length`), 1);
-    assert.ok((await t.js(`document.querySelector('.map-side').textContent`)).includes('Position saved in your tree'));
+    assert.ok((await t.js(`document.querySelector('.map-side').textContent`)).includes('Position saved'));
     await t.js(`FT.app.tree.undo(); 0`);
     assert.strictEqual(await t.js(`FT.app.tree.placePositions().get('Hallstatt, Austria').at.length`), 0);
   },
@@ -1433,8 +1433,8 @@ module.exports = {
     assert.ok((await t.js(`document.querySelector('.place-county').textContent`)).startsWith('Greater Manchester was created in 1974.'));
     assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
     await t.js(`document.querySelector('.place-county button').click(); 0`);
-    await t.click('Rename everywhere');
-    await t.until(`document.querySelector('.places-dialog tbody').textContent === 'No matches.'`);
+    await t.click('Rename');
+    await t.until(`document.querySelector('.places-dialog tbody').textContent === 'No matches'`);
     assert.strictEqual(await t.js(`FT.app.tree.placeUsage().get('Wigan, Lancashire, England')`), 1);
   },
 
@@ -1498,7 +1498,7 @@ module.exports = {
     const far = await shows();
     await t.js(`${item(place)}.click(); 0`);
     assert.ok((await shows()).k > far.k * 5, 'a place from the list is shown closer');
-    assert.ok((await t.js(side)).includes(`Who was here (${used} people)`));
+    assert.ok((await t.js(side)).includes(`People (${used})`));
     assert.strictEqual(await t.js(`document.querySelectorAll('.map-who .rel').length`), used); // everyone once
     const other = await t.js(`{ const a = [...document.querySelectorAll('.map-who .plink')].pop(); a.click(); FT.app.current }`);
     assert.deepStrictEqual(await t.js(`[FT.app.view, document.querySelector('.map-side h3').textContent, '${other}' !== 'I1']`), ['map', place, true]);
@@ -1516,7 +1516,7 @@ module.exports = {
     const wed = await t.js(`new Set(FT.Whereabouts.everyone(FT.app.tree).filter(v => v.place === '${place}' && v.event.type === 'MARR').flatMap(v => v.ids)).size`);
     assert.strictEqual(await t.js(`${item(place)}.querySelector('.sub').textContent`), wed + ' people');
     await filter(1, '2900'); await filter(2, '2950'); // both at once
-    await t.until(`${side}.includes('No matches.')`);
+    await t.until(`${side}.includes('No matches')`);
     assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.map-filters input')].map(x => x.value)`), ['2900', '2950']);
     await t.click('Clear filters');
     assert.strictEqual(await t.js(`${item(place)}.querySelector('.sub').textContent`), used + ' people');
@@ -1541,7 +1541,7 @@ module.exports = {
     })()`);
     await t.js(`{ const c = document.querySelector('.place-map canvas'), r = c.getBoundingClientRect(); c.setPointerCapture = () => {};
       for (const type of ['pointerdown', 'pointerup']) c.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: r.left + circle[0], clientY: r.top + circle[1], bubbles: true })); 0 }`);
-    assert.match(await t.js(side), /Who was here|Places here/);
+    assert.match(await t.js(side), /People \(|Places \(/);
     assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before); // looking changes nothing
 
     // A place without a position leads to the Places window, and what is saved there is on the map at once
@@ -1552,7 +1552,7 @@ module.exports = {
     await t.type('.place-hand input[type=text]', '40.7, -74');
     await t.click('Save position');
     await t.js(`[...document.querySelectorAll('.places-dialog footer button')].pop().click(); 0`);
-    assert.ok((await t.js(side)).includes('Position saved in your tree'));
+    assert.ok((await t.js(side)).includes('Position saved'));
   },
 
   async 'finding words everywhere'(t) {
@@ -1682,7 +1682,7 @@ module.exports = {
     const text = `document.querySelector('.sb-day').textContent`, on = (y, m, d) => t.js(`FT.Sidebar.now = () => new Date(${y}, ${m - 1}, ${d}); window.dispatchEvent(new Event('focus')); ${text}`);
     assert.match(await on(2026, 12, 25), /^On this day, 25 Dec \(4\)▾1824.* · (born|married|died) 202 years ago1896.*130 years ago1931.*95 years ago1976.*50 years ago$/);
     assert.match(await on(2027, 2, 28), /1804.*223 years ago/, 'born on 29 February');
-    assert.match(await on(2026, 12, 23), /\(0\)▾No births, marriages or deaths on this day\.$/);
+    assert.match(await on(2026, 12, 23), /\(0\)▾No births, marriages or deaths on this day$/);
     // A name goes to that person, and from the list of sources to their own page
     await on(2026, 12, 25);
     await t.js(`FT.app.setView('sources'); document.querySelector('.sb-day .plink').click()`);
@@ -1704,7 +1704,7 @@ module.exports = {
     // Not while a window is open, and typing isn't lost
     await t.js(`FT.app.command('settings'); 0`);
     assert.deepStrictEqual(await press(3), ['I3', true]);
-    await t.click('Done');
+    await t.click('Close');
     await t.js(`FT.app.go('I3', 'individual'); 0`);
     await t.click('Edit');
     await t.type(GIVEN, 'Typed');
@@ -1936,7 +1936,7 @@ module.exports = {
   async 'the other screens say what things are'(t) {
     await ready(t);
     await t.js(`FT.app.go('I1', 'relationship'); 0`);
-    assert.match(await t.js(`document.querySelector('#main').textContent`), /Choose someone to see how Edith Hartley is related/);
+    assert.match(await t.js(`document.querySelector('#main').textContent`), /Choose a person to compare with Edith Hartley\./);
     await t.js(`FT.app.go('I1', 'timeline'); 0`);
     assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.tl .evtxt')].map(x => x.textContent)`), ['Birth 1962', 'Marriage 1986']);
     await t.js(`FT.app.go('I1', 'descendants'); 0`);
@@ -1952,7 +1952,7 @@ module.exports = {
     shell.openPath = async (p) => { opened.push(p); return ''; };
     const show = () => Menu.getApplicationMenu().items[0].submenu.items.find(i => i.label === 'Open backups folder').click();
     show();
-    assert.deepStrictEqual([opened, t.asked.map(a => a.options.message)], [[], ['There are no backups of this tree yet.']]);
+    assert.deepStrictEqual([opened, t.asked.map(a => a.options.message)], [[], ['No backups found for this tree.']]);
     await t.js(`FT.app.command('save'); 0`);
     const dir = path.join(path.dirname(t.tree), 'FamilyTree backups');
     await t.until(() => fs.existsSync(dir));
@@ -2065,7 +2065,7 @@ module.exports = {
     assert.strictEqual(kept('capitals'), true);
 
     // What is exported and saved has names and dates as they are in the tree
-    await t.click('Done');
+    await t.click('Close');
     assert.strictEqual(await t.js(csv), list);
     assert.ok(await t.js(text) === file, 'the file is the same');
   },
@@ -2152,7 +2152,7 @@ module.exports = {
     await pick(box('up'), '8');
     await pick(box('fit'), 'Multiple sheets');
     await shows('Row 1 of 2');
-    assert.match(await info(), /^59 people\. \d+ sheets \(2 × \d\), [\d.]+ × [\d.]+ cm in all$/);
+    assert.match(await info(), /^59 people\. \d+ sheets \(2 × \d\), [\d.]+ × [\d.]+ cm total$/);
     assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.rep-format option')].map(o => o.textContent)`), ['PDF', 'Web page (HTML)']);
     await t.click('Print…');
     await t.until(() => printed.length === 1);
@@ -2236,7 +2236,7 @@ module.exports = {
     await t.until(`document.body.classList.contains('tree-color')`);
     assert.deepStrictEqual(Object.values(kept().treeColors), ['#c02080']);
     assert.match(await t.js(`FT.Storage.setTreeColor('', 'red')`), /Invalid/);
-    await t.click('Done');
+    await t.click('Close');
     const copy = path.join(t.dir, 'tree', 'copy.ged');
     t.answers.push({ filePath: copy });
     await t.js(`FT.app.command('saveAs')`);
@@ -2246,7 +2246,7 @@ module.exports = {
     await t.click('Display');
     await t.click('Clear');
     await t.until(`!document.body.classList.contains('tree-color')`);
-    await t.click('Done');
+    await t.click('Close');
     await t.js(`FT.app.command('openPath', ${JSON.stringify(t.tree)})`);
     await t.until(`document.body.classList.contains('tree-color') && FT.app.treeColor === '#c02080'`);
     assert.ok(fs.readFileSync(t.tree, 'utf8') === saved && !/c02080/i.test(fs.readFileSync(copy, 'utf8')));
@@ -2290,18 +2290,18 @@ module.exports = {
     assert.deepStrictEqual(await limit('deathAge', 110), ['110', 110]);
     assert.deepStrictEqual(await limit('deathAge', 'x'), ['110', 110]);
     assert.deepStrictEqual(await limit('motherAgeMin', 60), ['14', 14], 'more than the maximum');
-    await t.click('Done');
+    await t.click('Close');
     assert.strictEqual(await count(), 2);
     await t.click('Options…');
     await t.click('Clear all');
     await t.until(`!FT.Prefs.values.checkOtherSurname && !FT.Prefs.values.checkSurname`);
-    await t.click('Done');
+    await t.click('Close');
     assert.match(await t.js(`document.querySelector('.prob-dialog').textContent`), /All checks are turned off/);
     await t.click('Options…');
     await t.click('Restore defaults…');
     await t.click('Restore defaults');
     await t.until(`FT.Prefs.values.checkSurname && FT.Prefs.values.deathAge === 100`);
-    await t.click('Done');
+    await t.click('Close');
     assert.strictEqual(await count(), all);
     assert.strictEqual(await t.js(`JSON.stringify(FT.app.tree.data)`), before);
 
@@ -2344,7 +2344,7 @@ module.exports = {
     await t.js(`document.querySelector('[data-folder=exports] [data-do=open]').click(); 0`);
     await t.until(() => opened.length);
     assert.deepStrictEqual(opened, [dirs.exports]);
-    await t.click('Done');
+    await t.click('Close');
     assert.deepStrictEqual(await last(`FT.Storage.exportText('x.csv', 'a', 'csv')`), [path.join(dirs.exports, 'x.csv')]);
     assert.deepStrictEqual(await last(`FT.app.command('open')`), [dirs.trees]);
     assert.deepStrictEqual(await last(`FT.Storage.addPhotos(FT.app.path, true)`), [dirs.pictures]);
@@ -2358,11 +2358,11 @@ module.exports = {
     // The folder the first backups go to can't also be the second one: that would overwrite them
     await t.js(`FT.app.command('settings'); 0`);
     await pick('backup', own);
-    await t.click('Done');
+    await t.click('Close');
     const before = fs.readdirSync(own).length;
     await t.wait(1100); // backups are named by the second
     await t.js(`FT.app.tree.toggleBookmark('I2'); FT.app.command('save'); 0`);
-    await t.until(`[...document.querySelectorAll('.toast')].some(x => /without a second backup/.test(x.textContent))`);
+    await t.until(`[...document.querySelectorAll('.toast')].some(x => /no second backup was created/.test(x.textContent))`);
     const copies = fs.readdirSync(own).filter(f => f.endsWith('.ged')).sort();
     assert.strictEqual(fs.readdirSync(own).length, before + 1);
     assert.notStrictEqual(fs.readFileSync(path.join(own, copies.pop()), 'utf8'), fs.readFileSync(t.tree, 'utf8'), 'the backup is the version before');
@@ -2407,7 +2407,7 @@ module.exports = {
     await t.js(`FT.app.command('settings'); 0`);
     for (const tab of ['Startup and saving', 'Folders', 'Names and dates', 'Display']) await t.click(tab);
     assert.deepStrictEqual(await t.js(`[document.documentElement.dataset.theme, document.documentElement.dataset.contrast]`), ['green', 'high']);
-    await t.click('Done');
+    await t.click('Close');
   },
 
   async 'a settings file that is damaged'(t) {
@@ -2423,7 +2423,7 @@ module.exports = {
     // A change that can't be saved says so
     const real = fs.renameSync;
     fs.renameSync = () => { throw new Error('disk full'); };
-    try { assert.match(await t.js(`FT.Prefs.set('capitals', false)`), /Couldn't save/); } finally { fs.renameSync = real; }
+    try { assert.match(await t.js(`FT.Prefs.set('capitals', false)`), /Could not save/); } finally { fs.renameSync = real; }
   },
 
   async 'dates typed in numbers'(t) {
@@ -2585,7 +2585,7 @@ module.exports = {
     const folder = path.dirname(t.tree), real = fs.renameSync, before = fs.readFileSync(t.tree, 'utf8'), out = (f) => path.join(folder, f);
     for (const f of ['x.ged', 'x.pdf']) fs.writeFileSync(out(f), 'old');
     fs.renameSync = (a, b) => { if (path.dirname(b) === folder) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); return real(a, b); };
-    const says = async (start, name) => { await t.until(`document.querySelector('.toast.err')`); assert.deepStrictEqual(await toasts(t), [`${start}: ${name} is open in another program or can't be changed. Close it and try again, or choose another name.`]); };
+    const says = async (start, name) => { await t.until(`document.querySelector('.toast.err')`); assert.deepStrictEqual(await toasts(t), [`${start}: ${name} is open in another program or cannot be changed. Close it and try again, or choose another name.`]); };
     try {
       t.answers.push({ filePath: out('x.ged') });
       menu(t, 'exportGedcom');
@@ -2651,7 +2651,7 @@ module.exports = {
     const shown = `[...document.querySelectorAll('.change')].map(x => [x.dataset.change, ...[...x.querySelectorAll('tbody tr')].map(r => [...r.children].map(c => c.textContent).join('|'))])`;
     menu(t, 'changes');
     await t.until(`document.querySelector('.change-dialog')`);
-    assert.match(await t.js(`document.querySelector('.change-dialog .body').textContent`), /^No changes to review\.$/);
+    assert.match(await t.js(`document.querySelector('.change-dialog .body').textContent`), /^No changes$/);
     await t.click('Close');
     await t.js(`{ const p = FT.app.tree.person('I1'), names = JSON.parse(JSON.stringify(p.names)); names[0].given = 'Mistake'; FT.app.tree.updatePerson('I1', { names }); 0 }`);
     // From the bottom of the window; the name goes to the person
@@ -2668,7 +2668,7 @@ module.exports = {
     assert.deepStrictEqual(await t.js(shown), rows);
     await t.click('Back');
     await t.until(`document.querySelector('.overlay')`);
-    assert.deepStrictEqual(await t.dialogs(), ['Unsaved changes']);
+    assert.deepStrictEqual(await t.dialogs(), ['Save changes?']);
     await t.click('Cancel');
     assert.strictEqual(fs.readFileSync(t.tree, 'utf8'), before);
     // Save from the list
@@ -2698,7 +2698,7 @@ module.exports = {
     await t.click('Save');
     await t.until(`!FT.app.tree.dirty || document.querySelector('.toast')`);
     await t.wait(300);
-    assert.deepStrictEqual([await t.dialogs(), await t.js(`FT.app.tree.dirty`)], [['Unsaved changes'], true]);
+    assert.deepStrictEqual([await t.dialogs(), await t.js(`FT.app.tree.dirty`)], [['Save changes?'], true]);
     await t.click('Save');
     await t.wait(500);
     assert.ok(t.win.isDestroyed(), 'closed, with everything saved');
@@ -2711,8 +2711,8 @@ module.exports = {
     await t.js(`FT.app.command('settings'); 0`);
     menu(t, 'openPath', other);
     await t.until(`document.querySelector('.toast')`);
-    assert.deepStrictEqual(await toasts(t), ['Close the open window first, then open the file again']);
-    await t.click('Done');
+    assert.deepStrictEqual(await toasts(t), ['Close the open window first.']);
+    await t.click('Close');
     menu(t, 'openPath', junk);
     await t.until(`document.querySelector('.toast')`);
     const s = JSON.parse(fs.readFileSync(path.join(t.dir, 'user', 'settings.json'), 'utf8'));
@@ -2951,9 +2951,9 @@ module.exports = {
     await ready(t);
     await t.js(`FT.app.setView('sources'); 0`);
     await t.click('+ New source');
-    await t.click('Use a template…');
+    await t.click('Use template…');
     const preview = `document.querySelector('.tpl-preview').lastChild.textContent`, open = (key) => t.js(`document.querySelector('.tpl-list [data-key="${key}"]').click(); 0`);
-    for (const key of await t.js(`FT.Templates.TEMPLATES.map(x => x.key)`)) { await open(key); assert.strictEqual(await t.js(preview), 'Fill in the fields to see the reference.', key); }
+    for (const key of await t.js(`FT.Templates.TEMPLATES.map(x => x.key)`)) { await open(key); assert.strictEqual(await t.js(preview), 'Fill in the fields to see a preview.', key); }
     await open('census');
     await t.type('.overlay [data-field="year"]', '1881');
     assert.match(await t.js(preview), /^1881 census/);
@@ -3107,12 +3107,12 @@ module.exports = {
     await t.js(`window.old = FT.app.tree.sources().find(s => s.repo && (FT.app.tree.repository(s.repo).address || '')); window.was = JSON.stringify(FT.app.tree.repository(old.repo));
       window.apply = FT.Templates.apply; FT.Templates.apply = (...a) => Object.assign(apply(...a), { repoName: FT.app.tree.repository(old.repo).name }); FT.app.setView('sources'); 0`);
     const use = async () => {
-      await t.click('Use a template…');
+      await t.click('Use template…');
       await t.js(`[...document.querySelectorAll('.tpl-dialog .item')].find(x => x.dataset.key === 'census').click(); 0`);
       for (const x of await t.js(`[...document.querySelectorAll('.tpl-dialog [aria-required]')].map(x => x.dataset.field)`)) await t.type(`.tpl-dialog [data-field="${x}"]`, '1881');
       await t.click('Use template');
       await t.wait(150);
-      if ((await t.dialogs()).pop() === 'Replace what is in the form?') await t.click('Replace');
+      if ((await t.dialogs()).pop() === 'Replace existing details?') await t.click('Replace');
       await t.until(`!document.querySelector('.tpl-dialog')`);
     };
     // A new source, and then the one that is kept there already
@@ -3159,11 +3159,11 @@ module.exports = {
     await t.js(`document.querySelectorAll('.tree-name')[0].click(); 0`);
     await t.until(`document.querySelector('.overlay')`);
     assert.deepStrictEqual(await t.dialogs(), [KEEP]);
-    await t.click('Keep editing');
+    await t.click('Cancel');
     assert.strictEqual(await t.js(`FT.app.path`), north);
     await t.js(`document.querySelectorAll('.tree-name')[0].click(); 0`);
     await t.until(`document.querySelector('.overlay')`);
-    await t.click('Save changes');
+    await t.click('Save');
     await t.until(`FT.app.path === ${JSON.stringify(t.tree)}`);
     assert.deepStrictEqual(await t.js(tabs), [title + '*<', 'small*']);
     // Saving one leaves the other alone
@@ -3201,7 +3201,7 @@ module.exports = {
     await toasts(t);
     menu(t, 'openPath', files[3]);
     await t.until(`document.querySelector('.toast')`);
-    assert.deepStrictEqual(await toasts(t), ['You can have up to 4 trees open at once. Close one first.']);
+    assert.deepStrictEqual(await toasts(t), ['Up to 4 trees can be open at once. Close a tree first.']);
     menu(t, 'new');
     await t.until(`document.querySelector('.toast')`);
     assert.strictEqual(await t.js(`FT.Trees.list.length`), 4);
@@ -3213,7 +3213,7 @@ module.exports = {
     t.answers.push({ filePath: files[0] }, { response: 0 });
     t.asked.length = 0;
     await t.js(`FT.Storage.exportText('x.ged', '0 HEAD\\n0 TRLR\\n', 'ged').then(() => 0)`);
-    assert.strictEqual(t.asked[1].options.message, 'That file is a tree you have open.');
+    assert.strictEqual(t.asked[1].options.message, 'That file is currently open.');
     assert.ok(fs.readFileSync(files[0], 'utf8').includes('/A/'));
     // The same ones next time, with the same one shown, and what was chosen for it
     await t.js(`FT.Trees.show(FT.Trees.list[2]); FT.app.viewState.relationship = { other: 'I1' }; FT.app.saveViewState(); FT.app.setView('individual'); 0`);
@@ -3309,7 +3309,7 @@ module.exports = {
     await t.until(`document.querySelector('.overlay')`);
     assert.strictEqual(await t.js(says), 'This person is already in "small".');
     await t.js(`{ const x = document.querySelector('#copy-who'); x.value = 'family'; x.dispatchEvent(new Event('change')); 0 }`);
-    assert.match(await t.js(says), /^\d+ people will be copied\. 1 already in "small" won't be copied again/);
+    assert.match(await t.js(says), /^\d+ people will be copied\. 1 already in "small" will not be copied again/);
     await t.click('Copy');
     await t.until(`document.querySelector('.toast')`);
     await t.js(`FT.Trees.show(FT.Trees.list[1]); 0`);
@@ -3378,14 +3378,14 @@ module.exports = {
     await ready(t);
     const copy = path.join(t.dir, 'other', 'Relative.ged'), third = path.join(t.dir, 'third', 'Relative.ged');
     for (const f of [copy, third]) { fs.mkdirSync(path.dirname(f)); fs.copyFileSync(t.tree, f); }
-    const shown = `[[...document.querySelectorAll('.tree-title')].map(x => x.textContent), document.title.replace(/ — FamilyTree$/, '')]`, title = await t.js(`FT.app.tree.meta.title`);
+    const shown = `[[...document.querySelectorAll('.tree-title')].map(x => x.textContent), document.title.replace(/ - FamilyTree$/, '')]`, title = await t.js(`FT.app.tree.meta.title`);
     assert.strictEqual((await t.js(shown))[1], title);
     await open(t, copy);
     assert.deepStrictEqual(await t.js(shown), [['test-tree', 'Relative'], 'Relative']);
     await open(t, third);
     assert.deepStrictEqual(await t.js(shown), [['test-tree', 'Relative (other)', 'Relative (third)'], 'Relative (third)']);
     await t.js(`FT.Trees.add(); FT.app.setTree(new FT.Tree(FT.Tree.emptyData(${JSON.stringify(title)})), null); 0`);
-    assert.strictEqual((await t.js(shown))[1], title + ' (not saved yet)');
+    assert.strictEqual((await t.js(shown))[1], title + ' (not saved)');
     // Back to its title once no other has it
     await t.js(`for (const d of [...FT.Trees.list].reverse().slice(0, 3)) { FT.Trees.show(d); FT.Trees.remove(d); } 0`);
     assert.strictEqual((await t.js(shown))[1], title);
@@ -3465,7 +3465,7 @@ module.exports = {
     await t.type('.src-dialog [data-help=repoAddress] .f', 'https://example.com/page');
     await t.key('Enter', true);
     await t.wait(100);
-    assert.deepStrictEqual([await t.dialogs(), await t.js(`document.querySelector('.toast.err')?.textContent`)], [['New source'], 'Enter a repository name for this address']);
+    assert.deepStrictEqual([await t.dialogs(), await t.js(`document.querySelector('.toast.err')?.textContent`)], [['New source'], 'Enter a repository name for this address.']);
     await t.type('.src-dialog [data-help=repoName] .f', 'Example website');
     await t.key('Enter', true);
     await t.until(`!document.querySelector('.overlay')`);
@@ -3489,14 +3489,14 @@ module.exports = {
       await t.type('.src-dialog [data-help=repoAddress] .f', 'https://example.com/second');
       await t.key('Enter', true);
       await t.wait(100);
-      assert.strictEqual((await t.dialogs()).pop(), 'Change the repository\'s address?');
+      assert.strictEqual((await t.dialogs()).pop(), 'Change the repository address?');
     };
     await add('Second page');
-    await t.click('Keep the address');
+    await t.click('Keep address');
     await t.until(`!document.querySelector('.overlay')`);
     assert.deepStrictEqual([await t.js(address), await t.js(`FT.app.tree.sources().filter(s => s.title === 'Second page').length`)], ['https://example.com/first', 1]);
     await add('Third page');
-    await t.click('Change the address');
+    await t.click('Change address');
     await t.until(`!document.querySelector('.overlay')`);
     assert.strictEqual(await t.js(address), 'https://example.com/second');
   },
@@ -3509,7 +3509,7 @@ module.exports = {
     await t.type('.src-dialog [data-help=repoName] .f', 'Northshire Archive');
     await t.click('Save');
     await t.wait(100);
-    assert.strictEqual((await t.dialogs()).pop(), 'Rename the repository?');
+    assert.strictEqual((await t.dialogs()).pop(), 'Rename repository?');
     await t.click('Rename');
     await t.until(`!document.querySelector('.overlay')`);
     assert.deepStrictEqual(await t.js(`(({ name, extra }) => ({ name, extra }))(FT.app.tree.repository('R1'))`), { name: 'Northshire Archive', extra: ['0 PHON 555 0100'] });
@@ -3591,7 +3591,7 @@ module.exports = {
     await t.js(`FT.app.addPhotos('I1'); 0`);
     await t.wait(200);
     assert.strictEqual(await t.close(), false);
-    assert.strictEqual(t.asked.pop().options.message, 'Your files are still being copied.');
+    assert.strictEqual(t.asked.pop().options.message, 'Files are still being copied.');
     go();
     await t.until(`FT.app.tree.photos('I1').length === ${had + 1}`);
     await t.js(`FT.app.tree.markSaved(); FT.app.syncDirty(); 0`);
@@ -3604,7 +3604,7 @@ module.exports = {
       t.js(`FT.Storage.saveBundle('Mine', FT.Gedcom7.exportGedcom7(FT.app.tree), 'backup', true).then(() => 0)`).catch(() => {});
       await t.wait(400);
       assert.strictEqual(await t.close(), true);
-      assert.strictEqual(t.asked.pop().options.message, 'A backup is still in progress.');
+      assert.strictEqual(t.asked.pop().options.message, 'A backup is in progress.');
       assert.ok(!fs.existsSync(out));
     } finally { Gedzip.pack = pack; }
   },
@@ -3620,7 +3620,7 @@ module.exports = {
     await t.click('+ Add file…');
     await t.wait(100);
     await t.click('Add source');
-    assert.deepStrictEqual([await t.js(count), await toasts(t)], [had, ['Wait until the files have been copied']]);
+    assert.deepStrictEqual([await t.js(count), await toasts(t)], [had, ['Files are still being copied. Try again when it is complete.']]);
     go();
     await t.until(`document.querySelectorAll('.overlay .src-pic').length === 1 && document.querySelectorAll('.overlay').length === 1`);
     await t.click('Add source');
@@ -3635,7 +3635,7 @@ module.exports = {
     await t.js(`FT.app.tree.toggleBookmark('I2'); 0`);
     t.answers.push({ response: 2 });
     await t.js(`FT.app.save().then(() => 0)`);
-    assert.strictEqual(t.asked[0].options.message, 'This file was changed by another program since you opened it.');
+    assert.strictEqual(t.asked[0].options.message, 'This file has been changed by another program.');
     assert.deepStrictEqual(t.asked[0].options.buttons, ['Replace', 'Save as…', 'Cancel']);
     assert.deepStrictEqual([fs.readFileSync(t.tree, 'utf8') === theirs, await t.js(`FT.app.tree.dirty`)], [true, true]);
     t.answers.push({ response: 0 });
@@ -3736,7 +3736,7 @@ module.exports = {
       assert.deepStrictEqual(await toasts(t), [], 'once can be bad luck');
       await t.js(`FT.app.writeRecovery(); 0`);
       await t.until(`document.querySelector('.toast.err')`);
-      assert.match((await toasts(t)).join(), /can't be autosaved: ENOSPC: no space left on device\. Save your tree to keep them\./);
+      assert.match((await toasts(t)).join(), /Could not autosave ".+": ENOSPC: no space left on device\. Save the tree to keep your changes\./);
     } finally { fs.openSync = real; }
     await t.js(`FT.app.writeRecovery(); 0`);
     await t.until(() => fs.existsSync(file));
@@ -3763,8 +3763,8 @@ module.exports = {
     t.answers.push({ filePaths: [kept] }, { filePath: to });
     menu(t, 'restore');
     await t.until(`document.querySelector('.overlay')`);
-    assert.deepStrictEqual(await t.dialogs(), ['Some files are missing']);
-    assert.match(await t.js(`document.querySelector('.overlay').textContent`), /only the tree, without photos and files.*can't be found.*media.ann\.png/s);
+    assert.deepStrictEqual(await t.dialogs(), ['Files not found']);
+    assert.match(await t.js(`document.querySelector('.overlay').textContent`), /does not include photos and files.*not found.*media.ann\.png/s);
     await t.click('OK');
     // Something else with that ending: nothing is asked or left behind
     const bad = path.join(own, 'Letter.ged'), out = path.join(dir, 'Letter.ged');
@@ -3785,12 +3785,12 @@ module.exports = {
     t.answers.push({ filePaths: [photo] });
     await t.js(`FT.app.addPhotos('I1'); 0`);
     await t.until(`document.querySelector('.toast.err')`);
-    assert.match((await toasts(t)).join(), /folder of this tree can't be found/);
+    assert.match((await toasts(t)).join(), /folder for this tree was not found/);
     await t.js(`FT.app.tree.toggleBookmark('I2'); 0`);
     t.asked.length = 0;
     t.answers.push({ response: 1 });
     await t.js(`FT.app.save().then(() => 0)`);
-    assert.deepStrictEqual([t.asked[0].options.message, fs.existsSync(was), await t.js(`FT.app.tree.dirty`)], ['The folder of this tree can\'t be found.', false, true]);
+    assert.deepStrictEqual([t.asked[0].options.message, fs.existsSync(was), await t.js(`FT.app.tree.dirty`)], ['The folder for this tree was not found.', false, true]);
     t.answers.push({ response: 0 }, { filePath: file });
     await t.js(`FT.app.save().then(() => 0)`);
     assert.deepStrictEqual([await t.js(`FT.app.path`), fs.existsSync(was)], [file, false]);
@@ -3817,7 +3817,7 @@ module.exports = {
     assert.match((await toasts(t)).join(), /refer to each other too many times/);
     t.answers.push({ response: 1 });
     t.win.webContents.forcefullyCrashRenderer();
-    await t.until(() => t.asked.some(a => a.options.message === 'FamilyTree stopped working.'));
+    await t.until(() => t.asked.some(a => a.options.message === 'FamilyTree has stopped working.'));
   },
 
   async 'Ctrl+S while a window is open says that nothing was saved'(t) {
@@ -3825,17 +3825,17 @@ module.exports = {
     await t.js(`FT.app.editPerson('I1'); 0`);
     await t.until(`document.querySelector('.overlay')`);
     await t.key('s', true);
-    assert.deepStrictEqual(await toasts(t), ['The tree wasn\'t saved. Close the open window first, then save.']);
+    assert.deepStrictEqual(await toasts(t), ['The tree was not saved. Close the open window first.']);
   },
 
   async 'looking at a photo changes nothing'(t) {
     await ready(t);
     await t.js(`{ const t = FT.app.tree; t.addPhotos('I1', [{ file: 'media/w.png', form: 'image/png', title: 'Wedding\\nday ' }]); t.markSaved(); FT.app.syncDirty(); window.w = t.photos('I1').pop(); FT.app.viewPhoto('I1', w.id); 0 }`);
-    await t.click('Done');
+    await t.click('Close');
     assert.deepStrictEqual(await t.js(`[FT.app.tree.dirty, w.rec.title]`), [false, 'Wedding\nday ']);
     await t.js(`FT.app.viewPhoto('I1', w.id); 0`);
     await t.type('.overlay input', 'Wedding day, 1985');
-    await t.click('Done');
+    await t.click('Close');
     assert.strictEqual(await t.js(`FT.app.tree.data.media[w.id].title`), 'Wedding day, 1985');
   },
 
@@ -3943,7 +3943,7 @@ module.exports = {
     await t.click('New source…');
     const buttons = `[...[...document.querySelectorAll('.overlay')].pop().querySelectorAll('footer button')].map(x => x.textContent)`;
     assert.deepStrictEqual(await t.js(buttons), ['Cancel', 'Create source']);
-    await t.click('Use a template…');
+    await t.click('Use template…');
     await t.js(`document.querySelector('.tpl-list [data-key="birthCertificate"]').click(); 0`);
     assert.deepStrictEqual(await t.js(`['who', 'date', 'place'].map(k => document.querySelector('.tpl-side [data-field="' + k + '"]').value)`), await t.js(`[FT.formatName(FT.app.tree.primaryName(FT.app.tree.person('I1'))), FT.Dates.display(b.date), b.place]`));
     // Nothing was typed yet, so closing doesn't ask; and another template doesn't take the date of the birth for its own
@@ -3952,7 +3952,7 @@ module.exports = {
     await t.click('Cancel');
     assert.strictEqual((await t.dialogs()).length, 2);
     // The title was only what was searched for, so it isn't asked about
-    await t.click('Use a template…');
+    await t.click('Use template…');
     await t.js(`document.querySelector('.tpl-list [data-key="birthCertificate"]').click(); 0`);
     await t.click('Use template');
     await t.wait(100);
@@ -4088,7 +4088,7 @@ module.exports = {
     await done();
     await t.js(`FT.app.addParents(FT.app.current); 0`);
     await t.until(`document.querySelector('.names')`);
-    await t.click('Skip (unknown)');
+    await t.click('Skip');
     await t.until(`/^Mother/.test(document.querySelector('.dialog header span').textContent)`);
     await t.type(GIVEN, 'Ivy');
     await t.click('Add mother');
@@ -4150,12 +4150,12 @@ module.exports = {
     await t.until(`document.querySelector('.set-dialog')`);
     await t.js(`FT.UI.toast('That did not work', true); 0`);
     assert.deepStrictEqual(await t.js(now), [['That did not work', 'alert']]);
-    await t.click('Done');
+    await t.click('Close');
     assert.deepStrictEqual(await t.js(now), []);
     // ...and when what was wrong in the form on the Individual page is saved
     const f = await editInline(t);
     void f;
-    await t.js(`FT.UI.toast('Choose the correct date before saving', true); 0`);
+    await t.js(`FT.UI.toast('Choose the correct date before saving.', true); 0`);
     await t.type(GIVEN, 'Edith Ann');
     await t.click('Save changes');
     assert.deepStrictEqual(await t.js(now), []);
@@ -4283,13 +4283,13 @@ module.exports = {
     await t.until(`document.querySelector('.names')`);
     await t.key('Escape');
     await t.until(`!document.querySelector('.overlay')`);
-    assert.deepStrictEqual([await t.js(title), await t.js(status)], ['Family Tree', ['Not saved yet', '']]);
+    assert.deepStrictEqual([await t.js(title), await t.js(status)], ['Family Tree', ['Not saved', '']]);
     await t.js(`FT.app.tree.addPerson({ names: [{ type: 'birth', given: 'Alice', surname: 'Maple' }] }); 0`);
-    assert.deepStrictEqual(await t.js(status), ['Not saved yet', 'Unsaved changes']);
+    assert.deepStrictEqual(await t.js(status), ['Not saved', 'Unsaved changes']);
     t.answers.push({ filePath: file });
     await t.js(`FT.app.command('save')`);
     await t.until(`FT.app.path`);
-    assert.deepStrictEqual([await t.js(title), await t.js(status), t.win.getTitle()], ['Maple family', ['Maple_family.ged', 'All changes saved'], 'Maple family — FamilyTree']);
+    assert.deepStrictEqual([await t.js(title), await t.js(status), t.win.getTitle()], ['Maple family', ['Maple_family.ged', 'All changes saved'], 'Maple family - FamilyTree']);
     assert.strictEqual(await t.js(`FT.Changes.unsaved(FT.app.tree, {}).length`), 0);
     // Renamed, it keeps that name
     await t.js(`FT.app.command('rename'); 0`);
@@ -4350,7 +4350,7 @@ module.exports = {
     assert.match(await t.js(cols), /bmdDate/, 'chosen again, they stay');
     await t.js(`[...document.querySelectorAll('#main button')].find(b => /^Columns/.test(b.textContent)).click(); 0`);
     await t.click('Restore defaults');
-    await t.click('Done');
+    await t.click('Close');
     assert.strictEqual(await t.js(cols), standard);
     // ID numbers go 2, 9, 10, 100
     await t.js(`{ const ids = FT.app.tree.personIds().filter(id => !FT.app.tree.person(id).refn).slice(0, 4); ['10', '100', '2', '9'].forEach((n, i) => FT.app.tree.updatePerson(ids[i], { refn: n })); Object.assign(FT.app.viewState.namelist, { cols: ['name', 'refn', 'marriages'], sort: [{ col: 'refn', dir: 1 }] }); FT.app.render(); 0 }`);
@@ -4410,7 +4410,7 @@ module.exports = {
       on[tab] = await t.js(`[...document.querySelectorAll('.set-label')].map(x => x.textContent)`);
       assert.ok(await t.js(`{ const p = document.querySelector('.set-panel'); p.scrollHeight <= p.clientHeight + 1 }`), tab + ' has to be scrolled');
     }
-    assert.strictEqual(on.Display[0], 'Text and button size');
+    assert.strictEqual(on.Display[0], 'UI scale');
     assert.strictEqual(on.Display.filter(x => /^Names sidebar/.test(x)).length, 3);
     // Every setting is on one tab, and "Restore defaults" there covers it
     await t.js(`FT.Prefs.set('units', 'in'); FT.Prefs.set('capitals', true); 0`);
@@ -4419,7 +4419,7 @@ module.exports = {
     await t.until(`FT.Prefs.values.units === 'cm'`);
     assert.strictEqual(await t.js(`FT.Prefs.values.capitals`), true);
     // The form for a person uses the room there is
-    await t.click('Done');
+    await t.click('Close');
     await t.js(`FT.app.editPerson('I1'); 0`);
     await t.until(`document.querySelector('.ev-row')`);
     assert.strictEqual(await t.js(`document.querySelector('.dialog').offsetWidth`), 1100);
@@ -4451,7 +4451,7 @@ module.exports = {
       const file = path.join(t.dir, 'nowhere', name);
       await t.js(`FT.app.command('openPath', ${JSON.stringify(file)}); 0`);
       await t.until(`document.querySelector('.toast')`);
-      assert.deepStrictEqual(await toasts(t), [`File not found: ${file}. It may have been moved, or be on a drive that isn't connected.`]);
+      assert.deepStrictEqual(await toasts(t), [`File not found: ${file}. The file may have been moved, or the drive may be disconnected.`]);
     }
   },
 
@@ -4498,7 +4498,7 @@ module.exports = {
   async 'Export says that notes can mention living people, and asks about files from other folders'(t) {
     await ready(t);
     const out = path.join(t.dir, 'out.gdz'), near = path.join(path.dirname(t.tree), 'media'), far = path.join(t.dir, 'elsewhere');
-    const says = () => t.js(`/of other people may still mention someone living/.test(document.querySelector('.exp-dialog').innerText)`);
+    const says = () => t.js(`/of other people may still mention living people/.test(document.querySelector('.exp-dialog').innerText)`);
     const set = (sel, v) => t.js(`{ const x = document.querySelector('${sel}'); x.value = '${v}'; x.dispatchEvent(new Event('change')); 0 }`), part = (k) => t.js(`document.querySelector('[data-part="${k}"]').click(); 0`);
     fs.mkdirSync(near, { recursive: true }); fs.mkdirSync(far);
     fs.writeFileSync(path.join(near, 'near.txt'), 'x');
@@ -4518,7 +4518,7 @@ module.exports = {
     // All of them are listed, and nothing is written without a yes
     await t.until(`document.querySelector('.exp-outside')`);
     assert.deepStrictEqual(await t.js(`[...document.querySelectorAll('.exp-outside li')].map(x => x.textContent)`), files);
-    assert.match(await t.js(`document.querySelector('.overlay .body p').textContent`), /^12 files aren't in the folder of this tree\. If you continue, they will be included/);
+    assert.match(await t.js(`document.querySelector('.overlay .body p').textContent`), /^12 files are outside the folder of this tree\. If you continue, they will be included/);
     assert.strictEqual(await t.js(`document.activeElement.textContent`), 'Cancel');
     await t.click('Cancel');
     await t.wait(200);

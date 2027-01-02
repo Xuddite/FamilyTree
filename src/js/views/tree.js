@@ -198,7 +198,7 @@
   /** The selected person, how they are related to the one in the middle, and what can be done */
   function drawWho() {
     const { t, lay, app } = S, p = t.person(app.current), here = lay.nodes.has(p.id), centre = h('button.btn.small', { onclick: () => centreOn(p.id) }, 'Centre on this person');
-    const rel = here ? relation(p.id) : 'Not shown, because only ' + SHOW[lay.show].toLowerCase() + ' are shown';
+    const rel = here ? relation(p.id) : 'Not in this view (showing ' + SHOW[lay.show].toLowerCase() + ')';
     clear(S.who).append(h('div', h('b', SEX_MARK[p.sex] ? h('span.sexmark.' + p.sex, SEX_MARK[p.sex] + ' ') : null, nameText(t, p), FT.UI.numberMark(p)), ' ', h('span.years', t.lifespan(p))),
       rel ? h('div.muted', rel) : '');
     if (p.id !== lay.root) S.who.append(h('div.tree-do', centre, here ? null : h('button.btn.small', { onclick: () => setShow('all') }, 'Show everyone')));

@@ -98,7 +98,7 @@ test('a file that was cut short says so, and how many links lead nowhere', () =>
   const { linksText } = require('../src/js/gedcom-import.js');
   for (const [read, head] of [[importGedcom7, '7.0'], [importGedcom, '5.5.1']]) {
     const whole = ['0 HEAD', '1 GEDC', '2 VERS ' + head, ...COUPLE('')], { report } = read(whole.slice(0, 12).join('\n'));
-    assert.ok(report.lost.includes('This file seems to be incomplete. Some people and families may be missing.'), head);
+    assert.ok(report.lost.includes('This file appears to be incomplete. Some people and families may be missing.'), head);
     assert.deepStrictEqual(linksText(report), ['Removed 3 broken links between people.']);
     assert.deepStrictEqual(read([...whole, '0 TRLR'].join('\n')).report.lost, []);
   }
@@ -183,7 +183,7 @@ test('phonetic and romanized names stay that, with the writing they are in', () 
 
 test('what shared notes had of their own is said, as there is no place for it', () => {
   const lines = (tag) => ['0 @I1@ INDI', '1 NAME Ann /Example/', `1 ${tag} @N1@`, `0 @N1@ ${tag} Shared`, '1 REFN BOX-7', '1 UID abc'];
-  assert.match(open7(...lines('SNOTE')).report.lost.join(), /details of their own, which were not imported: 1 REFN, 1 UID/);
+  assert.match(open7(...lines('SNOTE')).report.lost.join(), /Some details of shared notes were not imported: 1 REFN, 1 UID/);
   assert.deepStrictEqual(open551(...lines('NOTE')).report.skipped, { 'shared note REFN': 1, 'shared note UID': 1 });
 });
 

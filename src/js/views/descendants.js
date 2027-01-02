@@ -56,7 +56,7 @@
   }
 
   function marriageEnd(t, f) {
-    return h('span.years', (f.notMarried && !t.event(f, 'MARR') ? ' — not married' : '') + (t.event(f, 'DIV') ? ' — divorced' : ''));
+    return h('span.years', (f.notMarried && !t.event(f, 'MARR') ? ' (not married)' : '') + (t.event(f, 'DIV') ? ' (divorced)' : ''));
   }
 
   FT.Views.descendants = { label: 'Descendants', icon: '⤵', render };

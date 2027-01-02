@@ -104,12 +104,12 @@
     const say = (word, match) => { const n = report.warnings.filter(w => match.test(w)).length; return n ? [`${word} ${n} broken ${n === 1 ? 'link' : 'links'} between people.`] : []; };
     return [...say('Repaired', / added as /), ...say('Removed', / not found$| removed as /)];
   }
-  const CUT_SHORT = 'This file seems to be incomplete. Some people and families may be missing.'; // it doesn't end with "0 TRLR"
+  const CUT_SHORT = 'This file appears to be incomplete. Some people and families may be missing.'; // it doesn't end with "0 TRLR"
   /** A third partner in a family: there are only places for two, so the others are named in its notes. extra: [{ family, tag, id }] */
   function morePartners(data, extra, report) {
     for (const { family, tag, id } of extra) data.families[family].notes.push((tag === 'HUSB' ? 'Husband: ' : 'Wife: ') + (M.formatName(data.people[id].names[0]) || id));
     const n = new Set(extra.map(x => x.family)).size;
-    if (n) report.lost.push(`${n} ${n === 1 ? 'family has' : 'families have'} more than two partners. The others were added to the notes on the family.`);
+    if (n) report.lost.push(`${n} ${n === 1 ? 'family has' : 'families have'} more than two partners. The others were added to the family notes.`);
   }
   /** The words for a child's link to their parents, as the program has them. Anyone else's words stay as they were written */
   const pediWord = (v) => (/^(birth|natural|biological|adopted|foster|sealing|step|other)$/i.test(v.trim()) ? v.trim().toLowerCase() : v.trim());
@@ -176,7 +176,7 @@
     return count;
   }
   /** What to say about them */
-  const numberedText = (n) => `${n} ${n === 1 ? 'record' : 'records'} had no number, or the same number as another record. ${n === 1 ? 'It was' : 'They were'} kept, but the family links may be wrong.`;
+  const numberedText = (n) => `${n} ${n === 1 ? 'record' : 'records'} had a missing or duplicate ID. ${n === 1 ? 'It was' : 'They were'} kept, but the family links may be wrong.`;
 
   /** Records that are kept as they are have numbers too, and a link may be to a record that isn't in the file: nothing new may get
    * those numbers. used: { I: Set of 'I1'..., F: ... } */

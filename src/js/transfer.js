@@ -50,7 +50,7 @@
    * Returns { added: [ID there], existing: how many were there already, files: [addresses of the files that go with them, in the first tree] }
    */
   function copyPeople(from, to, ids, opts = {}) {
-    if (from === to) throw new Error('Both trees are the same');
+    if (from === to) throw new Error('Choose a different tree.');
     const parts = opts.parts || {}, files = opts.files || new Map();
     // A copy with only these people. The submitter is about the file they come from, so never goes along
     const src = Sharing.withoutParts(Sharing.onlyPeople(from, ids), { notes: parts.notes, sources: parts.sources, media: parts.media, submitter: false });

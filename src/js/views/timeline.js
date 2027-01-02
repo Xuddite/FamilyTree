@@ -37,7 +37,7 @@
     if (pf) { add('Parents', pf.father); add('Parents', pf.mother); }
     add('', me, { self: true });
     for (const sf of t.spouseFamilies(pid)) add('Spouses', sf.spouse, { fam: sf.family });
-    t.siblingList(pid).forEach(s => add('Brothers and sisters', s.person));
+    t.siblingList(pid).forEach(s => add('Siblings', s.person));
     const kids = [];
     for (const sf of t.spouseFamilies(pid)) for (const c of t.children(sf.fam)) kids.push({ c, sf });
     kids.sort((a, b) => Dates.compare(FT.sortDate(t.birth(a.c)), FT.sortDate(t.birth(b.c))));
@@ -170,9 +170,9 @@
       h('span', h('span', { style: { color: 'var(--male)' } }, '■'), ' male'),
       h('span', h('span', { style: { color: 'var(--female)' } }, '■'), ' female'),
       h('span', '○ events of ', nameText(t, me)),
-      st.ages && kids.length ? h('span', 'number before a child\'s bar = age of ', nameText(t, me), ' at the birth') : null,
-      h('span', 'faded bar = death date unknown'),
-      h('span', 'hover for details, click a name or bar to go to that person')));
+      st.ages && kids.length ? h('span', 'number before a bar: age of ', nameText(t, me), ' at the birth') : null,
+      h('span', 'faded bar: death date unknown'),
+      h('span', 'Hover for details. Click a name or bar to go to the person.')));
     if (warnings.length) el.appendChild(h('div.warnlist', h('strong', 'Possible date errors'), warnings.map(w => h('div', '• ' + w))));
   }
 

@@ -78,10 +78,10 @@
    * - to show things: over(pen, colours) draws them on top, with at(point) for where they are. onClick(x, y), onHover(x, y) (null when the mouse leaves) and onFit()
    *   are up to the caller. boxes() gives the parts of the canvas it uses, to keep names away from them. label says what it is, for a screen reader. */
   function create({ onPick, label, over, onClick, onHover, onFit, boxes }) {
-    const canvas = h('canvas', { tabindex: '0', role: 'application', 'aria-label': label || 'Map. Use the arrow keys to move, plus and minus to zoom, and Enter to set the position to the middle of the map.' });
+    const canvas = h('canvas', { tabindex: '0', role: 'application', 'aria-label': label || 'Map. Use the arrow keys to move, plus and minus to zoom, and Enter to set the position to the centre of the map.' });
     const pen = canvas.getContext('2d'), M = { map: null, w: 0, h: 0, x: 0.5, y: 0.4, k: 0, pins: [], towns: [], want: null, colors: null, touched: false, last: null };
     const button = (text, title, fn) => h('button.btn', { type: 'button', title, 'aria-label': title, onclick: fn }, text);
-    const el = h('div.place-map', canvas, h('div.tree-zoom', button('+', 'Zoom in (+)', () => zoom(1.6)), button('−', 'Zoom out (−)', () => zoom(1 / 1.6)), onFit ? button('⛶', 'Show everything (0)', onFit) : null));
+    const el = h('div.place-map', canvas, h('div.tree-zoom', button('+', 'Zoom in (+)', () => zoom(1.6)), button('−', 'Zoom out (−)', () => zoom(1 / 1.6)), onFit ? button('⛶', 'Fit to window (0)', onFit) : null));
     let waiting = 0, asking = 0, asked = 0;
 
     const sx = (x) => (x - M.x) * M.k + M.w / 2, sy = (y) => (y - M.y) * M.k + M.h / 2;
@@ -470,12 +470,12 @@
   const WIDE = { n: 2500, 1: 900, 2: 200, r: 300, o: 200, i: 200 }; // km to show around it, 50 for the rest
   const SHORT = { exact: 'Exact match', choose: 'Choose', check: 'Check', in: 'Town only', near: 'Area only', area: 'Area', none: 'Not found' };
   const SAYS = {
-    exact: 'Found in the place list, but not saved yet. If this is the right place, save it.',
-    choose: 'Several places have this name. Choose the right one.',
-    check: 'This may be the right place. Check it before saving.',
-    in: 'Only the town was found, not the exact place. Click the map to set the position more exactly.', // (with its name, see says)
-    near: 'Only the area was found, not the place itself. Click the map to set the position.',
-    area: 'This is an area, so the position is its centre.',
+    exact: 'Exact match in the place list. Not saved.',
+    choose: 'Several places have this name. Choose the correct one.',
+    check: 'Possible match. Check the position before saving.',
+    in: 'Only the town was found. Click the map to set the exact position.', // (with its name, see says)
+    near: 'Only the area was found. Click the map to set the exact position.',
+    area: 'This place is an area. The position is its centre.',
     none: 'Not found in the place list. Click the map or enter coordinates.',
   };
   /** How a place is doing, for the list: { text, done, key }. saved: from placePositions; key: saved, partly, differs, or how sure the finder is */
@@ -491,14 +491,14 @@
     let place = null, saved = null, options = [], on = null, touched = false;
     const says = h('div.muted.place-says', { 'aria-live': 'polite' }), list = h('div.place-options', { role: 'radiogroup', 'aria-label': 'Position' });
     const hand = h('input.f', { type: 'text', placeholder: 'Latitude, longitude', 'aria-label': 'Coordinates', title: 'For example: 53.83, -1.95 or 53°49′48″N 1°57′0″W' }), wrong = h('div.place-wrong');
-    const nextButton = h('button.btn.primary', { type: 'button', title: 'Save this position and go to the next place that isn\'t saved', onclick: () => { const p = chosen(); if (p) saveNext(place, p); } }, 'Save and next');
+    const nextButton = h('button.btn.primary', { type: 'button', title: 'Save this position and go to the next unsaved place', onclick: () => { const p = chosen(); if (p) saveNext(place, p); } }, 'Save and next');
     nextButton.addEventListener('keydown', (e) => { if (e.repeat) e.preventDefault(); }); // holding Enter down doesn't save places that nobody has seen
     const saveButton = h('button.btn', { type: 'button', onclick: () => { const p = chosen(); if (p) save(place, p); } }, 'Save position');
     const removeButton = h('button.btn', { type: 'button', onclick: () => save(place, null) }, 'Remove position');
     const map = create({ onPick: (p, id) => { if (id) choose(id); else { hand.value = Position.text(p); choose('hand'); } } });
-    map.ready.catch(e => { console.error(e); says.textContent = 'The map could not be opened.'; });
-    const handBox = h('input', { type: 'radio', name: 'place-position', 'aria-label': 'Set by hand', onchange: () => choose('hand') });
-    const handRow = h('div.place-hand', h('label', handBox, ' Set by hand'), hand);
+    map.ready.catch(e => { console.error(e); says.textContent = 'Could not open the map.'; });
+    const handBox = h('input', { type: 'radio', name: 'place-position', 'aria-label': 'Custom position', onchange: () => choose('hand') });
+    const handRow = h('div.place-hand', h('label', handBox, ' Custom position'), hand);
     const el = h('div.place-panel', h('h4.tidy-head', 'Position'), says, map.el, list, handRow, wrong, h('div.place-do', nextButton, saveButton, removeButton));
     let wanted = false; // the keyboard should be at the button that saves it, once there is something to save
 
@@ -536,9 +536,9 @@
       if (fresh || !touched) on = saved.at.length === 1 ? 's0' : !saved.at.length && f && ['exact', 'check', 'in', 'area'].includes(f.sure) ? 'f0' : null;
       const away = saved.at.length === 1 && f && f.sure === 'exact' ? km(saved.at[0], f.at) : 0;
       says.textContent = saved.at.length > 1 ? 'Events at this place have different positions. Choose one to use for all of them.'
-        : saved.without && saved.at.length ? `Not saved for ${plural(saved.without, 'event')} at this place yet.`
-          : away > 25 ? `The place list has this place ${Math.round(away).toLocaleString()} km from the saved position.`
-            : saved.at.length ? 'Saved in your tree.' : f ? (f.sure === 'in' ? SAYS.in.replace('the town', () => f.at.name) : SAYS[f.sure]) : f === null ? 'Enter coordinates to set the position.' : 'Looking up…';
+        : saved.without && saved.at.length ? `Position not saved for ${plural(saved.without, 'event')} at this place.`
+          : away > 25 ? `The position in the place list is ${Math.round(away).toLocaleString()} km from the saved position.`
+            : saved.at.length ? 'Position saved.' : f ? (f.sure === 'in' ? SAYS.in.replace('the town', () => f.at.name) : SAYS[f.sure]) : f === null ? 'Enter coordinates to set the position.' : 'Looking up…';
       clear(list).append(...options.map(o => h('label', h('input', { type: 'radio', name: 'place-position', value: o.id, onchange: () => choose(o.id) }), h('span', o.text, h('span.muted', ' · ' + o.sub)))));
       mark();
       if (fresh || !touched) {
@@ -553,7 +553,7 @@
       show(p, s) {
         wanted = false; place = p; saved = s || { at: [], without: 0 }; touched = false; hand.value = '';
         update(true);
-        if (!found.has(p)) lookUp([p], () => { if (place === p) update(); }).catch(e => { console.error(e); if (place === p) says.textContent = 'The place list could not be opened.'; });
+        if (!found.has(p)) lookUp([p], () => { if (place === p) update(); }).catch(e => { console.error(e); if (place === p) says.textContent = 'Could not open the place list.'; });
       },
     };
   }

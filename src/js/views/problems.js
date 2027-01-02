@@ -18,7 +18,7 @@
     isIgnored(key);
     if (on) ignored.add(key); else ignored.delete(key);
     Prefs.edits++; // the marks have to be drawn again
-    try { localStorage.setItem(KEY, JSON.stringify([...ignored].slice(-20000))); } catch (e) { toast('This could not be saved on your computer', true); }
+    try { localStorage.setItem(KEY, JSON.stringify([...ignored].slice(-20000))); } catch (e) { toast('Could not save this change.', true); }
   }
 
   // ---------------- marks beside people ----------------
@@ -64,10 +64,10 @@
           h('div.dup-who', h('div', h('b', link(x.id)), h('span.muted', ' · ' + x.id)), h('div', x.text), x.about.length ? h('div.muted', x.about.map((o, n) => [n ? ' · ' : '', o.label + ': ', link(o.id, { sex: false })])) : null),
           h('div.dup-do', h('button.btn.small', { type: 'button', onclick: () => edit(() => app.editPerson(x.id)) }, 'Edit…'),
             x.fam ? h('button.btn.small', { type: 'button', onclick: () => edit(() => app.editFamily(x.fam)) }, 'Edit family…') : null,
-            h('button.btn.small', { type: 'button', 'data-do': 'ignore', title: off ? 'Show this problem again' : 'Don\'t show this problem again', onclick: () => { setIgnored(x.key, !off); draw(i); app.render(); } }, off ? 'Restore' : 'Ignore')));
+            h('button.btn.small', { type: 'button', 'data-do': 'ignore', title: off ? 'Show this problem again' : 'Do not show this problem again', onclick: () => { setIgnored(x.key, !off); draw(i); app.render(); } }, off ? 'Restore' : 'Ignore')));
       };
       clear(area).append(...[
-        shown.length ? null : h('p.muted', Problems.CHECKS.some(c => Prefs.values[c.key]) ? 'No problems found.' : 'All checks are turned off. Choose Options… to turn them on.'),
+        shown.length ? null : h('p.muted', Problems.CHECKS.some(c => Prefs.values[c.key]) ? 'No problems found' : 'All checks are turned off. To turn them on, click Options.'),
         ...shown.slice(0, 200).map(row),
         shown.length > 200 ? h('p.muted', `Showing the first 200 of ${shown.length}.`) : null,
         shut || showAll ? h('label', h('input', { type: 'checkbox', checked: showAll, onchange: (e) => { showAll = e.target.checked; draw(); } }), ` Show ${shut} ignored`) : null].filter(Boolean));
@@ -78,13 +78,13 @@
     };
     kind.addEventListener('change', () => { view.check = kind.value; draw(); d.body.scrollTop = 0; });
 
-    const d = dialog({ title: 'Possible problems', onClose: () => { view.top = top(); },
+    const d = dialog({ title: 'Find problems', onClose: () => { view.top = top(); },
       buttons: [{ label: 'Options…', left: true, action: () => options(app, () => draw()) }, { label: 'Close', primary: true }] });
     let scrolled = 0;
     const top = () => scrolled; // (the window is already gone when it is asked for)
     d.body.addEventListener('scroll', () => { scrolled = d.body.scrollTop; });
     d.el.classList.add('prob-dialog');
-    d.body.append(h('div.prob-top', kind, h('span.muted', 'Click a name to go to that person.')), area);
+    d.body.append(h('div.prob-top', kind, h('span.muted', 'Click a name to go to the person.')), area);
     draw();
     d.body.scrollTop = scrolled = view.top;
   }
@@ -106,8 +106,8 @@
       const words = /Min$/.test(key) ? 'minimum' : /Max$/.test(key) ? 'maximum' : 'limit';
       const box = h('input.f', { type: 'number', min: String(min), max: String(max), step: '1', 'data-key': key, 'aria-label': `${c.label}: ${words}`, onchange: () => {
         const v = box.value.trim() === '' ? NaN : Number(box.value), other = (a, b) => (key.endsWith(a) ? Prefs.values[key.slice(0, -3) + b] : null);
-        const problem = !Settings.valid(key, v) ? `Enter a whole number from ${min} to ${max}` : other('Min', 'Max') !== null && v > other('Min', 'Max') ? 'The minimum can\'t be higher than the maximum'
-          : other('Max', 'Min') !== null && v < other('Max', 'Min') ? 'The maximum can\'t be lower than the minimum' : '';
+        const problem = !Settings.valid(key, v) ? `Enter a whole number from ${min} to ${max}` : other('Min', 'Max') !== null && v > other('Min', 'Max') ? 'The minimum cannot be higher than the maximum'
+          : other('Max', 'Min') !== null && v < other('Max', 'Min') ? 'The maximum cannot be lower than the minimum' : '';
         if (problem) { toast(problem, true); box.value = Prefs.values[key]; } else set({ [key]: v });
       } });
       box.value = Prefs.values[key];
@@ -120,13 +120,13 @@
     };
     const d = dialog({ title: 'Problem options', narrow: true, onClose: () => { if (done) done(); }, buttons: [
       { label: 'Restore defaults…', left: true, action: async () => {
-        if (!(await confirm('Restore defaults?', 'All problem checks and limits will be reset to their defaults. Ignored problems stay ignored.', 'Restore defaults'))) return;
+        if (!(await confirm('Restore defaults?', 'All problem checks and limits will be reset to their defaults. Ignored problems will not be restored.', 'Restore defaults'))) return;
         await set(Object.fromEntries(Problems.CHECKS.flatMap(c => [c.key, ...(c.limits || [])]).filter(k => Settings.LIST[k]).map(k => [k, Settings.LIST[k].std])));
         draw();
-      } }, { label: 'Done', primary: true }] });
+      } }, { label: 'Close', primary: true }] });
     d.el.classList.add('prob-options');
     d.body.append(h('div.prob-top', h('button.btn.small', { type: 'button', onclick: () => setAll(true) }, 'Select all'), h('button.btn.small', { type: 'button', onclick: () => setAll(false) }, 'Clear all')), area,
-      h('p.set-note', 'Approximate dates are only reported if no possible date fits. Birth checks don\'t apply to step, adoptive or foster parents.'));
+      h('p.set-note', 'Approximate dates are only reported if the problem is certain. Birth checks do not apply to step, adoptive or foster parents.'));
     draw();
   }
 

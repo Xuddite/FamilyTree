@@ -121,7 +121,7 @@ test('files are copied beside the tree: an identical one once, another with the 
     assert.deepStrictEqual(files.map(f => f.file), ['media/My-talk-1.mp3', 'media/My-talk-1.mp3', 'media/My-talk-1-2.mp3']);
     assert.deepStrictEqual([files[0].form, files[0].title, fs.readdirSync(path.join(dir, 'media')).length], ['audio/mpeg', 'My talk (1)', 2]);
     fs.writeFileSync(path.join(dir, 'x.exe'), '');
-    await assert.rejects(copyMedia([path.join(dir, 'x.exe')], tree), /not a type of file/);
+    await assert.rejects(copyMedia([path.join(dir, 'x.exe')], tree), /not a supported file type/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -181,7 +181,7 @@ test('settings that can\'t be read for a moment are not lost', (t) => {
   assert.strictEqual(readSettings(file).settings.prefs.theme, 'blue');
   fails = 1;
   const r = readSettings(file, 1);
-  assert.deepStrictEqual([r.unread, /Defaults will be used for now/.test(r.problem)], [true, true]);
+  assert.deepStrictEqual([r.unread, /Default settings will be used/.test(r.problem)], [true, true]);
   // Read later: what was changed meanwhile goes on top
   Object.assign(r.settings, { recent: ['c.ged', 'B.ged'], lastFile: 'c.ged' });
   r.settings.prefs.capitals = false;

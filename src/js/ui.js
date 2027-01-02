@@ -420,7 +420,7 @@
       const render = () => {
         clear(list);
         results = findPeople(app.tree, input.value).filter(p => !exclude.has(p.id)).slice(0, 200);
-        if (!input.value.trim()) { list.appendChild(h('div.item.muted.none', 'Start typing to search ' + many + (many === 1 ? ' person' : ' people'))); return; }
+        if (!input.value.trim()) { list.appendChild(h('div.item.muted.none', 'Type to search ' + many + (many === 1 ? ' person' : ' people'))); return; }
         if (!results.length) {
           list.appendChild(h('div.item.muted.none', 'No matches'));
           if (opts.allowNew !== false && typedName()) list.appendChild(h('div.item.add.active', { onclick: addNew }, `Add “${typedName()}” as a new person`));

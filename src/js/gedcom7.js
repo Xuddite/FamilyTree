@@ -562,8 +562,8 @@
     // lost: what the person should know can't be kept as it was
     const report = { people: 0, families: 0, notes: 0, skipped: {}, warnings: [], source: '', version: '7.0', damaged: roots.damaged, lost: [] };
     if (!roots.some(r => r.tag === 'TRLR')) report.lost.push(G.CUT_SHORT);
-    if (sharedNotes.shared && !ours) report.lost.push('Shared notes have been copied to each place they were used. Editing one copy won\'t change the others.');
-    if (Object.keys(sharedNotes.left).length) report.lost.push(`Shared notes had details of their own, which were not imported: ${Object.entries(sharedNotes.left).map(([tag, n]) => `${n} ${tag}`).join(', ')}.`);
+    if (sharedNotes.shared && !ours) report.lost.push('Shared notes were copied to each record that uses them. Editing one copy will not change the others.');
+    if (Object.keys(sharedNotes.left).length) report.lost.push(`Some details of shared notes were not imported: ${Object.entries(sharedNotes.left).map(([tag, n]) => `${n} ${tag}`).join(', ')}.`);
     if (renumbered) report.lost.push(G.numberedText(renumbered));
     const skipped = (what) => { report.skipped[what] = (report.skipped[what] || 0) + 1; };
     const head = roots.find(r => r.tag === 'HEAD') || { children: [] };

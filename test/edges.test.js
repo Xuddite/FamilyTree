@@ -28,7 +28,7 @@ test('a backup that is the same as the newest one isn\'t made again', (t) => {
 test('photos aren\'t copied to a folder that was renamed meanwhile', async (t) => {
   const dir = folder(t), photo = path.join(dir, 'ann.png');
   fs.writeFileSync(photo, 'x');
-  await assert.rejects(Files.copyMedia([photo], path.join(dir, 'gone', 'Kin.ged')), /folder of this tree can't be found/);
+  await assert.rejects(Files.copyMedia([photo], path.join(dir, 'gone', 'Kin.ged')), /folder for this tree was not found/);
   assert.ok(!fs.existsSync(path.join(dir, 'gone')));
 });
 

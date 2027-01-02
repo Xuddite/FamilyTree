@@ -2,110 +2,115 @@
 
 ## Unreleased
 
+### Wording
+- Buttons, menus, messages, tooltips and reports are shorter and use standard terms. Each feature has the same name everywhere.
+- Menus: "Export GEDCOM…" is now "Export…", "Save page as PDF…" is now "Save as PDF…", and "Find duplicate people…" is now "Find duplicates…". Edit menu commands match the right-click menu.
+- Source templates use standard field names, such as Repository, Call number, Informant and Date accessed.
+
 ### Sources, notes and names
 - Fixed: a call number was lost if the source had no repository, and an address was lost if the repository had no name.
 - Fixed: adding a second page from the same website changed the web address of the first source.
-- Fixed: correcting the name of a repository deleted its other details.
-- Fixed: editing one box of a source joined the lines in its other boxes.
-- Fixed: changing the type of a name wasn't always saved. Only the first name can have the type Name.
-- Fixed: a note lost its language and source if it ended in a space, or if it was corrected. Two notes with the same words no longer share them.
-- The web addresses of links in formatted notes are now shown after their words, so they stay when you edit the note.
-- Fixed: numbers with commas, such as a film number, changed when you edited a source made from a template.
-- Fixed: looking at a photo could change its caption.
-- A year typed with two digits, such as 12 Jun 85, is now asked about instead of being saved as the year 85.
-- Adding a source is simpler. A new source and where you used it are filled in separately, and the volume, page and line can have a box each.
-- A source template fills in what the tree already knows, such as the name and the date.
+- Fixed: renaming a repository deleted its other details.
+- Fixed: editing one field of a source joined the lines in its other fields.
+- Fixed: changes to the type of a name were not always saved. Only the first name can have the type Name.
+- Fixed: a note lost its language and source if it ended in a space or was edited. Notes with the same text no longer share them.
+- Web addresses of links in formatted notes are now shown after the link text, and are kept when the note is edited.
+- Fixed: numbers with commas, such as film numbers, changed when editing a source made from a template.
+- Fixed: viewing a photo could change its caption.
+- Years entered with two digits, such as 12 Jun 85, must now be confirmed instead of being saved as the year 85.
+- New sources and their citations are entered separately. Volume, page and line can have separate fields.
+- Source templates are filled in with details already in the tree, such as the name and date.
 
 ### Private and living people
-- Fixed: with living people hidden, a photo of a living person could still be exported with its caption, and so could people with no birth date who may be living.
-- Fixed: with living people hidden, an export could still contain a photo of a living person if a source had it too, a description of how a living person adopted someone, and sources used only by the submitter or by a living person's own sources.
-- Fixed: with private details excluded, an export could still describe how someone became the child of a person marked private.
-- Fixed: with private details excluded, an export could still contain adoptions, "did not marry", the address of an event, the names of witnesses, and notes, copyright lines and records written by other programs.
-- People with no recorded death are now assumed to have died if they were born more than 105 years ago, down from 125. Exports that hide living people will therefore show a few more.
-- You can now set Living to Yes for someone of any age, as long as no death or burial is recorded. They are then hidden in exports that hide living people.
-- Exports that hide living people no longer contain the full folder names of photos on your computer, or who the primary individual is.
-- Exports and reports leave out people and details marked Private unless you choose to include them.
-- The Export window starts with People and Living people, and says how many people are marked private.
-- With living people hidden, the Export window says that notes and captions of other people may still mention them.
-- Before files from outside the folder of your tree are included in an export, they are listed and you are asked.
+- Fixed: with living people hidden, exports could include photos of living people with captions, and people with no birth date who may be living.
+- Fixed: with living people hidden, exports could include a photo of a living person that was also attached to a source, details of an adoption by a living person, and sources used only by the submitter or by sources of a living person.
+- Fixed: with private details excluded, exports could include how a person became the child of someone marked private.
+- Fixed: with private details excluded, exports could include adoptions, "did not marry", event addresses, names of witnesses, and notes, copyright lines and records from other programs.
+- People with no recorded death are now assumed to have died if they were born more than 105 years ago (previously 125). Exports that hide living people will therefore show more people.
+- Living can now be set to Yes at any age if no death or burial is recorded. These people are hidden in exports that hide living people.
+- Exports that hide living people no longer include full file paths of photos or the primary individual.
+- Exports and reports exclude people and details marked private by default.
+- The Export window now starts with People and Living people, and shows the number of people marked private.
+- With living people hidden, the Export window warns that notes and captions of other people may still mention them.
+- Files outside the folder of the tree are listed for confirmation before they are included in an export.
 
 ### Opening and exporting files
-- Fixed: a file that was cut short opened without a warning.
-- Fixed: spaces after the links in a file removed people's connections to their families.
-- Much more is kept from GEDCOM 5.5.1 files: details on names, family links, events, shared notes and photos. Anything that can't be kept is listed.
-- Fixed: photo records that aren't attached to anyone were deleted.
-- Fixed: accented letters were wrong in older GEDCOM files from Macintosh and MS-DOS programs.
-- Fixed: a GEDCOM file that starts with a blank line couldn't be opened.
-- Opening a file that has been moved or deleted, or is on a drive that isn't connected, now shows a clear message.
-- Fixed: a death that a file says didn't happen was shown as a death.
-- A damaged or harmful file can no longer stop the program from starting. If the program stops working, a message offers to restart it.
+- Fixed: incomplete files opened without a warning.
+- Fixed: spaces after links in a file removed family links.
+- More details are imported from GEDCOM 5.5.1 files, including names, family links, events, shared notes and photos. Details that cannot be imported are listed.
+- Fixed: photo records not attached to anyone were deleted.
+- Fixed: accented characters were incorrect in older GEDCOM files from Macintosh and MS-DOS programs.
+- Fixed: GEDCOM files starting with a blank line could not be opened.
+- An error message is shown when opening a file that was moved or deleted, or is on a disconnected drive.
+- Fixed: deaths marked in a file as not having happened were shown as deaths.
+- Damaged or malicious files can no longer prevent the program from starting. If the program stops working, it can be restarted from the error message.
 
 ### Saving, backups and photos
-- If another program changed your tree file while it was open, you are asked before it is replaced.
-- "Save as" in another folder now brings all photos and files along, also for older GEDCOM files.
-- Fixed: a photo could be added to the wrong tree if you switched tabs while it was being copied.
-- Fixed: someone copied to another tree could get the photo of somebody else.
-- A "Copying files…" window with a Cancel button appears when copying takes longer than a moment.
-- Closing the program while files are being copied, or during a backup or export, asks first.
-- Automatic backups are only made when something has changed, and older ones are only deleted after a save that worked. Backups you make yourself are never deleted automatically.
-- If unsaved changes can't be autosaved, it is tried again, and you are told.
-- Restoring a backup without photos lists the files that are missing. A file that isn't a family tree is refused before anything is copied.
-- Restoring a backup starts in the folder with your backups, and can be done from the welcome screen.
-- A new tree goes by the name of its file until you rename it.
-- If the folder of your tree was renamed or moved while it is open, nothing is saved in the old place. You can choose where to save.
-- Opening a file that is already open, for example through a shortcut to its folder, goes to its tab.
-- `Ctrl+S` while a window is open now says that the tree wasn't saved.
+- If a tree file was changed by another program, confirmation is required before replacing it.
+- "Save as" to another folder now copies all photos and files, including for older GEDCOM files.
+- Fixed: a photo could be added to the wrong tree when switching tabs during copying.
+- Fixed: a person copied to another tree could get another person's photo.
+- A "Copying files…" window with a Cancel button is shown when copying takes longer.
+- Closing the program during a copy, backup or export now requires confirmation.
+- Automatic backups are only created when the tree has changed, and older backups are only deleted after a successful save. Manual backups are never deleted automatically.
+- Failed autosaves are retried, and a message is shown if they continue to fail.
+- When restoring a backup without photos, missing files are listed. Files that are not family trees are rejected before anything is copied.
+- Restore from backup opens the backups folder by default and is available on the welcome screen.
+- New trees use the file name as their title until renamed.
+- If the folder of an open tree is renamed or moved, nothing is saved to the old location. A new location can be chosen.
+- Opening a file that is already open, including through a shortcut to its folder, switches to its tab.
+- `Ctrl+S` with a window open now shows a message that the tree was not saved.
 
 ### Views
-- Small buttons are larger everywhere, and their text is easier to read.
-- With larger text or a smaller window, the names sidebar closes by itself to make room, and names in Family are no longer cut off. Every tab can be reached, and Save, Undo and Redo stay in the window.
-- The names sidebar shows at least ten people on a laptop. On this day and Life summary close when there is no room, and can be opened again.
-- Messages stay longer, have an X, and no longer cover each other.
+- Small buttons are larger and easier to read.
+- The names sidebar closes automatically when there is not enough space, and names in Family are no longer cut off. All tabs, and Save, Undo and Redo, stay within the window.
+- The names sidebar shows at least ten people on a laptop screen. On this day and Life summary close when there is not enough space, and can be reopened.
+- Messages are shown for longer, have a Close button and no longer overlap.
 - New: Help > Keyboard shortcuts (`F1`).
-- After saving someone, the keyboard returns to the button that opened the form.
-- Name List has a "#" button for people with no surname, or one that doesn't start with A to Z. The column "Birth/Mar/Death label" is now "Birth/Mar/Death event".
-- The Reports menu is turned off while a tree is empty.
-- Name List starts with the birth and death dates and places as columns. Fixed: ID numbers were sorted as text, and couples without a marriage date were mixed with unmarried people.
-- Fixed: text starting with =, +, - or @ could become a formula when the exported name list was opened in a spreadsheet.
-- Right-click menus for people are shorter. The views are under "Show in".
+- After a person is saved, the keyboard focus returns to the button that opened the form.
+- Name List has a "#" filter for people with no surname, or with a surname that does not start with A–Z. The "Birth/Mar/Death label" column is now "Birth/Mar/Death event".
+- The Reports menu is disabled when a tree is empty.
+- Name List shows birth and death dates and places by default. Fixed: ID numbers were sorted as text, and couples without a marriage date were mixed with unmarried people.
+- Fixed: text starting with =, +, - or @ could be read as a formula when an exported name list was opened in a spreadsheet.
+- Right-click menus for people are shorter. Views are under "Show in".
 - In Family, the link "and 3 more marriages below" goes to the other marriages.
 - Pedigree shows long titles in full, and the seventh generation has larger text.
-- Fixed: Descendants, its report and its charts could leave out people when relatives of different generations married.
-- Fixed: some in-laws were named by a distant relationship instead of the closest one.
-- Screen readers now say the names of the boxes in the edit windows, and read messages aloud.
-- The Timeline no longer warns about dates that can be right, or about adopted children. Fixed: it showed a year 0.
+- Fixed: Descendants, its report and its charts could omit people when relatives of different generations married.
+- Fixed: some in-laws were shown with a distant relationship instead of the closest one.
+- Screen readers now read field names in the edit windows, and messages.
+- Timeline no longer shows warnings for dates that may be correct, or for adopted children. Fixed: Timeline showed a year 0.
 - Find problems now reports dates in the future.
-- Fixed: in Places, the map didn't move to the position you typed or chose.
-- The Individual page uses one column when there is little room. Before, events were hidden behind the boxes on the right, and place names were broken in the middle of a word.
+- Fixed: the map in Places did not move to the entered or selected position.
+- The Individual view uses one column in narrow windows. Previously, events were hidden behind the panels on the right, and place names were broken mid-word.
 
 ### Adding people
 - The form for a new person starts with Birth and Death. ID #, FamilySearch ID and Tags are under "More details".
-- A name you typed to look for someone goes into the form when you add a new person. Press Enter to add them when there are no matches.
-- Removing an event has a bin, so it isn't mistaken for the X that empties a box.
-- Fixed: the highlighted person could go out of sight when choosing with the arrow keys.
-- Find duplicates no longer searches again after every "Not a duplicate".
-- Someone who is already one parent is no longer offered as the other.
-- Fixed: when merging two people who were each other's friend or witness, the person became their own friend.
-- Fixed: deleting one of a couple without children removed what was recorded about their marriage.
+- A name entered in a search is used for the new person. Press Enter to add a person when there are no matches.
+- The button to remove an event now has a bin icon, to distinguish it from the X that clears a field.
+- Fixed: the highlighted person could scroll out of view when using the arrow keys.
+- Find duplicates no longer searches again after each "Not a duplicate".
+- People who are already a parent are no longer suggested as the other parent.
+- Fixed: merging two people who were each other's friend or witness made the person their own friend.
+- Fixed: deleting one spouse of a couple without children deleted their marriage details.
 
 ### Reports
-- Fixed: the Narrative report wrote "is" about someone who has died when their death is private and left out.
+- Fixed: the Narrative report used "is" for a person who has died if the death is private and excluded.
 
 ### Search
-- Searching by name lists people whose main name matches first, and shows which other name matched for the rest.
+- Name searches list matches on the main name first, and show the matching name for other results.
 - Advanced search for notes and sources includes those of marriages.
 
 ### Settings
-- "UI scale" is now "Text and button size", first on the Display tab. The tabs are called "Startup and saving", "Folders", "Names and dates" and "Display", and the window grows to show more settings.
+- The tabs are now "Startup and saving", "Folders", "Names and dates" and "Display". UI scale is first on the Display tab. The window is larger and shows more settings.
 
 ### Map and places
-- The map is much more detailed from close by: an accurate coastline, lakes and wide rivers, the borders of counties and regions, and the main roads in the background, for the whole world. It still works without the internet. The program is about 31 MB larger.
-- Places is made for checking positions one after the other. "Save and next" saves a position and goes to the next place that isn't saved.
-- In Places, you can show only the places that aren't saved, need checking or weren't found, and sort by country and county, position or how often a place is used. It shows how many places have a saved position.
-- The map in Places is larger, and the selected place has its name on it. If only the town of a church or street was found, the pin says so. Once you move it, the town stays on the map with its own name.
-- In the Map view, an exact match can be saved with "Save position", without opening Places.
-- With larger text in a small window, the filters and key of Map and Tree are behind buttons, so the map and the chart keep their room.
-- The Map view opens faster the first time. Places are now looked up in the background after the program starts.
+- The map is more detailed when zoomed in, with coastlines, lakes, large rivers, county and region borders, and main roads for the whole world. It still works offline. The program is about 31 MB larger.
+- New: "Save and next" in Places saves a position and goes to the next unsaved place.
+- Places can be filtered by unsaved, uncertain or not found positions, and sorted by country and county, position or number of uses. The number of places with a saved position is shown.
+- The map in Places is larger and labels the selected place. If only the town of a church or street was found, the pin shows the town name. After the pin is moved, the town keeps its own label.
+- In the Map view, exact matches can be saved with "Save position" without opening Places.
+- In small windows or at a large UI scale, the filters and key of Map and Tree are behind buttons.
+- The Map view opens faster the first time. Places are looked up in the background after startup.
 
 ## 2.3.0 (2027-01-01)
 
