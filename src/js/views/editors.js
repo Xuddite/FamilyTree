@@ -248,7 +248,7 @@
     yes.addEventListener('change', () => {
       const p = as(true, evs.ifNotDied());
       if (t.livingStatus(p) === 'dead') {
-        FT.UI.toast(t.hasDied(p) ? 'A death or burial is recorded. Remove it under Events first.' : `Born more than ${FT.MAX_AGE} years ago. Check the birth date under Events first.`, true);
+        FT.UI.toast('A death or burial is recorded. Remove it under Events first.', true);
       } else {
         said = t.livingStatus(as(false, p.events)) !== 'living'; // nothing to keep if the dates say so anyway
         evs.setDied(false);

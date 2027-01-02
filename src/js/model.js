@@ -56,7 +56,7 @@
   const NAME_TYPES = { birth: 'Name', aka: 'Also known as', married: 'Married name', phonetic: 'Phonetic name', romanized: 'Romanized name' };
 
   /** Someone older than this with no death recorded is taken to have died */
-  const MAX_AGE = 125;
+  const MAX_AGE = 105;
 
   // Facts about someone rather than things that happened: with nothing filled in, they say nothing
   const ATTRIBUTES = new Set(['RESI', 'OCCU', 'EDUC', 'RELI', 'TITL', 'CAST', 'IDNO', 'NATI', 'NCHI', 'NMR', 'PROP', 'SSN', 'DSCR']);
@@ -1518,14 +1518,14 @@
 
     /** Is a death, burial or cremation recorded? */
     hasDied(p) { return p.events.some(e => ['DEAT', 'BURI', 'CREM'].includes(e.type) && happened(e)); }
-    /** The one rule for who is alive: 'dead' with a death, burial or cremation recorded, or born more than MAX_AGE years ago;
-     * then 'living' if someone said so; then by the latest they can have been born; 'unknown' with no dates to go by, on them or
-     * their close family. */
+    /** The one rule for who is alive: 'dead' with a death, burial or cremation recorded; then 'living' if someone said so,
+     * whatever their age; then 'dead' if the latest they can have been born is more than MAX_AGE years ago; 'unknown' with no dates
+     * to go by, on them or their close family. */
     livingStatus(p, nowYear) {
       if (typeof p === 'string') p = this.person(p);
       if (!p || this.hasDied(p)) return 'dead';
-      const oldest = (nowYear || new Date().getFullYear()) - MAX_AGE, b = this.latestBirthYear(p), birth = this.birth(p);
-      if (p.living && !(b < oldest && birth && this.latestBirthYear({ id: '', events: [birth] }) < oldest)) return 'living'; // (that counts for more than a guess, but not than their own birth date)
+      if (p.living) return 'living';
+      const oldest = (nowYear || new Date().getFullYear()) - MAX_AGE, b = this.latestBirthYear(p);
       return b == null ? 'unknown' : b < oldest ? 'dead' : 'living';
     }
 

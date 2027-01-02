@@ -447,16 +447,18 @@ test('living, dead or not known', () => {
   const set = (...events) => { t.updatePerson(alone, { events }); return [t.livingStatus(alone, 2026), t.isLiving(alone, 2026)]; };
   assert.deepStrictEqual(set(), ['unknown', true]);
   assert.deepStrictEqual(set({ type: 'BIRT', date: '1927' }), ['living', true]);
-  assert.deepStrictEqual(set({ type: 'BIRT', date: '1901' }), ['living', true], 'up to 125');
-  assert.deepStrictEqual(set({ type: 'BIRT', date: '1900' }), ['dead', false], 'over 125');
+  assert.deepStrictEqual(set({ type: 'BIRT', date: '1921' }), ['living', true], 'up to 105');
+  assert.deepStrictEqual(set({ type: 'BIRT', date: '1920' }), ['dead', false], 'over 105');
   assert.deepStrictEqual(set({ type: 'BIRT', date: '1990' }, { type: 'CREM' }), ['dead', false]);
   assert.ok(kid);
 
-  // Someone said they are alive: that counts for more than a guess, but not than a death or their own birth date
+  // Someone said they are alive: that counts for more than any dates, but not than a death
   t.updatePerson(alone, { living: true });
   assert.deepStrictEqual(set(), ['living', true]);
   assert.deepStrictEqual(set({ type: 'CENS', date: '1890' }), ['living', true]);
-  assert.deepStrictEqual(set({ type: 'BIRT', date: '1900' }), ['dead', false]);
+  assert.deepStrictEqual(set({ type: 'BIRT', date: '1900' }), ['living', true], 'whatever their age');
+  assert.doesNotMatch(JSON.stringify(t.privatizedCopy(2026).person(alone)), /Zara|1900/);
+  assert.deepStrictEqual(set({ type: 'BIRT', date: '1900' }, { type: 'BURI' }), ['dead', false]);
   assert.deepStrictEqual(set({ type: 'DEAT', unsure: true, note: 'Perhaps in the war?' }), ['living', true]);
   assert.strictEqual(t.lifespan(alone), '');
   assert.deepStrictEqual(set({ type: 'DEAT' }), ['dead', false]);

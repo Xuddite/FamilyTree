@@ -82,7 +82,7 @@
     ['names', 'Names only', 'Living people keep their name, sex and family links. Everything else is left out.'],
     ['full', 'Include all details', 'Living people are exported with everything you have recorded about them.'],
   ];
-  const WHO_LIVES = ' People count as living if they have no death recorded and were born in the last 125 years, or have no dates.';
+  const WHO_LIVES = ' People count as living if they have no death recorded and were born in the last ' + FT.MAX_AGE + ' years, have no dates, or have Living set to Yes.';
 
   /** The tree as chosen in the window. Living people are worked out from the whole tree, before anyone is left out. */
   function treeFor(app, o) {

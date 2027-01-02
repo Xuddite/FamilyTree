@@ -1652,14 +1652,11 @@ module.exports = {
     await save();
     assert.deepStrictEqual(await t.js(`[${person}.events, ${person}.living, FT.app.tree.livingStatus('${id}')]`), [[], true, 'living']);
 
-    // It follows what is typed: over 125 is No, and then Yes is refused
+    // Yes stays, whatever birth date is typed
     await open();
     await t.click('Birth');
     await t.js(`{ const d = document.querySelector('.overlay tr.ev-row td:nth-child(2) input'); d.value = '1850'; d.dispatchEvent(new Event('input', { bubbles: true })); d.dispatchEvent(new Event('change', { bubbles: true })); 0 }`);
-    assert.deepStrictEqual(await t.js(shown), [false, true]);
-    await pick(0);
-    assert.deepStrictEqual(await t.js(shown), [false, true]);
-    assert.match(await t.js(`document.querySelector('.toast').textContent`), /more than 125 years ago/);
+    assert.deepStrictEqual(await t.js(shown), [true, false]);
     await t.key('Escape');
     await t.click('Discard');
 
@@ -1668,6 +1665,7 @@ module.exports = {
     await t.js(`FT.app.editPerson('${dead}'); 0`);
     await pick(0);
     assert.deepStrictEqual(await t.js(shown), [false, true]);
+    assert.match(await t.js(`document.querySelector('.toast').textContent`), /A death or burial is recorded/);
     await t.key('Escape');
     assert.deepStrictEqual(await t.dialogs(), []);
     await t.js(`FT.app.editPerson('I104'); 0`); // born 1990
@@ -1676,6 +1674,16 @@ module.exports = {
     await pick(0);
     await t.key('Escape');
     assert.deepStrictEqual(await t.dialogs(), []);
+
+    // Until someone chooses, it follows the birth date: over 105 is No. Yes can still be chosen, and is kept
+    await t.js(`FT.app.editPerson('I104'); 0`);
+    await t.js(`{ const d = document.querySelector('.overlay tr.ev-row td:nth-child(2) input'); d.value = '1850'; d.dispatchEvent(new Event('input', { bubbles: true })); d.dispatchEvent(new Event('change', { bubbles: true })); 0 }`);
+    assert.deepStrictEqual(await t.js(shown), [false, true]);
+    assert.match(await t.js(`document.querySelector('.overlay .living-why').textContent`), /more than 105 years ago/);
+    await pick(0);
+    assert.deepStrictEqual(await t.js(shown), [true, false]);
+    await save();
+    assert.deepStrictEqual(await t.js(`[FT.app.tree.person('I104').living, FT.app.tree.livingStatus('I104')]`), [true, 'living']);
   },
 
   async 'the Pedigree from the keyboard'(t) {
